@@ -1,0 +1,31 @@
+---
+layout: default
+title: "What Changed?"
+permalink: /what-changed/
+description: "What Changed? is a weekly brief on AI, data security and the data job market, and what each means for your career. A new issue every Monday."
+---
+<h1>What Changed?</h1>
+<p class="lead">The week in AI, data security and data jobs, and what it means for your career. A new issue every Monday: one number, five short sections, every claim linked to its source.</p>
+{% assign issues = site.posts | where: "series", "what-changed" %}
+{% assign latest = issues | first %}
+{% if latest %}
+<h2>This week</h2>
+<ul class="cards featured">
+  <li><span class="tag">{{ latest.versions }}</span><a href="{{ latest.url | relative_url }}">{{ latest.title }}</a><p>{{ latest.description }}</p></li>
+</ul>
+<h2>All issues</h2>
+<ul class="list">
+{% for post in issues %}
+  <li><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.versions }} · {{ post.description }}</p></li>
+{% endfor %}
+</ul>
+{% endif %}
+<h2>What is in every issue</h2>
+<ul>
+  <li><b>Number of the week:</b> one figure worth remembering, with its source.</li>
+  <li><b>AI this week:</b> what shipped or changed that matters to data people.</li>
+  <li><b>Data security:</b> breaches, vulnerabilities and patches.</li>
+  <li><b>Common issue:</b> one recurring problem and how to check for it, with a script.</li>
+  <li><b>Job market:</b> hiring, layoffs and skills, from named sources.</li>
+  <li><b>Next two years:</b> a forecast from a named source, recorded in a running scorecard and checked later.</li>
+</ul>
