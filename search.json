@@ -1,0 +1,16 @@
+---
+layout: null
+sitemap: false
+---
+[
+{%- assign first = true -%}
+{%- for post in site.posts -%}
+{%- unless first -%},{%- endunless -%}{%- assign first = false -%}
+{"t":{{ post.title | jsonify }},"u":{{ post.url | relative_url | jsonify }},"d":{{ post.description | default: "" | jsonify }},"k":"Tutorial","g":{{ post.tags | join: " " | jsonify }},"b":{{ post.content | strip_html | normalize_whitespace | truncate: 6000, "" | jsonify }}}
+{%- endfor -%}
+{%- for p in site.pages -%}
+{%- if p.url contains "/tools/" and p.url != "/tools/" and p.title -%}
+,{"t":{{ p.title | jsonify }},"u":{{ p.url | relative_url | jsonify }},"d":{{ p.description | default: "" | jsonify }},"k":"Tool","g":"","b":{{ p.content | strip_html | normalize_whitespace | truncate: 6000, "" | jsonify }}}
+{%- endif -%}
+{%- endfor -%}
+]

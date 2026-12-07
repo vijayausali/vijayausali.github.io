@@ -7,4 +7,5 @@ layout: default
 {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
 {{ content }}
 </article>
+{% include comments.html %}
 <p><a href="{{ '/tutorials/' | relative_url }}">All tutorials</a></p>

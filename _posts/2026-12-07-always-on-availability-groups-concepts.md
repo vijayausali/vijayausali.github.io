@@ -1,5 +1,7 @@
 ---
 layout: post
+featured: true
+featured_order: 1
 title: "Always On availability groups explained: concepts, architecture and setup"
 description: How availability groups move data, what synchronous and asynchronous commit really promise, how failover is decided, what each version from 2012 to 2025 added, and the T-SQL to build and inspect one.
 level: Intermediate
