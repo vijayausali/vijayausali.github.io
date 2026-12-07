@@ -19,3 +19,9 @@ plugins:
 social:
   name: Vijay Ausali
 lang: en_US
+# Comments and like/dislike reactions (giscus). Hidden until category_id is filled in.
+giscus:
+  repo: vijayausali/vijayausali.github.io
+  repo_id: R_kgDOWKtu_Q
+  category: Announcements
+  category_id: ""

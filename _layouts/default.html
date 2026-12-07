@@ -17,6 +17,11 @@
     <a href="{{ '/tutorials/' | relative_url }}">Tutorials</a>
     <a href="{{ '/about/' | relative_url }}">About</a>
   </nav>
+  <form class="search" role="search" action="{{ '/search/' | relative_url }}" method="get">
+    <label class="sr" for="site-q">Search this site</label>
+    <input id="site-q" type="search" name="q" placeholder="Search tutorials and tools" autocomplete="off">
+    <button type="submit" aria-label="Search">Search</button>
+  </form>
 </div></header>
 <main class="wrap">
 {{ content }}

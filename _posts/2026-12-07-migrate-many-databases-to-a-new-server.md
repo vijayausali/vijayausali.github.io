@@ -1,5 +1,7 @@
 ---
 layout: post
+featured: true
+featured_order: 3
 title: Migrate dozens of SQL Server databases to a new server with backup and restore
 description: A repeatable runbook for moving many databases at once, from inventory to cutover, with the T-SQL for each step.
 level: Intermediate

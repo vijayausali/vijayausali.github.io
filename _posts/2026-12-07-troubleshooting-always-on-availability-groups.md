@@ -1,5 +1,7 @@
 ---
 layout: post
+featured: true
+featured_order: 2
 title: "Troubleshooting Always On availability groups: 26 problems and how to fix them"
 description: A field guide to availability group failures, from setup errors and broken synchronization to failed failovers, listener timeouts and slow secondaries, with the query to diagnose each and the fix.
 level: Advanced

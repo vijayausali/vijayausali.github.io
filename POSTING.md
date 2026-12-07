@@ -44,3 +44,9 @@ Read this before drafting a post. Every post is reviewed by Vijay before it goes
 - Each post goes on its own branch, `post/YYYY-MM-DD-short-slug`, and is opened as a pull request to `main`.
 - The pull request body lists: the topic, why it was chosen, the sources used, and anything that needs Vijay's judgement.
 - Nothing is merged without Vijay's approval. Merging publishes the post.
+
+## Featured, search and comments
+
+- Do not add `featured: true` to new posts. Vijay chooses what is featured on the home page.
+- Search indexes every post and tool page automatically (`search.json`); nothing to do per post. Fill in `description` and `tags` so results rank well.
+- Comments and thumbs up/down reactions (giscus) appear under every post and tool page once `giscus.category_id` is set in `_config.yml`. Add `comments: false` to the front matter only if Vijay asks.

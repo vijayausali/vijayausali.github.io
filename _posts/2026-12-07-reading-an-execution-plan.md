@@ -1,5 +1,7 @@
 ---
 layout: post
+featured: true
+featured_order: 4
 title: "How to read a SQL Server execution plan"
 description: Capture estimated and actual plans, read them in the right order, and spot the five problems that cause most slow queries.
 level: Beginner

@@ -1,0 +1,17 @@
+---
+layout: default
+title: Search
+description: Search the tutorials and tools on DBA to Architect.
+sitemap: false
+---
+<h1>Search</h1>
+<form class="search big" role="search" action="{{ '/search/' | relative_url }}" method="get">
+  <label class="sr" for="q">Search tutorials and tools</label>
+  <input id="q" type="search" name="q" placeholder="Try: failover, tempdb, restore, 35250" autocomplete="off" autofocus>
+  <button class="btn" type="submit">Search</button>
+</form>
+<p id="search-status" class="meta" role="status" aria-live="polite"></p>
+<ul id="search-results" class="list"></ul>
+<noscript><p>Search needs JavaScript. You can browse <a href="{{ '/tutorials/' | relative_url }}">all tutorials</a> instead.</p></noscript>
+<script>window.SEARCH_INDEX = "{{ '/search.json' | relative_url }}";</script>
+<script src="{{ '/assets/search.js' | relative_url }}" defer></script>

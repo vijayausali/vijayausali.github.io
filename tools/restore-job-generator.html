@@ -529,3 +529,5 @@ btn.addEventListener('click',async()=>{
   catch(e){src.closest('details').open=true;const r=document.createRange();r.selectNodeContents(src);const s=getSelection();s.removeAllRanges();s.addRange(r);msg.textContent='Selected. Press Ctrl+C to copy.';}
 });
 }</script>
+
+{% include comments.html %}
