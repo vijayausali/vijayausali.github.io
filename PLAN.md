@@ -26,7 +26,7 @@ Research each item fresh on the day: these notes are starting points, not verifi
 - [x] 2026-12-12 · SQL Server: Performance · tempdb configuration (written early, 2026-12-07)
 - [x] 2026-12-13 · SQL Server: Maintenance · Index rebuild vs reorganize (written early, 2026-12-07)
 - [x] 2026-12-14 · SQL Server: Maintenance · Updating statistics (written early, 2026-12-07)
-- [ ] 2026-12-08 · SQL Server: High availability · Always On availability groups: how they work
+- [x] 2026-12-07 · SQL Server: High availability · Always On availability groups: how they work (published as concepts + troubleshooting, two posts)
 - [ ] 2026-12-09 · SQL Server: Maintenance · DBCC CHECKDB and handling corruption
 - [ ] 2026-12-10 · SQL Server: Maintenance · Managing transaction log growth
 - [ ] 2026-12-11 · SQL Server: Security · Logins vs users and fixing orphaned users

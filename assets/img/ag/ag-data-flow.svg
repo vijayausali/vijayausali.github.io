@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 380" role="img" aria-label="How an availability group moves data: log flush, capture, send, harden, redo" font-family="-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
+<title>How an availability group moves data: log flush, capture, send, harden, redo</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f3a5f"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2e9e6b"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#d98a1f"/></marker><marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6675"/></marker></defs>
+<rect width="960" height="380" rx="14" fill="#ffffff" stroke="#c9d1dc"/>
+<text x="28.0" y="40.0" font-size="20" fill="#1b2430" text-anchor="start" font-weight="700">How data moves</text>
+<text x="28.0" y="62.0" font-size="13" fill="#5b6675" text-anchor="start" font-weight="400">An availability group ships transaction log records, not data pages</text>
+<rect x="28" y="86" width="380" height="190" rx="12" fill="#eef3fc" stroke="#b3c8ec" stroke-width="1.2"/>
+<text x="46.0" y="110.0" font-size="12" fill="#2457b3" text-anchor="start" font-weight="700">PRIMARY</text>
+<rect x="552" y="86" width="380" height="190" rx="12" fill="#e9f6ef" stroke="#bfe0cf" stroke-width="1.2"/>
+<text x="570.0" y="110.0" font-size="12" fill="#237a52" text-anchor="start" font-weight="700">SECONDARY</text>
+<rect x="46" y="126" width="162" height="104" rx="10" fill="#ffffff" stroke="#c9d1dc" stroke-width="1.2"/>
+<circle cx="68" cy="148" r="12" fill="#1f3a5f"/>
+<text x="68.0" y="153.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="700">1</text>
+<text x="88.0" y="153.0" font-size="15" fill="#1b2430" text-anchor="start" font-weight="700">Log flush</text>
+<text x="60.0" y="184.0" font-size="12.5" fill="#5b6675" text-anchor="start" font-weight="400">commit written to</text>
+<text x="60.0" y="202.0" font-size="12.5" fill="#5b6675" text-anchor="start" font-weight="400">the primary's log</text>
+<rect x="228" y="126" width="162" height="104" rx="10" fill="#ffffff" stroke="#c9d1dc" stroke-width="1.2"/>
+<circle cx="250" cy="148" r="12" fill="#1f3a5f"/>
+<text x="250.0" y="153.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="700">2</text>
+<text x="270.0" y="153.0" font-size="15" fill="#1b2430" text-anchor="start" font-weight="700">Capture</text>
+<text x="242.0" y="184.0" font-size="12.5" fill="#5b6675" text-anchor="start" font-weight="400">records join the</text>
+<text x="242.0" y="202.0" font-size="12.5" fill="#5b6675" text-anchor="start" font-weight="400">send queue</text>
+<rect x="570" y="126" width="162" height="104" rx="10" fill="#ffffff" stroke="#c9d1dc" stroke-width="1.2"/>
+<circle cx="592" cy="148" r="12" fill="#1f3a5f"/>
+<text x="592.0" y="153.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="700">4</text>
+<text x="612.0" y="153.0" font-size="15" fill="#1b2430" text-anchor="start" font-weight="700">Harden</text>
+<text x="584.0" y="184.0" font-size="12.5" fill="#5b6675" text-anchor="start" font-weight="400">written to the</text>
+<text x="584.0" y="202.0" font-size="12.5" fill="#5b6675" text-anchor="start" font-weight="400">secondary's log</text>
+<rect x="752" y="126" width="162" height="104" rx="10" fill="#ffffff" stroke="#c9d1dc" stroke-width="1.2"/>
+<circle cx="774" cy="148" r="12" fill="#1f3a5f"/>
+<text x="774.0" y="153.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="700">5</text>
+<text x="794.0" y="153.0" font-size="15" fill="#1b2430" text-anchor="start" font-weight="700">Redo</text>
+<text x="766.0" y="184.0" font-size="12.5" fill="#5b6675" text-anchor="start" font-weight="400">replayed into the</text>
+<text x="766.0" y="202.0" font-size="12.5" fill="#5b6675" text-anchor="start" font-weight="400">data files</text>
+<line x1="208.0" y1="178.0" x2="226.0" y2="178.0" stroke="#1f3a5f" stroke-width="2" marker-end="url(#a)"/>
+<line x1="732.0" y1="178.0" x2="750.0" y2="178.0" stroke="#1f3a5f" stroke-width="2" marker-end="url(#a)"/>
+<line x1="390.0" y1="178.0" x2="568.0" y2="178.0" stroke="#1f3a5f" stroke-width="3" marker-end="url(#a)"/>
+<circle cx="480" cy="148" r="12" fill="#1f3a5f"/>
+<text x="480.0" y="153.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="700">3</text>
+<text x="480.0" y="202.0" font-size="15" fill="#1b2430" text-anchor="middle" font-weight="700">Send</text>
+<text x="480.0" y="220.0" font-size="12" fill="#5b6675" text-anchor="middle" font-weight="400">mirroring endpoint</text>
+<text x="480.0" y="236.0" font-size="12" fill="#5b6675" text-anchor="middle" font-weight="400">TCP 5022</text>
+<path d="M650 126 C650 78 130 78 127 124" fill="none" stroke="#2e9e6b" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#ag)"/>
+<text x="390.0" y="82.0" font-size="12" fill="#2e9e6b" text-anchor="middle" font-weight="600">acknowledgement (synchronous commit only)</text>
+<rect x="150" y="296" width="318" height="60" rx="10" fill="#fdf3e3" stroke="#d98a1f" stroke-width="1.2"/>
+<text x="166.0" y="320.0" font-size="13" fill="#1b2430" text-anchor="start" font-weight="700">log_send_queue_size</text>
+<text x="166.0" y="340.0" font-size="12.5" fill="#5b6675" text-anchor="start" font-weight="400">not yet sent = data you could lose (RPO)</text>
+<line x1="309.0" y1="296.0" x2="309.0" y2="232.0" stroke="#d98a1f" stroke-width="2" marker-end="url(#aa)"/>
+<rect x="590" y="296" width="318" height="60" rx="10" fill="#fdf3e3" stroke="#d98a1f" stroke-width="1.2"/>
+<text x="606.0" y="320.0" font-size="13" fill="#1b2430" text-anchor="start" font-weight="700">redo_queue_size</text>
+<text x="606.0" y="340.0" font-size="12.5" fill="#5b6675" text-anchor="start" font-weight="400">not yet replayed = failover delay (RTO)</text>
+<line x1="741.0" y1="296.0" x2="741.0" y2="190.0" stroke="#d98a1f" stroke-width="2" marker-end="url(#aa)"/>
+</svg>

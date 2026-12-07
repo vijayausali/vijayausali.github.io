@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" role="img" aria-label="Availability group improvements by SQL Server version, 2012 to 2025" font-family="-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
+<title>Availability group improvements by SQL Server version, 2012 to 2025</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f3a5f"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2e9e6b"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#d98a1f"/></marker><marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6675"/></marker></defs>
+<rect width="960" height="560" rx="14" fill="#ffffff" stroke="#c9d1dc"/>
+<text x="28.0" y="40.0" font-size="20" fill="#1b2430" text-anchor="start" font-weight="700">What each SQL Server version added</text>
+<text x="28.0" y="62.0" font-size="13" fill="#5b6675" text-anchor="start" font-weight="400">Headline availability group changes, SQL Server 2012 to 2025</text>
+<line x1="40.0" y1="300.0" x2="930.0" y2="300.0" stroke="#1f3a5f" stroke-width="3" marker-end="url(#a)"/>
+<circle cx="92.0" cy="300" r="11" fill="#2f6fde" stroke="#ffffff" stroke-width="3"/>
+<line x1="92.0" y1="288.0" x2="92.0" y2="254.0" stroke="#2f6fde" stroke-width="2"/>
+<rect x="20" y="136" width="168" height="118" rx="10" fill="#ffffff" stroke="#2f6fde" stroke-width="1.8"/>
+<text x="34.0" y="164.0" font-size="18" fill="#2f6fde" text-anchor="start" font-weight="800">2012</text>
+<text x="34.0" y="188.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">Availability groups</text>
+<text x="34.0" y="205.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">introduced</text>
+<text x="34.0" y="222.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">4 secondaries,</text>
+<text x="34.0" y="239.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">2 synchronous</text>
+<circle cx="221.3" cy="300" r="11" fill="#2f6fde" stroke="#ffffff" stroke-width="3"/>
+<line x1="221.3" y1="312.0" x2="221.3" y2="346.0" stroke="#2f6fde" stroke-width="2"/>
+<rect x="137.33333333333334" y="346" width="168" height="118" rx="10" fill="#ffffff" stroke="#2f6fde" stroke-width="1.8"/>
+<text x="151.3" y="374.0" font-size="18" fill="#2f6fde" text-anchor="start" font-weight="800">2014</text>
+<text x="151.3" y="398.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">8 secondaries</text>
+<text x="151.3" y="415.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">Readable secondary</text>
+<text x="151.3" y="432.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">survives disconnect</text>
+<text x="151.3" y="449.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">Azure replica wizard</text>
+<circle cx="350.7" cy="300" r="11" fill="#2e9e6b" stroke="#ffffff" stroke-width="3"/>
+<line x1="350.7" y1="288.0" x2="350.7" y2="254.0" stroke="#2e9e6b" stroke-width="2"/>
+<rect x="266.6666666666667" y="136" width="168" height="118" rx="10" fill="#ffffff" stroke="#2e9e6b" stroke-width="1.8"/>
+<text x="280.7" y="164.0" font-size="18" fill="#2e9e6b" text-anchor="start" font-weight="800">2016</text>
+<text x="280.7" y="188.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">Automatic seeding</text>
+<text x="280.7" y="205.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">Distributed AGs</text>
+<text x="280.7" y="222.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">Basic AGs (Standard)</text>
+<text x="280.7" y="239.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">DB health detection</text>
+<circle cx="480.0" cy="300" r="11" fill="#2e9e6b" stroke="#ffffff" stroke-width="3"/>
+<line x1="480.0" y1="312.0" x2="480.0" y2="346.0" stroke="#2e9e6b" stroke-width="2"/>
+<rect x="396.0" y="346" width="168" height="118" rx="10" fill="#ffffff" stroke="#2e9e6b" stroke-width="1.8"/>
+<text x="410.0" y="374.0" font-size="18" fill="#2e9e6b" text-anchor="start" font-weight="800">2017</text>
+<text x="410.0" y="398.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">Linux support</text>
+<text x="410.0" y="415.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">Clusterless read-scale</text>
+<text x="410.0" y="432.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">Required synchronized</text>
+<text x="410.0" y="449.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">secondaries setting</text>
+<circle cx="609.3" cy="300" r="11" fill="#d98a1f" stroke="#ffffff" stroke-width="3"/>
+<line x1="609.3" y1="288.0" x2="609.3" y2="254.0" stroke="#d98a1f" stroke-width="2"/>
+<rect x="525.3333333333334" y="136" width="168" height="118" rx="10" fill="#ffffff" stroke="#d98a1f" stroke-width="1.8"/>
+<text x="539.3" y="164.0" font-size="18" fill="#d98a1f" text-anchor="start" font-weight="800">2019</text>
+<text x="539.3" y="188.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">5 synchronous</text>
+<text x="539.3" y="205.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">replicas</text>
+<text x="539.3" y="222.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">Secondary-to-primary</text>
+<text x="539.3" y="239.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">redirection</text>
+<circle cx="738.7" cy="300" r="11" fill="#d98a1f" stroke="#ffffff" stroke-width="3"/>
+<line x1="738.7" y1="312.0" x2="738.7" y2="346.0" stroke="#d98a1f" stroke-width="2"/>
+<rect x="654.6666666666666" y="346" width="168" height="118" rx="10" fill="#ffffff" stroke="#d98a1f" stroke-width="1.8"/>
+<text x="668.7" y="374.0" font-size="18" fill="#d98a1f" text-anchor="start" font-weight="800">2022</text>
+<text x="668.7" y="398.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">Contained AGs:</text>
+<text x="668.7" y="415.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">logins and jobs</text>
+<text x="668.7" y="432.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">travel with the AG</text>
+<text x="668.7" y="449.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">Faster distributed AG</text>
+<circle cx="868.0" cy="300" r="11" fill="#c94a4a" stroke="#ffffff" stroke-width="3"/>
+<line x1="868.0" y1="288.0" x2="868.0" y2="254.0" stroke="#c94a4a" stroke-width="2"/>
+<rect x="772" y="136" width="168" height="118" rx="10" fill="#ffffff" stroke="#c94a4a" stroke-width="1.8"/>
+<text x="786.0" y="164.0" font-size="18" fill="#c94a4a" text-anchor="start" font-weight="800">2025</text>
+<text x="786.0" y="188.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">Full and differential</text>
+<text x="786.0" y="205.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">backups on secondary</text>
+<text x="786.0" y="222.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">Faster failover</text>
+<text x="786.0" y="239.0" font-size="12" fill="#1b2430" text-anchor="start" font-weight="400">recovery</text>
+</svg>
