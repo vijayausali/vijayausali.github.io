@@ -14,6 +14,14 @@ description: Databases, cloud, data engineering and AI tutorials and free script
 {% endfor %}
 </ul>
 
+{% assign wc = site.posts | where: "series", "what-changed" | first %}
+{% if wc %}
+<h2>What Changed? This week</h2>
+<ul class="cards featured">
+  <li><span class="tag">{{ wc.versions }}</span><a href="{{ wc.url | relative_url }}">{{ wc.title }}</a><p>{{ wc.description }} <a href="{{ '/what-changed/' | relative_url }}">All issues</a></p></li>
+</ul>
+{% endif %}
+
 <h2>Tools</h2>
 <ul class="cards">
   <li><a href="{{ '/tools/sp-vitals/' | relative_url }}">sp_Vitals</a><p>Take a SQL Server's vital signs in one call: prioritized findings with the evidence and the fix. Preview.</p></li>
@@ -27,7 +35,8 @@ description: Databases, cloud, data engineering and AI tutorials and free script
 
 <h2>Latest tutorials</h2>
 <ul class="list">
-{% for post in site.posts limit:6 %}
+{% assign tutorials = site.posts | where_exp: "p", "p.series != 'what-changed'" %}
+{% for post in tutorials limit:6 %}
   <li><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }} · {{ post.description }}</p></li>
 {% endfor %}
 </ul>

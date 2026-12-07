@@ -50,3 +50,45 @@ Read this before drafting a post. Every post is reviewed by Vijay before it goes
 - Do not add `featured: true` to new posts. Vijay chooses what is featured on the home page.
 - Search indexes every post and tool page automatically (`search.json`); nothing to do per post. Fill in `description` and `tags` so results rank well.
 - Comments and thumbs up/down reactions (giscus) appear under every post and tool page once `giscus.category_id` is set in `_config.yml`. Add `comments: false` to the front matter only if Vijay asks.
+
+## What Changed? (weekly, every Monday)
+
+A weekly brief on AI, data security and the data job market. Researched and written on Sunday; Vijay merges it Sunday evening so it is live before Monday.
+
+**File and front matter.** One file per issue: `_posts/YYYY-MM-DD-what-changed-<monday>.md`, where `YYYY-MM-DD` is the Sunday it is written and `<monday>` is the following Monday (for example `_posts/2026-12-13-what-changed-2026-12-14.md`). Never date a post in the future; the site hides future-dated posts.
+
+```yaml
+---
+layout: post
+title: "<a question the issue answers>"
+description: "What Changed? for the week of <Month D>: <three or four specifics>."
+permalink: /what-changed/<monday>/
+series: what-changed
+week_of: <monday>
+level: "What Changed?"
+versions: "Week of Monday, <Month D, YYYY>"
+tags: [what-changed, ai, security, job-market, ...]
+---
+```
+
+**Coverage window.** The seven days ending on the Sunday it is written (Monday to Sunday).
+
+**Sections, in this order.**
+
+1. A blockquote **Number of the week**: one figure, one sentence, one source link.
+2. `## AI this week`: three to five items that matter to database, cloud and data people. End with a **What this means for you** line.
+3. `## Data security`: patches first (SQL Server, PostgreSQL, MySQL, Oracle, cloud databases), then notable breaches and how they happened.
+4. `## Common issue: <name>`: one recurring problem tied to that week's news, with numbered steps and a short tested-syntax script. Link a site tool if one applies.
+5. `## Job market`: hiring, layoffs, skills and pay from named sources (BLS, Challenger, Indeed Hiring Lab, TrueUp, layoffs.fyi and similar). State caveats. End with **What this means for you**.
+6. `## Next two years`: one forecast from a named analyst, vendor or agency, attributed to them.
+7. **Prediction scorecard, entry N**: record that forecast with its date. When an earlier entry can be checked, add a line saying whether it held, with a source. Number entries continuously across issues.
+8. **Next week's question**: one line. The next issue should answer it.
+
+**Rules.**
+
+- The headline must be a question that the issue answers with data. No teasing headline over thin content.
+- Every claim has a source link fetched that day. Write in your own words; no long quotes.
+- Forecasts and job-market claims are always attributed ("Gartner says", "the BLS projects"). Never present a forecast as the site's own prediction.
+- Skip stories that are only corporate drama, politics or stock moves unless they change something for data professionals.
+- 500 to 800 words, not counting code. No employer names, real server names or anything from Vijay's workplace.
+- The issue lists itself on `/what-changed/` and the home page automatically. Do not add `featured: true`.

@@ -6,7 +6,8 @@ description: Step-by-step database, cloud, data and AI tutorials, newest first.
 <h1>Tutorials</h1>
 <p class="lead">Step-by-step guides on databases, cloud, data engineering and AI, newest first. Each one lists the versions it applies to and the exact commands.</p>
 <ul class="list">
-{% for post in site.posts %}
+{% assign tutorials = site.posts | where_exp: "p", "p.series != 'what-changed'" %}
+{% for post in tutorials %}
   <li><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }}{% if post.level %} · {{ post.level }}{% endif %} · {{ post.description }}</p></li>
 {% endfor %}
 </ul>
