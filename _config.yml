@@ -11,4 +11,5 @@ kramdown:
     disable: true
 exclude:
   - POSTING.md
+  - PLAN.md
   - README.md
