@@ -30,6 +30,7 @@
       var score = 0, all = true;
       ts.forEach(function (t) {
         var s = count(d._t, t) * 12 + count(d._g, t) * 6 + count(d._d, t) * 4 + count(d._b, t);
+        if (!s && t.length > 3 && d._s.indexOf(t) !== -1) s = 8;   // "alwayson" finds "Always On"
         if (!s) all = false;
         score += s;
       });
@@ -48,6 +49,7 @@
   fetch(window.SEARCH_INDEX).then(function (r) { return r.json(); }).then(function (data) {
     docs = data.map(function (d) {
       d._t = d.t.toLowerCase(); d._d = d.d.toLowerCase(); d._g = d.g.toLowerCase(); d._b = d.b.toLowerCase();
+      d._s = (d._t + ' ' + d._g + ' ' + d._d).replace(/[^a-z0-9]+/g, '');
       return d;
     });
     status.textContent = '';
