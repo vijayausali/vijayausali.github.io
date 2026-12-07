@@ -60,3 +60,26 @@ mark{background:var(--hi);color:inherit;padding:0 2px;border-radius:3px}
 .path li::before{content:"Stage " counter(st);display:block;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .path a{font-weight:700;text-decoration:none}
 .subscribe{margin-top:40px}
+
+/* Phones: wrap the menu, let wide tables and diagrams scroll sideways instead of shrinking */
+.nav a{flex:0 0 auto}
+@media (max-width:700px){
+  .brand{padding:14px 0 2px}
+  .brand span{display:none}
+  .nav{flex-wrap:wrap;overflow-x:visible;white-space:normal;gap:0 18px;padding:2px 0 8px}
+  .search{max-width:none;padding-bottom:10px}
+  h1{font-size:28px;margin:24px 0 10px}
+  h2{font-size:22px;margin-top:36px}
+  h3{font-size:18px}
+  .lead{font-size:17px}
+  ul,ol{padding-left:22px}
+  pre{font-size:13px;padding:12px}
+  table{font-size:14.5px}
+  th,td{min-width:7.5rem;padding:8px}
+  th:nth-child(n+2),td:nth-child(n+2){min-width:11rem}
+  article p:has(> img){overflow-x:auto;-webkit-overflow-scrolling:touch;margin:1rem 0}
+  article p:has(> img)::after{content:"Swipe sideways to see the whole diagram";display:block;position:sticky;left:0;font-size:13px;color:var(--muted);padding-top:4px}
+  article img[src$=".svg"]{min-width:700px;max-width:none;margin:0}
+  .cards{grid-template-columns:1fr}
+  .btn{margin-bottom:8px}
+}
