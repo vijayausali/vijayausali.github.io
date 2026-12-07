@@ -1,0 +1,56 @@
+---
+layout: default
+title: sp_WhoHasAccess
+permalink: /tools/sp-whohasaccess/
+description: Who can do what on this server? High-privilege logins, weak login settings, orphaned users and guest access, audit-ready. Free, pure T-SQL, read-only.
+---
+<h1>sp_WhoHasAccess</h1>
+<p class="lead"><b>Who can do what on this server?</b> <code>sp_WhoHasAccess</code> lists who holds high privileges on a SQL Server instance and where access is weaker than it should be, in a layout you can hand to an auditor.</p>
+<blockquote><p><b>Preview (version 0.9).</b> This release has not yet been tested across SQL Server versions. Run it on a non-production instance first and report problems.</p></blockquote>
+<p><a class="btn" href="{{ '/downloads/sp_WhoHasAccess.sql' | relative_url }}">Download sp_WhoHasAccess.sql</a></p>
+<p>Pure T-SQL and read-only. SQL Server 2016 or later. sysadmin recommended; without it some logins, password checks and databases are not visible. Password checks only test for a blank password or one equal to the login name; no passwords are read or shown.</p>
+
+<h2 id="quick-start">Quick start</h2>
+<pre><code>EXECUTE dbo.sp_WhoHasAccess</code></pre>
+<p>Install it once in <code>master</code> or your DBA database by running the script.</p>
+
+<h2 id="results">What it returns</h2>
+<table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
+<tr><td>1. Findings</td><td>Priority (1 fix now, 2 review, 3 note), scope, finding, principal, details and recommendation.</td></tr>
+<tr><td>2. Server role members</td><td>Every member of every server role.</td></tr>
+<tr><td>3. Database role members</td><td>Every member of every database role, per database.</td></tr>
+</tbody></table>
+
+<h2 id="parameters">Parameters</h2>
+<p>Every parameter is optional.</p>
+<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>@DatabaseName</code></td><td>NULL</td><td>NULL checks every accessible database. A name limits the database checks to that one.</td></tr>
+<tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
+</tbody></table>
+
+<h2 id="reference">What it checks</h2>
+<table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Weak passwords</td><td>SQL logins with a blank password or a password equal to the login name.</td></tr>
+<tr><td>Server roles</td><td>Members of sysadmin, securityadmin and the other fixed server roles.</td></tr>
+<tr><td>CONTROL SERVER</td><td>Principals granted CONTROL SERVER.</td></tr>
+<tr><td>Password policy</td><td>SQL logins with CHECK_POLICY off.</td></tr>
+<tr><td>sa and BUILTIN\Administrators</td><td>Whether sa is enabled and whether local administrators have a login.</td></tr>
+<tr><td>Orphaned users</td><td>SQL users with no matching login.</td></tr>
+<tr><td>Guest</td><td>User databases where guest can connect.</td></tr>
+<tr><td>db_owner</td><td>Members of db_owner in each database.</td></tr>
+</tbody></table>
+
+<h2 id="examples">Examples</h2>
+<h3>A. Server and every database</h3>
+<pre><code>EXECUTE dbo.sp_WhoHasAccess</code></pre>
+<h3>B. Server and one database</h3>
+<pre><code>EXECUTE dbo.sp_WhoHasAccess
+@DatabaseName = N&#x27;SalesDb&#x27;</code></pre>
+
+<h2 id="limits">Limits</h2>
+<p>Windows group membership is managed outside SQL Server, so the people inside a group are not listed.</p>
+
+<h2 id="history">Version history</h2>
+<table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.9</td><td>2026-12-07</td><td>First preview.</td></tr>
+</tbody></table>

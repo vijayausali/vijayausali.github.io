@@ -26,13 +26,13 @@ Research each item fresh on the day: these notes are starting points, not verifi
 - [x] 2026-12-12 · SQL Server: Performance · tempdb configuration (written early, 2026-12-07)
 - [x] 2026-12-13 · SQL Server: Maintenance · Index rebuild vs reorganize (written early, 2026-12-07)
 - [x] 2026-12-14 · SQL Server: Maintenance · Updating statistics (written early, 2026-12-07)
-- [ ] 2026-12-08 · SQL Server: Maintenance · DBCC CHECKDB and handling corruption
-- [ ] 2026-12-09 · SQL Server: Maintenance · Managing transaction log growth
-- [ ] 2026-12-10 · SQL Server: Security · Logins vs users and fixing orphaned users
-- [ ] 2026-12-11 · SQL Server: Security · Least-privilege roles
-- [ ] 2026-12-12 · SQL Server: Security · Transparent Data Encryption
-- [ ] 2026-12-13 · SQL Server: Security · Auditing who changed what
-- [ ] 2026-12-14 · SQL Server: High availability · Always On availability groups: how they work
+- [ ] 2026-12-08 · SQL Server: High availability · Always On availability groups: how they work
+- [ ] 2026-12-09 · SQL Server: Maintenance · DBCC CHECKDB and handling corruption
+- [ ] 2026-12-10 · SQL Server: Maintenance · Managing transaction log growth
+- [ ] 2026-12-11 · SQL Server: Security · Logins vs users and fixing orphaned users
+- [ ] 2026-12-12 · SQL Server: Security · Least-privilege roles
+- [ ] 2026-12-13 · SQL Server: Security · Transparent Data Encryption
+- [ ] 2026-12-14 · SQL Server: Security · Auditing who changed what
 - [ ] 2026-12-15 · SQL Server: High availability · Log shipping setup
 - [ ] 2026-12-16 · SQL Server: High availability · Failover clustering basics
 - [ ] 2026-12-17 · SQL Server: High availability · Choosing an HA/DR design

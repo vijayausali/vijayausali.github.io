@@ -1,0 +1,52 @@
+---
+layout: default
+title: sp_MigrationReady
+permalink: /tools/sp-migrationready/
+description: What must you move, and what will break, when you migrate this instance? Logins, jobs, linked servers, encryption, dependencies. Free, pure T-SQL, read-only.
+---
+<h1>sp_MigrationReady</h1>
+<p class="lead"><b>What will break if you move this instance?</b> <code>sp_MigrationReady</code> lists everything a database restore does not carry to a new server, and the features that need extra steps, so nothing is discovered on cutover night.</p>
+<blockquote><p><b>Preview (version 0.9).</b> This release has not yet been tested across SQL Server versions. Run it on a non-production instance first and report problems.</p></blockquote>
+<p><a class="btn" href="{{ '/downloads/sp_MigrationReady.sql' | relative_url }}">Download sp_MigrationReady.sql</a></p>
+<p>Pure T-SQL and read-only. SQL Server 2016 or later. sysadmin recommended. Run it on the source server.</p>
+
+<h2 id="quick-start">Quick start</h2>
+<pre><code>EXECUTE dbo.sp_MigrationReady</code></pre>
+<p>Install it once in <code>master</code> or your DBA database by running the script.</p>
+
+<h2 id="results">What it returns</h2>
+<table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
+<tr><td>1. Checklist</td><td>Priority (1 will break if missed, 2 check, 3 note), category, item, details and the action to take.</td></tr>
+<tr><td>2. Server settings</td><td>The sp_configure values worth copying to the target.</td></tr>
+<tr><td>3. References</td><td>Cross-database and linked-server references found in procedures, views and functions.</td></tr>
+</tbody></table>
+
+<h2 id="parameters">Parameters</h2>
+<p>Every parameter is optional.</p>
+<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
+</tbody></table>
+
+<h2 id="reference">What it inventories</h2>
+<table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Security</td><td>SQL and Windows logins, credentials, server audits.</td></tr>
+<tr><td>Encryption</td><td>TDE databases and their certificates, encrypted backups.</td></tr>
+<tr><td>Agent</td><td>Jobs, operators, alerts, proxies, Database Mail.</td></tr>
+<tr><td>Server objects</td><td>Linked servers, server triggers, endpoints, backup devices, user objects in master, startup procedures, Resource Governor.</td></tr>
+<tr><td>Database features</td><td>Replication, change data capture, TRUSTWORTHY, Service Broker, contained databases, FILESTREAM and In-Memory OLTP, CLR assemblies.</td></tr>
+<tr><td>High availability</td><td>Availability groups, mirroring, log shipping.</td></tr>
+<tr><td>Compatibility</td><td>Deprecated features used since startup, edition-specific features.</td></tr>
+<tr><td>Dependencies</td><td>Code that references other databases or linked servers.</td></tr>
+</tbody></table>
+
+<h2 id="examples">Examples</h2>
+<h3>A. Run on the source before a migration</h3>
+<pre><code>EXECUTE dbo.sp_MigrationReady</code></pre>
+
+<h2 id="limits">Limits</h2>
+<p>Dependencies are read from sys.sql_expression_dependencies, which does not see dynamic SQL or references made from applications.</p>
+
+<h2 id="history">Version history</h2>
+<table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.9</td><td>2026-12-07</td><td>First preview.</td></tr>
+</tbody></table>
