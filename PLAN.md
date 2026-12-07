@@ -19,13 +19,13 @@ Research each item fresh on the day: these notes are starting points, not verifi
 
 ## SQL Server tutorials (evergreen series, one a day)
 
-- [ ] 2026-12-08 · SQL Server: Performance · Reading an execution plan
-- [ ] 2026-12-09 · SQL Server: Performance · Missing and unused indexes
-- [ ] 2026-12-10 · SQL Server: Performance · Wait statistics explained
-- [ ] 2026-12-11 · SQL Server: Performance · Parameter sniffing and fixes
-- [ ] 2026-12-12 · SQL Server: Performance · tempdb configuration
-- [ ] 2026-12-13 · SQL Server: Maintenance · Index rebuild vs reorganize
-- [ ] 2026-12-14 · SQL Server: Maintenance · Updating statistics
+- [x] 2026-12-08 · SQL Server: Performance · Reading an execution plan (written early, 2026-12-07)
+- [x] 2026-12-09 · SQL Server: Performance · Missing and unused indexes (written early, 2026-12-07)
+- [x] 2026-12-10 · SQL Server: Performance · Wait statistics explained (written early, 2026-12-07)
+- [x] 2026-12-11 · SQL Server: Performance · Parameter sniffing and fixes (written early, 2026-12-07)
+- [x] 2026-12-12 · SQL Server: Performance · tempdb configuration (written early, 2026-12-07)
+- [x] 2026-12-13 · SQL Server: Maintenance · Index rebuild vs reorganize (written early, 2026-12-07)
+- [x] 2026-12-14 · SQL Server: Maintenance · Updating statistics (written early, 2026-12-07)
 - [ ] 2026-12-15 · SQL Server: Maintenance · DBCC CHECKDB and handling corruption
 - [ ] 2026-12-16 · SQL Server: Maintenance · Managing transaction log growth
 - [ ] 2026-12-17 · SQL Server: Security · Logins vs users and fixing orphaned users
