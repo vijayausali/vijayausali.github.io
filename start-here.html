@@ -1,0 +1,106 @@
+---
+layout: default
+title: Start here
+permalink: /start-here/
+description: A six-stage path from database administrator to data architect, with the tutorials and tools for each stage and a way to check you are ready for the next.
+---
+<h1>Start here: the path from DBA to architect</h1>
+<p class="lead">Six stages, in the order most careers follow them. Each stage lists what to read, the tool that helps, what is coming, and a plain test of whether you are ready to move on. You do not need to finish one stage before reading ahead.</p>
+
+<ol class="path">
+  <li><a href="#stage-1">Protect the data</a></li>
+  <li><a href="#stage-2">Keep it fast</a></li>
+  <li><a href="#stage-3">Keep it running</a></li>
+  <li><a href="#stage-4">Secure it</a></li>
+  <li><a href="#stage-5">Move and scale</a></li>
+  <li><a href="#stage-6">Think like an architect</a></li>
+</ol>
+
+<h2 id="stage-1">Stage 1: Protect the data</h2>
+<p>If you can restore, you can recover from almost anything. Start here even if you have years of experience; most outages that become disasters are restore failures.</p>
+<h3>Read</h3>
+<ul>
+  <li><a href="{{ '/tutorials/2026/12/07/backup-types-and-a-sensible-schedule/' | relative_url }}">Backup types and a sensible backup schedule</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/verify-backups-checksum-verifyonly/' | relative_url }}">Verifying backups with CHECKSUM and RESTORE VERIFYONLY</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/point-in-time-restore/' | relative_url }}">Point-in-time restore, step by step</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/tail-log-backups/' | relative_url }}">Tail-log backups</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/restore-a-striped-multi-file-backup/' | relative_url }}">Restoring a striped (multi-file) backup</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/restore-to-a-different-server-and-paths/' | relative_url }}">Restoring to a different server and file paths</a></li>
+</ul>
+<h3>Use</h3>
+<ul>
+  <li><a href="{{ '/tools/sp-restoreready/' | relative_url }}">sp_RestoreReady</a> (preview): can every database be restored right now?</li>
+</ul>
+<p class="meta"><b>Coming soon:</b> DBCC CHECKDB and handling corruption; managing transaction log growth.</p>
+<blockquote><p><b>Ready for the next stage when:</b> You can state your recovery point and recovery time for every database, and you have proved a restore this quarter.</p></blockquote>
+
+<h2 id="stage-2">Stage 2: Keep it fast</h2>
+<p>Performance work is where a DBA earns trust with developers. Learn to read what the server is telling you before changing anything.</p>
+<h3>Read</h3>
+<ul>
+  <li><a href="{{ '/tutorials/2026/12/07/reading-an-execution-plan/' | relative_url }}">How to read an execution plan</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/wait-statistics-explained/' | relative_url }}">Wait statistics explained</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/find-slowest-queries-with-query-store/' | relative_url }}">Find your slowest queries with Query Store</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/missing-and-unused-indexes/' | relative_url }}">Finding missing and unused indexes</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/parameter-sniffing-and-fixes/' | relative_url }}">Parameter sniffing: how to spot it and the fixes that work</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/updating-statistics/' | relative_url }}">Updating statistics: when automatic is not enough</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/index-rebuild-vs-reorganize/' | relative_url }}">Index rebuild vs reorganize</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/tempdb-configuration/' | relative_url }}">Configuring tempdb</a></li>
+</ul>
+<h3>Use</h3>
+<ul>
+  <li><a href="{{ '/tools/sp-vitals/' | relative_url }}">sp_Vitals</a> (preview): the server's vital signs in one call</li>
+</ul>
+<p class="meta"><b>Coming soon:</b> Blocking and deadlocks.</p>
+<blockquote><p><b>Ready for the next stage when:</b> Given a slow query, you can say whether the cause is the plan, the indexes, the statistics, blocking or the hardware, and show the evidence.</p></blockquote>
+
+<h2 id="stage-3">Stage 3: Keep it running</h2>
+<p>Availability is the first place a DBA makes design decisions: how many copies, where, and what happens when one fails.</p>
+<h3>Read</h3>
+<ul>
+  <li><a href="{{ '/tutorials/2026/12/07/always-on-availability-groups-concepts/' | relative_url }}">Always On availability groups explained</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/troubleshooting-always-on-availability-groups/' | relative_url }}">Troubleshooting availability groups: 26 problems and fixes</a></li>
+</ul>
+<h3>Use</h3>
+<ul>
+  <li><a href="{{ '/tools/sp-jobpulse/' | relative_url }}">sp_JobPulse</a> (preview): which Agent jobs are failing or slowing down?</li>
+</ul>
+<p class="meta"><b>Coming soon:</b> Log shipping; failover clustering basics; choosing an HA/DR design; SQL Agent jobs and alerts.</p>
+<blockquote><p><b>Ready for the next stage when:</b> You can explain the difference between high availability and disaster recovery, and justify a design by its recovery targets and cost.</p></blockquote>
+
+<h2 id="stage-4">Stage 4: Secure it</h2>
+<p>Security is now part of every data role. Most breaches in the weekly brief come down to basics: open ports, weak logins, production data in test.</p>
+<h3>Use</h3>
+<ul>
+  <li><a href="{{ '/tools/sp-whohasaccess/' | relative_url }}">sp_WhoHasAccess</a> (preview): who can do what on this server?</li>
+</ul>
+<p class="meta"><b>Coming soon:</b> Logins vs users and orphaned users; least-privilege roles; Transparent Data Encryption; auditing who changed what.</p>
+<blockquote><p><b>Ready for the next stage when:</b> You can answer "who has access to this data, and how do we know?" for any database you run.</p></blockquote>
+
+<h2 id="stage-5">Stage 5: Move and scale</h2>
+<p>Migrations are where operations meets architecture. Each one forces you to list everything a system depends on.</p>
+<h3>Read</h3>
+<ul>
+  <li><a href="{{ '/tutorials/2026/12/07/migrate-many-databases-to-a-new-server/' | relative_url }}">Migrate dozens of databases to a new server with backup and restore</a></li>
+</ul>
+<h3>Use</h3>
+<ul>
+  <li><a href="{{ '/tools/restore-job-generator/' | relative_url }}">Restore Job Generator</a>: one Agent restore job from a list of databases</li>
+  <li><a href="{{ '/tools/sp-migrationready/' | relative_url }}">sp_MigrationReady</a> (preview): what must move, and what will break?</li>
+  <li><a href="{{ '/tools/sp-spaceforecast/' | relative_url }}">sp_SpaceForecast</a> (preview): when will each drive fill?</li>
+</ul>
+<p class="meta"><b>Coming soon:</b> Migrating logins and jobs between servers; SQL Server 2016 after end of support: your options; choosing PostgreSQL on Azure; mirroring SQL Server into Microsoft Fabric.</p>
+<blockquote><p><b>Ready for the next stage when:</b> You can plan a migration with a rollback path, and estimate capacity a year ahead.</p></blockquote>
+
+<h2 id="stage-6">Stage 6: Think like an architect</h2>
+<p>An architect chooses between options and can explain the trade-off in terms the business cares about: risk, cost and time. This stage is about breadth and judgment.</p>
+<h3>Read</h3>
+<ul>
+  <li><a href="{{ '/tutorials/2026/12/07/month-in-review-november-2026/' | relative_url }}">Month in review: data platform news</a></li>
+  <li><a href="{{ '/what-changed/' | relative_url }}">What Changed?</a>: the weekly brief on AI, data security and data jobs</li>
+</ul>
+<p class="meta"><b>Coming soon:</b> Giving AI agents database access safely; vector search in SQL Server 2025; PostgreSQL 19 for SQL Server DBAs.</p>
+<blockquote><p><b>Ready for the next stage when:</b> You can compare two designs on availability, cost, security and operability, recommend one, and say what would change your mind.</p></blockquote>
+
+<h2>How to use this page</h2>
+<p>New tutorials are added most days and slotted into these stages. To hear about them, <a href="{{ '/subscribe/' | relative_url }}">subscribe</a>. Tools marked preview have not yet been tested on a live server; try them on a non-production instance first.</p>

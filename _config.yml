@@ -16,6 +16,7 @@ exclude:
 plugins:
   - jekyll-sitemap
   - jekyll-seo-tag
+  - jekyll-feed
 social:
   name: Vijay Ausali
 lang: en_US
@@ -25,3 +26,7 @@ giscus:
   repo_id: R_kgDOWKtu_Q
   category: Announcements
   category_id: ""
+# Email signup. Hidden until form_action is filled with the newsletter provider's form URL.
+newsletter:
+  form_action: ""
+  email_field: email

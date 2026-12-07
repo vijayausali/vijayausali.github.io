@@ -1,0 +1,13 @@
+<section class="subscribe" aria-label="Subscribe">
+<h2 id="subscribe">Get the next one</h2>
+{% if site.newsletter.form_action and site.newsletter.form_action != "" %}
+<form class="search big" action="{{ site.newsletter.form_action }}" method="post" target="_blank">
+  <label class="sr" for="sub-email">Email address</label>
+  <input id="sub-email" type="email" name="{{ site.newsletter.email_field | default: 'email' }}" placeholder="you@example.com" autocomplete="email" required>
+  <button class="btn" type="submit">Subscribe</button>
+</form>
+<p class="meta">One email each Monday with What Changed?. Unsubscribe any time. Or follow by RSS: <a href="{{ '/what-changed/feed.xml' | relative_url }}">What Changed? feed</a> · <a href="{{ '/feed.xml' | relative_url }}">everything</a>.</p>
+{% else %}
+<p>Follow by RSS in any feed reader: <a href="{{ '/what-changed/feed.xml' | relative_url }}">What Changed? weekly</a> · <a href="{{ '/feed.xml' | relative_url }}">all tutorials and issues</a>. <a href="{{ '/subscribe/' | relative_url }}">How to subscribe</a>.</p>
+{% endif %}
+</section>

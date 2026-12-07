@@ -1,0 +1,13 @@
+---
+layout: default
+title: Subscribe
+permalink: /subscribe/
+description: "Follow DBA to Architect by RSS. Choose the weekly What Changed? brief, or every tutorial and issue."
+---
+<h1>Subscribe</h1>
+<p class="lead">Two feeds, no account needed. Paste either address into a feed reader such as Feedly, Inoreader, NetNewsWire or Outlook.</p>
+<ul class="cards">
+  <li><a href="{{ '/what-changed/feed.xml' | relative_url }}">What Changed? weekly</a><p>One issue every Monday: AI, data security and data jobs.</p><p><code>{{ '/what-changed/feed.xml' | absolute_url }}</code></p></li>
+  <li><a href="{{ '/feed.xml' | relative_url }}">Everything</a><p>Every tutorial and every weekly issue as it is published.</p><p><code>{{ '/feed.xml' | absolute_url }}</code></p></li>
+</ul>
+{% if site.newsletter.form_action and site.newsletter.form_action != "" %}{% include subscribe.html %}{% endif %}

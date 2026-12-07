@@ -54,3 +54,9 @@ mark{background:var(--hi);color:inherit;padding:0 2px;border-radius:3px}
 .featured li{border-width:2px;border-color:var(--ink)}
 .tag{display:block;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
 .comments{margin-top:40px}
+
+.path{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;padding:0;list-style:none;counter-reset:st}
+.path li{counter-increment:st;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.path li::before{content:"Stage " counter(st);display:block;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.path a{font-weight:700;text-decoration:none}
+.subscribe{margin-top:40px}
