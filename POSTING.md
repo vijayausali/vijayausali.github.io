@@ -12,7 +12,8 @@ Read this before drafting a post. Every post is reviewed by Vijay before it goes
   - DevOps and automation: PowerShell, Python, Bash, Terraform/Bicep, CI/CD for databases, monitoring and observability.
   - AI for data teams: vector databases and search, RAG over enterprise data, using AI assistants for DBA and data work, governance.
   - Architecture and career: design decisions and trade-offs, migration patterns, capacity and cost, the move from DBA to architect.
-- Check `PLAN.md` first: take the first unchecked item dated today or earlier, and tick it in the same pull request. Only if none is due, choose a topic yourself.
+- Check `PLAN.md` first: take the first unchecked, due item (dated today or earlier) from each list, up to two posts per run, and tick them in the same pull request. Only if nothing is due, choose one topic yourself.
+- Batch 1 of the SQL Server series (backup types, point-in-time restore, striped backups, tail-log backups, verifying backups, restoring to another server, Query Store) is already written: link to those posts where relevant instead of repeating them.
 - Check `_posts/` first. Never repeat a topic already covered; a follow-up must add something new.
 - Prefer what people search for and get stuck on, and recent changes (new SQL Server or Azure SQL features, deprecations, security advisories).
 
