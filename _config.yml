@@ -1,0 +1,14 @@
+title: DBA to Architect
+description: SQL Server, Azure and data architecture tutorials and scripts by Vijay Ausali, from day-to-day DBA work to platform design.
+author: Vijay Ausali
+url: ""          # set to https://<username>.github.io once the repo exists
+baseurl: ""
+permalink: /tutorials/:year/:month/:day/:title/
+markdown: kramdown
+kramdown:
+  input: GFM
+  syntax_highlighter_opts:
+    disable: true
+exclude:
+  - POSTING.md
+  - README.md

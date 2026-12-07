@@ -1,0 +1,19 @@
+---
+layout: default
+description: Practical SQL Server scripts and step-by-step tutorials for database administrators.
+---
+<h1>SQL Server work, written down step by step</h1>
+<p class="lead">DBA to Architect collects free T-SQL tools and plain tutorials for the work data platform engineers do every week: SQL Server restores and migrations, security, performance, Azure SQL, and automating it all. Every script is pure T-SQL and every tutorial shows the exact commands.</p>
+
+<h2>Tools</h2>
+<ul class="cards">
+  <li><a href="{{ '/tools/restore-job-generator/' | relative_url }}">Restore Job Generator</a><p>Turn a list of databases into one SQL Agent restore job on the target, built from msdb backup history.</p></li>
+</ul>
+
+<h2>Latest tutorials</h2>
+<ul class="list">
+{% for post in site.posts limit:6 %}
+  <li><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }} · {{ post.description }}</p></li>
+{% endfor %}
+</ul>
+<p><a href="{{ '/tutorials/' | relative_url }}">All tutorials</a></p>

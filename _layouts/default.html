@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% if page.title %}{{ page.title }} · {% endif %}{{ site.title }}</title>
+<meta name="description" content="{{ page.description | default: site.description }}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="brand"><a href="{{ '/' | relative_url }}">{{ site.title }}</a><span>by Vijay Ausali · SQL Server, Azure and automation</span></div>
+  <nav class="nav" aria-label="Main">
+    <a href="{{ '/' | relative_url }}">Home</a>
+    <a href="{{ '/tools/' | relative_url }}">Tools</a>
+    <a href="{{ '/tutorials/' | relative_url }}">Tutorials</a>
+    <a href="{{ '/about/' | relative_url }}">About</a>
+  </nav>
+</div></header>
+<main class="wrap">
+{{ content }}
+</main>
+<footer class="wrap">© {{ 'now' | date: '%Y' }} {{ site.author }} · Scripts are provided as is; test them on a non-production server first.</footer>
+</body>
+</html>

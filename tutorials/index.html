@@ -1,0 +1,12 @@
+---
+layout: default
+title: Tutorials
+description: Step-by-step SQL Server tutorials, newest first.
+---
+<h1>Tutorials</h1>
+<p class="lead">Step-by-step SQL Server guides, newest first. Each one lists the versions it applies to and the exact commands.</p>
+<ul class="list">
+{% for post in site.posts %}
+  <li><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }}{% if post.level %} · {{ post.level }}{% endif %} · {{ post.description }}</p></li>
+{% endfor %}
+</ul>
