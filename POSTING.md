@@ -4,16 +4,22 @@ Read this before drafting a post. Every post is reviewed by Vijay before it goes
 
 ## Audience and topics
 
-- Readers: SQL Server DBAs and data platform engineers, junior to senior.
-- Topics rotate across: data platform architecture and design decisions (HA/DR design, cloud migration patterns, capacity planning), backup and restore, migration, high availability (Always On, log shipping), security, performance tuning, indexing, Query Store, maintenance, monitoring, Azure SQL Database and Managed Instance, automation with T-SQL and SQL Agent, and AI or automation applied to DBA work.
+- Readers: DBAs, data engineers, cloud and platform engineers, and people moving toward architect roles, junior to senior.
+- Topics rotate across these areas, roughly evenly over each fortnight:
+  - Databases: SQL Server, PostgreSQL, MySQL, Oracle, NoSQL (MongoDB, Cosmos DB, Redis): backup, HA/DR, security, performance, indexing, upgrades.
+  - Cloud data platforms: Azure (SQL Database, Managed Instance, Cosmos DB, Fabric), AWS (RDS, Aurora, DynamoDB, Redshift), Google Cloud (Cloud SQL, BigQuery, Spanner).
+  - Data engineering: pipelines, ETL/ELT, dbt, Spark, Databricks, Snowflake, data modeling, warehouses and lakehouses.
+  - DevOps and automation: PowerShell, Python, Bash, Terraform/Bicep, CI/CD for databases, monitoring and observability.
+  - AI for data teams: vector databases and search, RAG over enterprise data, using AI assistants for DBA and data work, governance.
+  - Architecture and career: design decisions and trade-offs, migration patterns, capacity and cost, the move from DBA to architect.
 - Check `_posts/` first. Never repeat a topic already covered; a follow-up must add something new.
 - Prefer what people search for and get stuck on, and recent changes (new SQL Server or Azure SQL features, deprecations, security advisories).
 
 ## Research rules
 
-- Every fact about versions, syntax, defaults, limits or new features is checked against current Microsoft Learn pages (or the product's official docs) fetched that day. Link them in the post.
+- Every fact about versions, syntax, defaults, limits or new features is checked against the official vendor documentation (Microsoft Learn, AWS, Google Cloud, PostgreSQL, Oracle and so on) fetched that day. Link them in the post.
 - No invented numbers, benchmarks, error text or outputs. If a result cannot be checked, leave it out.
-- Scripts must be T-SQL that runs as written on the stated versions. Read each script line by line before committing.
+- Scripts (T-SQL, PL/pgSQL, Python, PowerShell, Bash, Terraform) must run as written on the stated versions. Read each script line by line before committing.
 
 ## Privacy rules
 
@@ -25,7 +31,7 @@ Read this before drafting a post. Every post is reviewed by Vijay before it goes
 - File: `_posts/YYYY-MM-DD-short-slug.md`, dated the day it is drafted.
 - Front matter: `layout: post`, `title`, `description` (one sentence), `level` (Beginner / Intermediate / Advanced), `versions`, `tags`.
 - Open with one short paragraph: the problem and what the reader will have at the end.
-- Numbered `##` steps, each with the exact commands in ```sql blocks.
+- Numbered `##` steps, each with the exact commands in fenced code blocks tagged with their language.
 - Use a `>` block for one key warning only.
 - End with a short checklist or summary table and the reference links.
 - Plain words, short sentences, no filler, no emoji. 700 to 1,500 words.
