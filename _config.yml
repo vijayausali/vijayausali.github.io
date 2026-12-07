@@ -1,7 +1,7 @@
 title: DBA to Architect
 description: Databases, cloud, data engineering and AI. Tutorials and free scripts by Vijay Ausali on the path from DBA to architect.
 author: Vijay Ausali
-url: ""          # set to https://<username>.github.io once the repo exists
+url: "https://vijayausali.github.io"
 baseurl: ""
 permalink: /tutorials/:year/:month/:day/:title/
 markdown: kramdown
@@ -13,3 +13,9 @@ exclude:
   - POSTING.md
   - PLAN.md
   - README.md
+plugins:
+  - jekyll-sitemap
+  - jekyll-seo-tag
+social:
+  name: Vijay Ausali
+lang: en_US
