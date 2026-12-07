@@ -1,0 +1,42 @@
+# Post plan
+
+The nightly run writes up to two posts: the first due item (dated today or earlier) from each list below, ticking each in the same pull request. If the list is empty, it chooses a topic as POSTING.md describes. Vijay can reorder, add or remove items at any time.
+
+Research each item fresh on the day: these notes are starting points, not verified facts.
+
+## News deep dives
+
+- [ ] 2026-12-08 · Cloud · Aurora database branching for AI agents: what DBAs need to control (preview; isolation, dynamic masking, cost, governance)
+- [ ] 2026-12-09 · AI and databases · Vector search in SQL Server 2025 with plain T-SQL (VECTOR type and VECTOR_DISTANCE are GA; VECTOR_SEARCH needs PREVIEW_FEATURES)
+- [ ] 2026-12-10 · Databases · Patching PostgreSQL after the November 12, 2026 security release, and leaving PostgreSQL 14 (minor-update steps, extensions, upgrade paths)
+- [ ] 2026-12-11 · Data engineering · Mirror SQL Server into Microsoft Fabric for analytics without ETL
+- [ ] 2026-12-12 · Architecture · Still on SQL Server 2016 after end of support: ESU vs SQL Server 2022 vs 2025 (OS support, in-place vs side-by-side)
+- [ ] 2026-12-13 · AI and DevOps · Giving AI agents database access safely through MCP (least privilege, read-only roles, auditing)
+- [ ] 2026-12-14 · Databases · PostgreSQL 19 for SQL Server DBAs: REPACK and pg_plan_advice compared with index rebuilds and Query Store hints
+- [ ] 2026-12-15 · Cloud and architecture · Choosing PostgreSQL on Azure: HorizonDB vs Azure Database for PostgreSQL Flexible Server
+- [ ] 2026-12-16 · Data engineering · Layered row-level security in Snowflake with multiple tag-based row access policies
+- [ ] 2026-12-17 · Databases · PostgreSQL asynchronous I/O (18 and 19): what changed and how to monitor it
+
+## SQL Server tutorials (evergreen series, one a day)
+
+- [ ] 2026-12-08 · SQL Server: Performance · Reading an execution plan
+- [ ] 2026-12-09 · SQL Server: Performance · Missing and unused indexes
+- [ ] 2026-12-10 · SQL Server: Performance · Wait statistics explained
+- [ ] 2026-12-11 · SQL Server: Performance · Parameter sniffing and fixes
+- [ ] 2026-12-12 · SQL Server: Performance · tempdb configuration
+- [ ] 2026-12-13 · SQL Server: Maintenance · Index rebuild vs reorganize
+- [ ] 2026-12-14 · SQL Server: Maintenance · Updating statistics
+- [ ] 2026-12-15 · SQL Server: Maintenance · DBCC CHECKDB and handling corruption
+- [ ] 2026-12-16 · SQL Server: Maintenance · Managing transaction log growth
+- [ ] 2026-12-17 · SQL Server: Security · Logins vs users and fixing orphaned users
+- [ ] 2026-12-18 · SQL Server: Security · Least-privilege roles
+- [ ] 2026-12-19 · SQL Server: Security · Transparent Data Encryption
+- [ ] 2026-12-20 · SQL Server: Security · Auditing who changed what
+- [ ] 2026-12-21 · SQL Server: High availability · Always On availability groups: how they work
+- [ ] 2026-12-22 · SQL Server: High availability · Log shipping setup
+- [ ] 2026-12-23 · SQL Server: High availability · Failover clustering basics
+- [ ] 2026-12-24 · SQL Server: High availability · Choosing an HA/DR design
+- [ ] 2026-12-25 · SQL Server: Everyday DBA · Server health check script
+- [ ] 2026-12-26 · SQL Server: Everyday DBA · Blocking and deadlocks
+- [ ] 2026-12-27 · SQL Server: Everyday DBA · SQL Agent jobs and alerts
+- [ ] 2026-12-28 · SQL Server: Everyday DBA · Migrating logins and jobs between servers
