@@ -37,7 +37,7 @@ description: Databases, cloud, data engineering and AI tutorials and free script
 
 <h2>Latest tutorials</h2>
 <ul class="list">
-{% assign tutorials = site.posts | where_exp: "p", "p.series != 'what-changed'" %}
+{% assign tutorials = site.posts | where_exp: "p", "p.series == nil" %}
 {% for post in tutorials limit:6 %}
   <li><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }} · {{ post.description }}</p></li>
 {% endfor %}
