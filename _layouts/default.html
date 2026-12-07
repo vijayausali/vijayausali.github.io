@@ -6,17 +6,20 @@
 {% seo %}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+{% feed_meta %}
+<link rel="alternate" type="application/atom+xml" title="What Changed? weekly" href="{{ '/what-changed/feed.xml' | relative_url }}">
 <link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 </head>
 <body>
 <header class="top"><div class="wrap">
   <div class="brand"><a href="{{ '/' | relative_url }}">{{ site.title }}</a><span>by Vijay Ausali · databases, cloud, data and AI</span></div>
   <nav class="nav" aria-label="Main">
-    <a href="{{ '/' | relative_url }}">Home</a>
+    <a href="{{ '/start-here/' | relative_url }}">Start here</a>
     <a href="{{ '/tools/' | relative_url }}">Tools</a>
     <a href="{{ '/tutorials/' | relative_url }}">Tutorials</a>
     <a href="{{ '/what-changed/' | relative_url }}">What Changed?</a>
     <a href="{{ '/about/' | relative_url }}">About</a>
+    <a href="{{ '/subscribe/' | relative_url }}">Subscribe</a>
   </nav>
   <form class="search" role="search" action="{{ '/search/' | relative_url }}" method="get">
     <label class="sr" for="site-q">Search this site</label>

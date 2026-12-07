@@ -92,3 +92,7 @@ tags: [what-changed, ai, security, job-market, ...]
 - Skip stories that are only corporate drama, politics or stock moves unless they change something for data professionals.
 - 500 to 800 words, not counting code. No employer names, real server names or anything from Vijay's workplace.
 - The issue lists itself on `/what-changed/` and the home page automatically. Do not add `featured: true`.
+
+## Start here page
+
+`start-here.html` groups tutorials into six stages. When a new tutorial is published, add it to the matching stage's "Read" list and remove it from that stage's "Coming soon" line, in the same pull request.

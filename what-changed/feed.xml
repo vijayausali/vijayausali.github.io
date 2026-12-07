@@ -1,0 +1,27 @@
+---
+layout: null
+permalink: /what-changed/feed.xml
+sitemap: false
+---
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>What Changed? · {{ site.title | xml_escape }}</title>
+  <subtitle>The week in AI, data security and data jobs, and what it means for your career.</subtitle>
+  <link href="{{ '/what-changed/feed.xml' | absolute_url }}" rel="self" type="application/atom+xml"/>
+  <link href="{{ '/what-changed/' | absolute_url }}" rel="alternate" type="text/html"/>
+  <id>{{ '/what-changed/' | absolute_url }}</id>
+  <updated>{{ site.time | date_to_xmlschema }}</updated>
+  <author><name>{{ site.author | xml_escape }}</name></author>
+  {% assign issues = site.posts | where: "series", "what-changed" %}
+  {% for post in issues limit:20 %}
+  <entry>
+    <title>{{ post.title | xml_escape }}</title>
+    <link href="{{ post.url | absolute_url }}" rel="alternate" type="text/html"/>
+    <id>{{ post.url | absolute_url }}</id>
+    <published>{{ post.date | date_to_xmlschema }}</published>
+    <updated>{{ post.date | date_to_xmlschema }}</updated>
+    <summary>{{ post.versions | xml_escape }}: {{ post.description | xml_escape }}</summary>
+    <content type="html">{{ post.content | xml_escape }}</content>
+  </entry>
+  {% endfor %}
+</feed>
