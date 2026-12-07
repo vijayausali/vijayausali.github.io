@@ -1,0 +1,58 @@
+---
+layout: default
+title: sp_RestoreReady
+permalink: /tools/sp-restoreready/
+description: Could you restore every database right now, to what point, and how long would it take? Checks backup chains for breaks. Free, pure T-SQL, read-only.
+---
+<h1>sp_RestoreReady</h1>
+<p class="lead"><b>Could you restore every database right now?</b> <code>sp_RestoreReady</code> reads msdb backup history and tells you, for every database, whether it can be restored, to what point in time, how much data you would lose, and roughly how long the restore would take. It checks the full, differential and log chain for breaks.</p>
+<blockquote><p><b>Preview (version 0.9).</b> This release has not yet been tested across SQL Server versions. Run it on a non-production instance first and report problems.</p></blockquote>
+<p><a class="btn" href="{{ '/downloads/sp_RestoreReady.sql' | relative_url }}">Download sp_RestoreReady.sql</a></p>
+<p>Pure T-SQL and read-only. SQL Server 2016 or later. Read access to msdb; sysadmin recommended. It reads backup history only and does not open backup files, so it cannot tell whether a file has been deleted or moved.</p>
+
+<h2 id="quick-start">Quick start</h2>
+<pre><code>EXECUTE dbo.sp_RestoreReady</code></pre>
+<p>Install it once in <code>master</code> or your DBA database by running the script.</p>
+
+<h2 id="results">What it returns</h2>
+<table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
+<tr><td>1. Databases</td><td>Status, the time each database can be recovered to, data-loss exposure in minutes, log chain breaks, backups to restore, restore size and a rough restore time.</td></tr>
+<tr><td>2. Restore sequence</td><td>Only with @DatabaseName: the backups to restore in order, with their files and whether to use NORECOVERY or RECOVERY.</td></tr>
+</tbody></table>
+
+<h2 id="parameters">Parameters</h2>
+<p>Every parameter is optional.</p>
+<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>@DatabaseName</code></td><td>NULL</td><td>NULL checks every database. A name also returns that database&#x27;s restore sequence.</td></tr>
+<tr><td><code>@RpoMinutes</code></td><td>60</td><td>Allowed data loss, in minutes, for FULL and BULK_LOGGED databases.</td></tr>
+<tr><td><code>@SimpleRpoHours</code></td><td>24</td><td>Allowed data loss, in hours, for SIMPLE and system databases.</td></tr>
+<tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
+</tbody></table>
+
+<h2 id="reference">Status values</h2>
+<table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>NO FULL BACKUP</td><td>No full backup since the database was created or restored here.</td></tr>
+<tr><td>BACKUP DISCARDED (NUL)</td><td>The last full backup was written to the NUL device, so nothing was kept.</td></tr>
+<tr><td>LOG CHAIN BROKEN</td><td>A log backup is missing. Logs after the break cannot be applied.</td></tr>
+<tr><td>EXPOSED</td><td>Restorable, but the data loss would exceed the allowed limit.</td></tr>
+<tr><td>READY</td><td>Restorable within the allowed data loss.</td></tr>
+</tbody></table>
+
+<h2 id="examples">Examples</h2>
+<h3>A. Check every database</h3>
+<pre><code>EXECUTE dbo.sp_RestoreReady</code></pre>
+<h3>B. One database, with its restore sequence</h3>
+<pre><code>EXECUTE dbo.sp_RestoreReady
+@DatabaseName = N&#x27;SalesDb&#x27;</code></pre>
+<h3>C. A stricter data-loss limit</h3>
+<pre><code>EXECUTE dbo.sp_RestoreReady
+@RpoMinutes = 15,
+@SimpleRpoHours = 12</code></pre>
+
+<h2 id="limits">Limits</h2>
+<p>The rough restore time is the time the backups took to write, which is usually the same order of magnitude as a restore. Availability group databases may be backed up on another replica, whose history is not on this server.</p>
+
+<h2 id="history">Version history</h2>
+<table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.9</td><td>2026-12-07</td><td>First preview.</td></tr>
+</tbody></table>

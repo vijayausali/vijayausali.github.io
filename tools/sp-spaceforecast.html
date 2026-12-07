@@ -1,0 +1,53 @@
+---
+layout: default
+title: sp_SpaceForecast
+permalink: /tools/sp-spaceforecast/
+description: When will each drive fill up, and which databases grow fastest? Forecasts from backup history, with no monitoring tool. Free, pure T-SQL, read-only.
+---
+<h1>sp_SpaceForecast</h1>
+<p class="lead"><b>When will each drive fill up?</b> <code>sp_SpaceForecast</code> estimates when each volume will run out of space and which databases are growing fastest, with no monitoring tool. It fits a straight line through the sizes of the full backups already recorded in msdb.</p>
+<blockquote><p><b>Preview (version 0.9).</b> This release has not yet been tested across SQL Server versions. Run it on a non-production instance first and report problems.</p></blockquote>
+<p><a class="btn" href="{{ '/downloads/sp_SpaceForecast.sql' | relative_url }}">Download sp_SpaceForecast.sql</a></p>
+<p>Pure T-SQL and read-only. SQL Server 2016 or later. Read access to msdb and VIEW SERVER STATE. A database needs at least 3 full backups across 7 or more days to be measured.</p>
+
+<h2 id="quick-start">Quick start</h2>
+<pre><code>EXECUTE dbo.sp_SpaceForecast</code></pre>
+<p>Install it once in <code>master</code> or your DBA database by running the script.</p>
+
+<h2 id="results">What it returns</h2>
+<table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
+<tr><td>1. Volumes</td><td>Soonest to fill first: free space, growth per day, estimated days until full and the estimated date.</td></tr>
+<tr><td>2. Databases</td><td>Fastest growing first: size, growth per day and per month, and projected size in 90 days and 1 year.</td></tr>
+</tbody></table>
+
+<h2 id="parameters">Parameters</h2>
+<p>Every parameter is optional.</p>
+<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>@DaysBack</code></td><td>90</td><td>Days of backup history to fit.</td></tr>
+<tr><td><code>@WarnDays</code></td><td>90</td><td>Volumes expected to fill within this many days are marked FILLING SOON.</td></tr>
+<tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
+</tbody></table>
+
+<h2 id="reference">How it estimates</h2>
+<table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Size</td><td>A full backup&#x27;s size is close to the data in use when it was taken.</td></tr>
+<tr><td>Growth</td><td>The least-squares slope of those sizes over the window, per database.</td></tr>
+<tr><td>Volumes</td><td>Each database&#x27;s growth is shared across volumes in proportion to its data files there.</td></tr>
+<tr><td>Full</td><td>A volume is full when growth has used the free space inside the files plus the free space on the volume.</td></tr>
+</tbody></table>
+
+<h2 id="examples">Examples</h2>
+<h3>A. Forecast from 90 days of history</h3>
+<pre><code>EXECUTE dbo.sp_SpaceForecast</code></pre>
+<h3>B. More history and an earlier warning</h3>
+<pre><code>EXECUTE dbo.sp_SpaceForecast
+@DaysBack = 180,
+@WarnDays = 60</code></pre>
+
+<h2 id="limits">Limits</h2>
+<p>Transaction log growth, new databases and one-off data loads are not predicted. Treat the dates as estimates.</p>
+
+<h2 id="history">Version history</h2>
+<table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.9</td><td>2026-12-07</td><td>First preview.</td></tr>
+</tbody></table>
