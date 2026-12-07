@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" role="img" aria-label="Troubleshooting flow for an availability group problem" font-family="-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
+<title>Troubleshooting flow for an availability group problem</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f3a5f"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2e9e6b"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#d98a1f"/></marker><marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6675"/></marker></defs>
+<rect width="960" height="640" rx="14" fill="#ffffff" stroke="#c9d1dc"/>
+<text x="28.0" y="40.0" font-size="20" fill="#1b2430" text-anchor="start" font-weight="700">Where to look first</text>
+<text x="28.0" y="62.0" font-size="13" fill="#5b6675" text-anchor="start" font-weight="400">Work down the questions; the numbers are the problems in this guide</text>
+<rect x="28" y="88" width="400" height="62" rx="12" fill="#f3f6fa" stroke="#1f3a5f" stroke-width="1.6"/>
+<circle cx="54" cy="119" r="13" fill="#1f3a5f"/>
+<text x="54.0" y="124.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="700">1</text>
+<text x="78.0" y="124.0" font-size="13" fill="#1b2430" text-anchor="start" font-weight="600">Is the role RESOLVING, or did it fail over by itself?</text>
+<line x1="428.0" y1="119.0" x2="520.0" y2="119.0" stroke="#c94a4a" stroke-width="2.5"/>
+<path d="M520 119l-9 -5v10z" fill="#c94a4a"/>
+<text x="474.0" y="111.0" font-size="12" fill="#c94a4a" text-anchor="middle" font-weight="700">yes</text>
+<rect x="524" y="88" width="408" height="62" rx="12" fill="#ffffff" stroke="#c94a4a" stroke-width="1.8"/>
+<text x="542.0" y="114.0" font-size="13" fill="#1b2430" text-anchor="start" font-weight="600">Cluster, quorum, lease, failover policy</text>
+<text x="542.0" y="134.0" font-size="12.5" fill="#c94a4a" text-anchor="start" font-weight="700">Problems 15 to 18</text>
+<line x1="228.0" y1="150.0" x2="228.0" y2="176.0" stroke="#5b6675" stroke-width="2" marker-end="url(#am)"/>
+<text x="240.0" y="168.0" font-size="12" fill="#5b6675" text-anchor="start" font-weight="700">no</text>
+<rect x="28" y="178" width="400" height="62" rx="12" fill="#f3f6fa" stroke="#1f3a5f" stroke-width="1.6"/>
+<circle cx="54" cy="209" r="13" fill="#1f3a5f"/>
+<text x="54.0" y="214.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="700">2</text>
+<text x="78.0" y="214.0" font-size="13" fill="#1b2430" text-anchor="start" font-weight="600">Is any replica DISCONNECTED?</text>
+<line x1="428.0" y1="209.0" x2="520.0" y2="209.0" stroke="#c94a4a" stroke-width="2.5"/>
+<path d="M520 209l-9 -5v10z" fill="#c94a4a"/>
+<text x="474.0" y="201.0" font-size="12" fill="#c94a4a" text-anchor="middle" font-weight="700">yes</text>
+<rect x="524" y="178" width="408" height="62" rx="12" fill="#ffffff" stroke="#c94a4a" stroke-width="1.8"/>
+<text x="542.0" y="204.0" font-size="13" fill="#1b2430" text-anchor="start" font-weight="600">Endpoint, firewall, name resolution, permissions</text>
+<text x="542.0" y="224.0" font-size="12.5" fill="#c94a4a" text-anchor="start" font-weight="700">Problems 2 to 4, 9</text>
+<line x1="228.0" y1="240.0" x2="228.0" y2="266.0" stroke="#5b6675" stroke-width="2" marker-end="url(#am)"/>
+<text x="240.0" y="258.0" font-size="12" fill="#5b6675" text-anchor="start" font-weight="700">no</text>
+<rect x="28" y="268" width="400" height="62" rx="12" fill="#f3f6fa" stroke="#1f3a5f" stroke-width="1.6"/>
+<circle cx="54" cy="299" r="13" fill="#1f3a5f"/>
+<text x="54.0" y="304.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="700">3</text>
+<text x="78.0" y="304.0" font-size="13" fill="#1b2430" text-anchor="start" font-weight="600">Is data movement suspended?</text>
+<line x1="428.0" y1="299.0" x2="520.0" y2="299.0" stroke="#d98a1f" stroke-width="2.5"/>
+<path d="M520 299l-9 -5v10z" fill="#d98a1f"/>
+<text x="474.0" y="291.0" font-size="12" fill="#d98a1f" text-anchor="middle" font-weight="700">yes</text>
+<rect x="524" y="268" width="408" height="62" rx="12" fill="#ffffff" stroke="#d98a1f" stroke-width="1.8"/>
+<text x="542.0" y="294.0" font-size="13" fill="#1b2430" text-anchor="start" font-weight="600">Read suspend_reason_desc, fix the cause, then RESUME</text>
+<text x="542.0" y="314.0" font-size="12.5" fill="#d98a1f" text-anchor="start" font-weight="700">Problems 10, 11</text>
+<line x1="228.0" y1="330.0" x2="228.0" y2="356.0" stroke="#5b6675" stroke-width="2" marker-end="url(#am)"/>
+<text x="240.0" y="348.0" font-size="12" fill="#5b6675" text-anchor="start" font-weight="700">no</text>
+<rect x="28" y="358" width="400" height="62" rx="12" fill="#f3f6fa" stroke="#1f3a5f" stroke-width="1.6"/>
+<circle cx="54" cy="389" r="13" fill="#1f3a5f"/>
+<text x="54.0" y="394.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="700">4</text>
+<text x="78.0" y="394.0" font-size="13" fill="#1b2430" text-anchor="start" font-weight="600">Is the send queue or redo queue growing?</text>
+<line x1="428.0" y1="389.0" x2="520.0" y2="389.0" stroke="#d98a1f" stroke-width="2.5"/>
+<path d="M520 389l-9 -5v10z" fill="#d98a1f"/>
+<text x="474.0" y="381.0" font-size="12" fill="#d98a1f" text-anchor="middle" font-weight="700">yes</text>
+<rect x="524" y="358" width="408" height="62" rx="12" fill="#ffffff" stroke="#d98a1f" stroke-width="1.8"/>
+<text x="542.0" y="384.0" font-size="13" fill="#1b2430" text-anchor="start" font-weight="600">Network, log disk, blocked redo, heavy log volume</text>
+<text x="542.0" y="404.0" font-size="12.5" fill="#d98a1f" text-anchor="start" font-weight="700">Problems 12, 14, 19 to 23</text>
+<line x1="228.0" y1="420.0" x2="228.0" y2="446.0" stroke="#5b6675" stroke-width="2" marker-end="url(#am)"/>
+<text x="240.0" y="438.0" font-size="12" fill="#5b6675" text-anchor="start" font-weight="700">no</text>
+<rect x="28" y="448" width="400" height="62" rx="12" fill="#f3f6fa" stroke="#1f3a5f" stroke-width="1.6"/>
+<circle cx="54" cy="479" r="13" fill="#1f3a5f"/>
+<text x="54.0" y="484.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="700">5</text>
+<text x="78.0" y="484.0" font-size="13" fill="#1b2430" text-anchor="start" font-weight="600">Healthy inside, but clients cannot connect or log in?</text>
+<line x1="428.0" y1="479.0" x2="520.0" y2="479.0" stroke="#2f6fde" stroke-width="2.5"/>
+<path d="M520 479l-9 -5v10z" fill="#2f6fde"/>
+<text x="474.0" y="471.0" font-size="12" fill="#2f6fde" text-anchor="middle" font-weight="700">yes</text>
+<rect x="524" y="448" width="408" height="62" rx="12" fill="#ffffff" stroke="#2f6fde" stroke-width="1.8"/>
+<text x="542.0" y="474.0" font-size="13" fill="#1b2430" text-anchor="start" font-weight="600">Listener, subnets, read-only routing, logins and jobs</text>
+<text x="542.0" y="494.0" font-size="12.5" fill="#2f6fde" text-anchor="start" font-weight="700">Problems 24 to 26</text>
+<line x1="228.0" y1="510.0" x2="228.0" y2="536.0" stroke="#5b6675" stroke-width="2" marker-end="url(#am)"/>
+<text x="240.0" y="528.0" font-size="12" fill="#5b6675" text-anchor="start" font-weight="700">no</text>
+<rect x="28" y="538" width="400" height="62" rx="12" fill="#f3f6fa" stroke="#1f3a5f" stroke-width="1.6"/>
+<circle cx="54" cy="569" r="13" fill="#1f3a5f"/>
+<text x="54.0" y="574.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="700">6</text>
+<text x="78.0" y="574.0" font-size="13" fill="#1b2430" text-anchor="start" font-weight="600">Failing while you build or add to the group?</text>
+<line x1="428.0" y1="569.0" x2="520.0" y2="569.0" stroke="#2f6fde" stroke-width="2.5"/>
+<path d="M520 569l-9 -5v10z" fill="#2f6fde"/>
+<text x="474.0" y="561.0" font-size="12" fill="#2f6fde" text-anchor="middle" font-weight="700">yes</text>
+<rect x="524" y="538" width="408" height="62" rx="12" fill="#ffffff" stroke="#2f6fde" stroke-width="1.8"/>
+<text x="542.0" y="564.0" font-size="13" fill="#1b2430" text-anchor="start" font-weight="600">Feature switch, joins, seeding, listener creation</text>
+<text x="542.0" y="584.0" font-size="12.5" fill="#2f6fde" text-anchor="start" font-weight="700">Problems 1 to 8</text>
+</svg>
