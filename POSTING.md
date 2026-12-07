@@ -96,3 +96,7 @@ tags: [what-changed, ai, security, job-market, ...]
 ## Start here page
 
 `start-here.html` groups tutorials into six stages. When a new tutorial is published, add it to the matching stage's "Read" list and remove it from that stage's "Coming soon" line, in the same pull request.
+
+## Big questions
+
+Longer explainers that answer one question with sourced data, listed on `/what-changed/`. Written only when Vijay asks for one; the nightly and Sunday runs do not create them. Front matter: `series: big-questions`, `permalink: /what-changed/questions/<slug>/`, `level: "Big question"`, `versions: "Written <Month D, YYYY>"`. Open with a blockquote **Short answer**, give the evidence for and against, attribute every figure, and end with what it means for the reader.

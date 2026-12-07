@@ -20,6 +20,16 @@ description: "What Changed? is a weekly brief on AI, data security and the data 
 {% endfor %}
 </ul>
 {% endif %}
+{% assign questions = site.posts | where: "series", "big-questions" %}
+{% if questions.size > 0 %}
+<h2 id="big-questions">Big questions</h2>
+<p>Longer answers to the questions behind the weekly news, each built from sourced data.</p>
+<ul class="list">
+{% for post in questions %}
+  <li><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.description }}</p></li>
+{% endfor %}
+</ul>
+{% endif %}
 {% include subscribe.html %}
 <h2>What is in every issue</h2>
 <ul>
