@@ -1,0 +1,163 @@
+---
+layout: default
+title: sp_Vitals
+permalink: /tools/sp-vitals/
+description: sp_Vitals takes a SQL Server instance's vital signs in one call and returns a prioritized list of findings with evidence and fixes. Free, pure T-SQL, read-only.
+---
+<h1>sp_Vitals</h1>
+<p class="lead"><b>One call, one verdict.</b> <code>sp_Vitals</code> takes a SQL Server instance's vital signs and returns a prioritized list of findings: what is wrong, the evidence, and what to do about it.</p>
+<blockquote><p><b>Preview (version 0.9).</b> This release has not yet been tested across SQL Server versions. Run it on a non-production instance first and report problems.</p></blockquote>
+<p><a class="btn" href="{{ '/downloads/sp_Vitals.sql' | relative_url }}">Download sp_Vitals.sql</a></p>
+<p>Pure T-SQL and read-only. No xp_cmdshell, no undocumented procedures. Every check is isolated, so one failing check never stops the rest. Requires SQL Server 2016 SP2 or later (Windows or Linux) or Azure SQL Managed Instance, and VIEW SERVER STATE; sysadmin gives full coverage. Azure SQL Database is not supported.</p>
+
+<h2 id="quick-start">Quick start</h2>
+<pre><code>EXECUTE dbo.sp_Vitals</code></pre>
+<p>Install it once in <code>master</code> or your DBA database by running the script. It takes about 5 seconds, because it samples waits and file I/O.</p>
+
+<h2 id="results">What it returns</h2>
+<table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
+<tr><td>1. Findings</td><td>Priority (1 Critical, 2 Warning, 3 Info), area, finding, database, details, recommendation, check ID and a link to this page.</td></tr>
+<tr><td>2. Summary</td><td>One row: CRITICAL, WARNING or HEALTHY, counts, version, processors, memory, uptime.</td></tr>
+<tr><td>3. Active requests</td><td>What is running now: waits, blockers, CPU, reads, statement text.</td></tr>
+<tr><td>4. Waits</td><td>Top waits during the sample.</td></tr>
+<tr><td>5. File latency</td><td>Average read and write latency per file during the sample.</td></tr>
+<tr><td>6. Volumes</td><td>Size and free space of every volume that holds database files.</td></tr>
+<tr><td>7. Database overview</td><td>State, recovery model, size, last backups, last clean CHECKDB.</td></tr>
+<tr><td>8. Check errors</td><td>Only if a check could not run, usually for a missing permission.</td></tr>
+</tbody></table>
+
+<h2 id="parameters">Parameters</h2>
+<p>Every parameter is optional.</p>
+<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>@Mode</code></td><td>FULL</td><td>FULL runs every check. QUICK runs only the live-problem checks, for when the server is slow right now.</td></tr>
+<tr><td><code>@Area</code></td><td>NULL</td><td>NULL runs all areas. Or one of PERFORMANCE, MEMORY, BACKUP, INTEGRITY, TEMPDB, STORAGE, LOG, CONFIG, AGENT, HA, SECURITY.</td></tr>
+<tr><td><code>@SampleSeconds</code></td><td>5</td><td>Seconds to sample waits and file I/O, 0 to 60. 0 uses totals since startup.</td></tr>
+<tr><td><code>@MinPriority</code></td><td>3</td><td>Show findings up to this priority: 1 = critical only, 2 = critical and warning, 3 = all.</td></tr>
+<tr><td><code>@ShowDetails</code></td><td>1</td><td>1 returns the detail result sets; 0 returns findings and summary only.</td></tr>
+<tr><td><code>@IgnoreDatabases</code></td><td>NULL</td><td>Comma-separated database names to skip.</td></tr>
+<tr><td><code>@FullBackupMaxAgeHours</code></td><td>168</td><td>A full backup older than this raises check 202.</td></tr>
+<tr><td><code>@LogBackupMaxAgeMinutes</code></td><td>60</td><td>A log backup older than this raises check 203.</td></tr>
+<tr><td><code>@CheckDbMaxAgeDays</code></td><td>14</td><td>A clean CHECKDB older than this raises check 303.</td></tr>
+<tr><td><code>@DiskFreePctWarning</code></td><td>15</td><td>Volume free space below this percent is a warning.</td></tr>
+<tr><td><code>@DiskFreePctCritical</code></td><td>5</td><td>Volume free space below this percent is critical.</td></tr>
+<tr><td><code>@AgQueueWarningMB</code></td><td>1024</td><td>AG send or redo queue above this raises check 904.</td></tr>
+<tr><td><code>@LogTable</code></td><td>NULL</td><td>Table to append findings to, created if missing, for example N&#x27;DBA.dbo.VitalsLog&#x27;.</td></tr>
+<tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
+</tbody></table>
+
+<h2 id="examples">Examples</h2>
+<h3>A. Full check</h3>
+<pre><code>EXECUTE dbo.sp_Vitals</code></pre>
+<h3>B. The server is slow right now</h3>
+<pre><code>EXECUTE dbo.sp_Vitals
+@Mode = 'QUICK'</code></pre>
+<h3>C. Critical and warning findings only, with a 30-second sample</h3>
+<pre><code>EXECUTE dbo.sp_Vitals
+@MinPriority = 2,
+@SampleSeconds = 30</code></pre>
+<h3>D. One area</h3>
+<pre><code>EXECUTE dbo.sp_Vitals
+@Area = 'BACKUP'</code></pre>
+<h3>E. Keep history in a table (for a scheduled job)</h3>
+<pre><code>EXECUTE dbo.sp_Vitals
+@LogTable = N'DBA.dbo.VitalsLog',
+@ShowDetails = 0</code></pre>
+<h3>F. Skip databases and tighten backup limits</h3>
+<pre><code>EXECUTE dbo.sp_Vitals
+@IgnoreDatabases = N'ScratchDb,ArchiveDb',
+@FullBackupMaxAgeHours = 24,
+@LogBackupMaxAgeMinutes = 15</code></pre>
+
+<h2 id="checks">Checks</h2>
+<p>54 checks across 11 areas. IDs are stable, so findings can be tracked over time.</p>
+<h3>Performance</h3>
+<table><thead><tr><th>ID</th><th>Priority</th><th>Finding</th><th>Raised when</th><th>In QUICK</th></tr></thead><tbody>
+<tr id="c101"><td>101</td><td>Critical / Warning</td><td>High CPU used by SQL Server</td><td>SQL Server averaged 70% CPU or more over the last 5 minutes (90%+ is critical).</td><td>Yes</td></tr>
+<tr id="c102"><td>102</td><td>Warning</td><td>High CPU used by other processes</td><td>Other processes on the host averaged 50% CPU or more.</td><td>Yes</td></tr>
+<tr id="c103"><td>103</td><td>Critical / Warning</td><td>Blocking</td><td>Requests blocked for 10 seconds or more; critical at 60 seconds. Names the lead blockers.</td><td>Yes</td></tr>
+<tr id="c104"><td>104</td><td>Warning</td><td>Transaction open for a long time</td><td>A user session has held a transaction open for over 60 minutes.</td><td>Yes</td></tr>
+<tr id="c105"><td>105</td><td>Info</td><td>Top wait</td><td>The wait type with the largest share of wait time in the sample.</td><td>Yes</td></tr>
+<tr id="c106"><td>106</td><td>Critical</td><td>Worker threads exhausted</td><td>THREADPOOL waits occurred during the sample.</td><td>Yes</td></tr>
+<tr id="c107"><td>107</td><td>Warning</td><td>CPU pressure (signal waits)</td><td>25% or more of wait time was spent waiting for a CPU.</td><td>Yes</td></tr>
+<tr id="c108"><td>108</td><td>Critical / Warning</td><td>Slow file I/O</td><td>A file averaged 100 ms or more per read or write (500 ms+ is critical).</td><td>Yes</td></tr>
+<tr id="c109"><td>109</td><td>Warning</td><td>Rollback in progress</td><td>A session is rolling back, with percent complete and time left.</td><td>Yes</td></tr>
+</tbody></table>
+<h3>Memory</h3>
+<table><thead><tr><th>ID</th><th>Priority</th><th>Finding</th><th>Raised when</th><th>In QUICK</th></tr></thead><tbody>
+<tr id="c151"><td>151</td><td>Critical</td><td>Queries waiting for memory grants</td><td>One or more queries are waiting for workspace memory.</td><td>Yes</td></tr>
+<tr id="c152"><td>152</td><td>Critical</td><td>SQL Server process is low on memory</td><td>The process reports low physical or virtual memory.</td><td>Yes</td></tr>
+<tr id="c153"><td>153</td><td>Warning</td><td>Operating system is low on memory</td><td>The OS low-memory signal is on.</td><td>Yes</td></tr>
+</tbody></table>
+<h3>Backup</h3>
+<table><thead><tr><th>ID</th><th>Priority</th><th>Finding</th><th>Raised when</th><th>In QUICK</th></tr></thead><tbody>
+<tr id="c201"><td>201</td><td>Critical</td><td>No full backup on record</td><td>No full backup in msdb since the database was created or restored.</td><td>No</td></tr>
+<tr id="c202"><td>202</td><td>Warning</td><td>Full backup is too old</td><td>Older than @FullBackupMaxAgeHours.</td><td>No</td></tr>
+<tr id="c203"><td>203</td><td>Warning</td><td>Log backups missing or late</td><td>FULL or BULK_LOGGED database with no log backup within @LogBackupMaxAgeMinutes.</td><td>No</td></tr>
+<tr id="c204"><td>204</td><td>Info</td><td>Backups taken without checksums</td><td>Backups in the last 7 days taken without CHECKSUM.</td><td>No</td></tr>
+</tbody></table>
+<h3>Integrity</h3>
+<table><thead><tr><th>ID</th><th>Priority</th><th>Finding</th><th>Raised when</th><th>In QUICK</th></tr></thead><tbody>
+<tr id="c301"><td>301</td><td>Critical / Warning / Info</td><td>Database is not online</td><td>Suspect, recovery pending and emergency are critical.</td><td>Yes</td></tr>
+<tr id="c302"><td>302</td><td>Critical</td><td>Suspect pages recorded</td><td>Damaged pages listed in msdb.dbo.suspect_pages.</td><td>Yes</td></tr>
+<tr id="c303"><td>303</td><td>Warning</td><td>DBCC CHECKDB overdue or never run</td><td>Last clean CHECKDB older than @CheckDbMaxAgeDays.</td><td>No</td></tr>
+<tr id="c304"><td>304</td><td>Warning</td><td>Page verification is not CHECKSUM</td><td>PAGE_VERIFY is NONE or TORN_PAGE_DETECTION.</td><td>No</td></tr>
+</tbody></table>
+<h3>tempdb</h3>
+<table><thead><tr><th>ID</th><th>Priority</th><th>Finding</th><th>Raised when</th><th>In QUICK</th></tr></thead><tbody>
+<tr id="c401"><td>401</td><td>Warning / Info</td><td>Too few tempdb data files</td><td>Fewer files than logical processors (up to 8).</td><td>No</td></tr>
+<tr id="c402"><td>402</td><td>Info</td><td>tempdb data files are uneven</td><td>Different sizes, or percent growth.</td><td>No</td></tr>
+<tr id="c403"><td>403</td><td>Warning</td><td>tempdb allocation contention</td><td>Five or more tasks waiting on tempdb page latches right now.</td><td>Yes</td></tr>
+<tr id="c404"><td>404</td><td>Warning</td><td>Version store is using most of tempdb</td><td>Version store holds 50% or more of tempdb data space.</td><td>Yes</td></tr>
+</tbody></table>
+<h3>Storage</h3>
+<table><thead><tr><th>ID</th><th>Priority</th><th>Finding</th><th>Raised when</th><th>In QUICK</th></tr></thead><tbody>
+<tr id="c501"><td>501</td><td>Critical / Warning</td><td>Low free space on a volume</td><td>Below @DiskFreePctWarning or @DiskFreePctCritical.</td><td>Yes</td></tr>
+<tr id="c502"><td>502</td><td>Info</td><td>Large files set to grow by percent</td><td>Files of 1 GB or more with percent autogrowth.</td><td>No</td></tr>
+<tr id="c503"><td>503</td><td>Info</td><td>Files with autogrowth turned off</td><td>Data or log files that cannot grow.</td><td>No</td></tr>
+</tbody></table>
+<h3>Log</h3>
+<table><thead><tr><th>ID</th><th>Priority</th><th>Finding</th><th>Raised when</th><th>In QUICK</th></tr></thead><tbody>
+<tr id="c601"><td>601</td><td>Critical / Warning</td><td>Transaction log is nearly full</td><td>80% used or more (95%+ is critical), with the reason it cannot truncate.</td><td>Yes</td></tr>
+<tr id="c602"><td>602</td><td>Warning / Info</td><td>High VLF count</td><td>1,000 or more virtual log files (5,000+ is a warning).</td><td>No</td></tr>
+</tbody></table>
+<h3>Config</h3>
+<table><thead><tr><th>ID</th><th>Priority</th><th>Finding</th><th>Raised when</th><th>In QUICK</th></tr></thead><tbody>
+<tr id="c701"><td>701</td><td>Warning</td><td>Max server memory is not limited</td><td>At the default, or at or above physical memory.</td><td>No</td></tr>
+<tr id="c702"><td>702</td><td>Info</td><td>MAXDOP is 0 with more than 8 processors</td><td></td><td>No</td></tr>
+<tr id="c703"><td>703</td><td>Info</td><td>Cost threshold for parallelism is 5</td><td></td><td>No</td></tr>
+<tr id="c704"><td>704</td><td>Warning</td><td>Priority boost is on</td><td></td><td>No</td></tr>
+<tr id="c705"><td>705</td><td>Info</td><td>Backup checksum default is off</td><td></td><td>No</td></tr>
+<tr id="c706"><td>706</td><td>Info</td><td>SQL Server restarted recently</td><td>Started less than 24 hours ago.</td><td>No</td></tr>
+<tr id="c707"><td>707</td><td>Info</td><td>Instant file initialization is off</td><td></td><td>No</td></tr>
+<tr id="c711"><td>711</td><td>Warning</td><td>Auto-shrink is on</td><td></td><td>No</td></tr>
+<tr id="c712"><td>712</td><td>Warning</td><td>Auto-close is on</td><td></td><td>No</td></tr>
+<tr id="c713"><td>713</td><td>Warning</td><td>Automatic statistics are off</td><td></td><td>No</td></tr>
+<tr id="c714"><td>714</td><td>Warning</td><td>Database owner cannot be resolved</td><td></td><td>No</td></tr>
+<tr id="c715"><td>715</td><td>Info</td><td>Databases below the server&#x27;s compatibility level</td><td></td><td>No</td></tr>
+<tr id="c716"><td>716</td><td>Info</td><td>Query Store is off</td><td></td><td>No</td></tr>
+</tbody></table>
+<h3>Agent</h3>
+<table><thead><tr><th>ID</th><th>Priority</th><th>Finding</th><th>Raised when</th><th>In QUICK</th></tr></thead><tbody>
+<tr id="c801"><td>801</td><td>Critical</td><td>SQL Server Agent is not running</td><td></td><td>Yes</td></tr>
+<tr id="c802"><td>802</td><td>Warning</td><td>Agent job failed</td><td>Jobs that failed in the last 24 hours.</td><td>No</td></tr>
+<tr id="c803"><td>803</td><td>Info</td><td>Deadlocks since startup</td><td></td><td>No</td></tr>
+<tr id="c804"><td>804</td><td>Warning</td><td>Memory dumps created recently</td><td>Dump files in the last 7 days.</td><td>No</td></tr>
+</tbody></table>
+<h3>HA</h3>
+<table><thead><tr><th>ID</th><th>Priority</th><th>Finding</th><th>Raised when</th><th>In QUICK</th></tr></thead><tbody>
+<tr id="c901"><td>901</td><td>Critical</td><td>Availability replica is disconnected</td><td></td><td>Yes</td></tr>
+<tr id="c902"><td>902</td><td>Critical</td><td>AG data movement is suspended</td><td></td><td>Yes</td></tr>
+<tr id="c903"><td>903</td><td>Critical / Warning</td><td>Availability database is not healthy</td><td></td><td>Yes</td></tr>
+<tr id="c904"><td>904</td><td>Warning</td><td>Availability group queue is large</td><td>Send or redo queue above @AgQueueWarningMB.</td><td>Yes</td></tr>
+<tr id="c905"><td>905</td><td>Critical / Warning</td><td>Database mirroring is not synchronized</td><td></td><td>Yes</td></tr>
+<tr id="c906"><td>906</td><td>Warning</td><td>Log shipping restore is behind</td><td>Past the configured restore threshold.</td><td>Yes</td></tr>
+</tbody></table>
+<h3>Security</h3>
+<table><thead><tr><th>ID</th><th>Priority</th><th>Finding</th><th>Raised when</th><th>In QUICK</th></tr></thead><tbody>
+<tr id="c1001"><td>1001</td><td>Info</td><td>xp_cmdshell is enabled</td><td></td><td>No</td></tr>
+<tr id="c1002"><td>1002</td><td>Warning</td><td>TRUSTWORTHY is on</td><td></td><td>No</td></tr>
+</tbody></table>
+
+<h2 id="history">Version history</h2>
+<table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.9</td><td>2026-12-07</td><td>First preview: 54 checks across 11 areas.</td></tr></tbody></table>
