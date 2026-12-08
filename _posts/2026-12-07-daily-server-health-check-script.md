@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-08-26 09:00:00 -0500
+date: 2026-05-07 09:00:00 -0600
 permalink: /tutorials/2026/12/07/daily-server-health-check-script/
 title: "A daily SQL Server health check script"
 description: Nine read-only queries to run every morning (uptime, database state, backups, failed jobs, disk space, log space, blocking, integrity checks and recent errors), what a healthy answer looks like, and how to automate them.

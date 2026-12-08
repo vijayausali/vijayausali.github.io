@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-10-23 09:00:00 -0500
+date: 2026-09-14 09:00:00 -0600
 permalink: /tutorials/2026/12/07/migrating-logins-and-jobs-between-servers/
 title: "Migrating logins, jobs and server settings between SQL Servers"
 description: Databases move with a backup. Logins, permissions, Agent jobs, linked servers and settings do not. The scripts to carry each across, the order to do it in, and what cannot be scripted.

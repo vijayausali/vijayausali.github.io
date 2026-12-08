@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-07-10 09:00:00 -0500
+date: 2026-01-22 09:00:00 -0600
 permalink: /tutorials/2026/12/07/point-in-time-restore/
 title: "Point-in-time restore in SQL Server, step by step"
 description: Recover a database to the moment before a bad delete or deployment using full, differential and log backups with STOPAT.

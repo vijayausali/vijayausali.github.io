@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-07-17 09:00:00 -0500
+date: 2026-02-05 09:00:00 -0600
 permalink: /tutorials/2026/12/07/restore-a-striped-multi-file-backup/
 title: "Restoring a striped (multi-file) SQL Server backup"
 description: Why large databases are backed up to several files at once, how to find every stripe, and how to restore them together.

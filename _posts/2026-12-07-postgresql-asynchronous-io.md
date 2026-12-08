@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-11-23 09:00:00 -0500
+date: 2026-11-26 09:00:00 -0600
 permalink: /tutorials/2026/12/07/postgresql-asynchronous-io/
 title: "PostgreSQL asynchronous I/O: what changed in 18 and 19, and how to monitor it"
 description: PostgreSQL 18 added an asynchronous I/O subsystem for reads. What it does, the io_method setting and its three values, what to expect from it, how to see it working, and what version 19 adds.

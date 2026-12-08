@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-10-30 09:00:00 -0500
+date: 2026-10-19 09:00:00 -0600
 permalink: /tutorials/2026/12/07/data-modelling-basics-for-dbas/
 title: "Data modelling basics for DBAs"
 description: The design decisions that are cheap on day one and expensive forever after. Keys, normalisation without the jargon, data types, constraints, and when a reporting model should look different.
