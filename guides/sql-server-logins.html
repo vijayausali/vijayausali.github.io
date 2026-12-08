@@ -1,0 +1,584 @@
+---
+layout: default
+title: "SQL Server logins and SQL Agent security: the complete guide"
+permalink: /guides/sql-server-logins/
+description: How SQL Server logins, server roles, password policy and SQL Server Agent security (service accounts, job owners, msdb roles, credentials and proxies) work, with audit queries for every part.
+---
+<h1>SQL Server logins and SQL Agent security: the complete guide</h1>
+<p class="lead"><b>Who can connect, what they can do once they are in, and whose identity your Agent jobs really run under.</b> This guide covers server logins from the login types up to the server roles, then SQL Server Agent security in depth, and ends with audit queries you can run today.</p>
+<p>It is written for a DBA who is starting to make design decisions, not just carry them out. Every fact about versions, defaults and permissions links to the Microsoft Learn page it comes from, and the full list is in <a href="#sources">Sources</a>. The examples use generic names: the server <code>SQLPROD01</code>, the database <code>SalesDb</code>, the SQL login <code>app_user</code> and domain groups such as <code>CONTOSO\DBA-Admins</code>.</p>
+
+<h2 id="contents">On this page</h2>
+<ul>
+  <li><a href="#logins-vs-users">Logins and users in one paragraph</a></li>
+  <li><a href="#login-types">Login types</a></li>
+  <li><a href="#authentication-mode">Authentication mode</a></li>
+  <li><a href="#sa">The sa login</a></li>
+  <li><a href="#password-policy">Password policy for SQL logins</a></li>
+  <li><a href="#disabled-logins">Disabled logins, CONNECT SQL and DENY</a></li>
+  <li><a href="#server-roles">Server roles and server permissions</a></li>
+  <li><a href="#least-privilege">Least privilege patterns</a></li>
+  <li><a href="#agent-security">SQL Server Agent security</a></li>
+  <li><a href="#audit-queries">Audit queries</a></li>
+  <li><a href="#checklist">Checklist</a></li>
+  <li><a href="#sources">Sources</a></li>
+</ul>
+
+<h2 id="logins-vs-users">Logins and users in one paragraph</h2>
+<p>A <b>login</b> is a server-level principal: it answers "can you connect to this instance?" and it lives in <code>master</code>. A <b>user</b> is a database-level principal: it answers "what can you do in this database?" and it travels with the database in every backup. The two are joined by a security identifier (SID), not by name. That is why a database restored onto another server can arrive with users that no login matches, the classic orphaned user. Microsoft's <a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/principals-database-engine">Principals (Database Engine)</a> page lists the server-level principals (logins of every kind and server roles) and the database-level ones (database users, database roles and application roles). For the full story, with scripts to find and fix orphans, read <a href="{{ '/tutorials/2026/12/07/logins-vs-users-and-orphaned-users/' | relative_url }}">Logins vs users in SQL Server, and how to fix orphaned users</a>. This guide stays on the server side.</p>
+
+<h2 id="login-types">Login types</h2>
+<p>Every login is a row in <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-server-principals-transact-sql"><code>sys.server_principals</code></a>, and its <code>type</code> column tells you what kind it is. The same view also holds server roles (type <code>R</code>), which are not logins but sit beside them. The documented type codes are:</p>
+<table><thead><tr><th>Login type</th><th><code>type</code> / <code>type_desc</code></th><th>How it authenticates</th><th>Typical use</th></tr></thead><tbody>
+<tr><td>SQL Server authentication login</td><td><code>S</code> / SQL_LOGIN</td><td>Name and password checked by SQL Server itself. The password hash is stored in the instance.</td><td>Applications or tools that cannot use Windows or Entra identities; cross-domain or non-domain clients.</td></tr>
+<tr><td>Windows login</td><td><code>U</code> / WINDOWS_LOGIN</td><td>Windows authenticates the user (NTLM or Kerberos); SQL Server trusts the Windows token.</td><td>Individual administrators, service accounts.</td></tr>
+<tr><td>Windows group</td><td><code>G</code> / WINDOWS_GROUP</td><td>As a Windows login, but access is granted to every member of the group.</td><td>The preferred way to grant access to people, for example <code>CONTOSO\DBA-Admins</code>.</td></tr>
+<tr><td>Microsoft Entra login or application</td><td><code>E</code> / EXTERNAL_LOGIN</td><td>Microsoft Entra ID authenticates the user, service principal or application.</td><td>Cloud-first and hybrid estates, Azure SQL Managed Instance.</td></tr>
+<tr><td>Microsoft Entra group</td><td><code>X</code> / EXTERNAL_GROUP</td><td>As above, for members of an Entra group.</td><td>Group-based access with Entra.</td></tr>
+<tr><td>Login mapped to a certificate</td><td><code>C</code> / CERTIFICATE_MAPPED_LOGIN</td><td>Does not connect. It carries permissions for code signed with the certificate.</td><td>Module signing that needs server-level permissions.</td></tr>
+<tr><td>Login mapped to an asymmetric key</td><td><code>K</code> / ASYMMETRIC_KEY_MAPPED_LOGIN</td><td>Does not connect. Same idea as the certificate login.</td><td>Module signing, signed assemblies.</td></tr>
+</tbody></table>
+<p>The <code>sys.server_principals</code> page notes where each type is available. <code>S</code> and <code>R</code> exist everywhere. <code>E</code> and <code>X</code> are available in SQL Server and Azure SQL Managed Instance, and in preview in Azure SQL Database. <code>U</code>, <code>G</code>, <code>C</code> and <code>K</code> are available in SQL Server and Azure SQL Managed Instance but not in Azure SQL Database. The page also notes that in Azure SQL Database, SQL logins are not persisted in <code>sys.server_principals</code>, so on that platform you join <code>sys.sql_logins</code> instead.</p>
+
+<h3 id="windows-logins">Windows logins and groups</h3>
+<p>You create them with <code>CREATE LOGIN [CONTOSO\DBA-Admins] FROM WINDOWS</code> (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-login-transact-sql">CREATE LOGIN</a>). A Windows principal's SID in <code>sys.server_principals</code> matches its Windows SID, which is why Windows logins rarely cause orphaned users after a migration: Active Directory gives them the same SID on every server.</p>
+<p>The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/sql-server-security-best-practices">SQL Server security best practices</a> page calls group membership "the preferred strategy": granting access to a Windows group grants it to every member, and removing a user from the group removes the rights that came from it. When someone leaves, the access goes with their group membership, and no one has to remember to clean up SQL Server.</p>
+
+<h3 id="entra-logins">Microsoft Entra logins</h3>
+<p>Microsoft Entra logins are created with <code>CREATE LOGIN [name] FROM EXTERNAL PROVIDER</code>. For on-premises SQL Server, Microsoft documents two routes, both for <b>SQL Server 2022 (16.x) and later</b>:</p>
+<ul>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/azure-ad-authentication-sql-server-setup-tutorial">Set up Microsoft Entra authentication for SQL Server</a>, which requires the server to be enabled by Azure Arc and lists a Windows Server with SQL Server 2022 as a prerequisite. The same page says its Azure portal steps apply to SQL Server 2022 and not to SQL Server 2025, which uses the CLI, PowerShell or ARM template routes instead.</li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/microsoft-entra-authentication-sql-server-enable-without-arc">Enable Microsoft Entra authentication for SQL Server on Windows without Azure Arc</a>, which uses an application registration and needs network connectivity from the server to Microsoft Entra ID.</li>
+</ul>
+<p>The setup tutorial also notes that on SQL Server, an Entra account with <code>ALTER ANY LOGIN</code> can create Entra logins; otherwise only <code>sysadmin</code> members can.</p>
+<pre>{% raw %}<code>-- Microsoft Entra user, group and application (SQL Server 2022 and later, once Entra is configured)
+CREATE LOGIN [dba.lead@contoso.com] FROM EXTERNAL PROVIDER;
+CREATE LOGIN [SQL-Readers]          FROM EXTERNAL PROVIDER;
+CREATE LOGIN [reporting-app]        FROM EXTERNAL PROVIDER;</code>{% endraw %}</pre>
+
+<h3 id="certificate-logins">Certificate and asymmetric key logins</h3>
+<p>These two types puzzle people because they look like logins but nobody logs in with them. The <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-login-transact-sql">CREATE LOGIN</a> page is explicit: logins created from certificates or asymmetric keys "are used only for code signing. They can't be used to connect to SQL Server." The certificate or key must already exist in <code>master</code>.</p>
+<p>The idea is module signing. You sign a stored procedure with a certificate, create a principal from that certificate, and grant the permission the procedure needs to that principal. Callers get <code>EXECUTE</code> on the procedure and nothing else, and the extra permission applies only while the signed code runs. Microsoft's <a href="https://learn.microsoft.com/en-us/sql/relational-databases/tutorial-signing-stored-procedures-with-a-certificate">signing tutorial</a> describes the purpose: "Signing stored procedures using a certificate is useful when you want to require permissions on the stored procedure but you do not want to explicitly grant a user those rights." That tutorial uses a database user created from the certificate. A certificate-mapped <i>login</i> is the server-level version, for code that needs a server permission.</p>
+<p>You will also find several certificate-based logins you did not create. The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/principals-database-engine">Principals</a> page says principals with names in double hash marks (<code>##</code>) are for internal system use, are created from certificates when SQL Server is installed, and shouldn't be deleted. Examples include <code>##MS_AgentSigningCertificate##</code> and <code>##MS_PolicySigningCertificate##</code>. Leave them out of clean-up scripts. (Do not confuse them with the <code>##MS_...##</code> <i>server roles</i> covered <a href="#fixed-server-roles">below</a>, which are type <code>R</code>.)</p>
+
+<h2 id="authentication-mode">Authentication mode</h2>
+<p>An instance runs in one of two modes, chosen at setup and changeable later (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/choose-an-authentication-mode">Choose an authentication mode</a>):</p>
+<ul>
+  <li><b>Windows Authentication mode</b> enables Windows Authentication and disables SQL Server Authentication.</li>
+  <li><b>Mixed mode</b> enables both Windows Authentication and SQL Server Authentication.</li>
+</ul>
+<p>Windows Authentication is always available and can't be disabled. Microsoft calls it the default mode and "much more secure than SQL Server Authentication": it uses NTLM or Kerberos, and it brings Windows password complexity, account lockout and expiration with it. SQL Server Authentication can't use Kerberos. The guidance is short: "When possible, use Windows authentication."</p>
+<p>Check the current mode with <a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/serverproperty-transact-sql"><code>SERVERPROPERTY('IsIntegratedSecurityOnly')</code></a>. It returns <code>1</code> for Windows Authentication only and <code>0</code> when both Windows and SQL Server Authentication are allowed.</p>
+<pre>{% raw %}<code>SELECT CASE SERVERPROPERTY('IsIntegratedSecurityOnly')
+         WHEN 1 THEN N'Windows Authentication only'
+         WHEN 0 THEN N'Mixed mode (Windows and SQL Server Authentication)'
+       END AS authentication_mode;</code>{% endraw %}</pre>
+<p>Changing the mode needs <code>sysadmin</code> or <code>CONTROL SERVER</code>, and it takes effect only after a restart of the Database Engine; if SQL Server Agent is running it must be restarted too (<a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/change-server-authentication-mode">Change server authentication mode</a>). Plan it as a change with an outage window, not as a quick setting.</p>
+<blockquote><p><b>Architect's view.</b> Mixed mode is often turned on for one legacy application and then never revisited. Every SQL login is a password that lives outside your directory, with its own rotation and lockout story. Keep a list of which applications need SQL logins and why, so mixed mode can be switched off when the last one goes.</p></blockquote>
+
+<h2 id="sa">The sa login</h2>
+<p><code>sa</code> is the built-in SQL Server system administrator login. According to <a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/principals-database-engine">Principals (Database Engine)</a>, it is created when the instance is installed, its default database is <code>master</code>, it is a member of <code>sysadmin</code>, it "has all permissions on the server and can't be limited", and it "can't be dropped, but it can be disabled so that no one can use it."</p>
+<p>Its state depends on the authentication mode chosen at setup (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/choose-an-authentication-mode">Choose an authentication mode</a>, <a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/change-server-authentication-mode">Change server authentication mode</a>):</p>
+<ul>
+  <li>With Windows Authentication, setup creates <code>sa</code> disabled and assigns it a password. If you later switch to mixed mode, <code>sa</code> stays disabled.</li>
+  <li>With mixed mode, setup asks you for a strong <code>sa</code> password.</li>
+  <li><code>sa</code> connects only with SQL Server Authentication.</li>
+</ul>
+<p>Microsoft's recommendation is direct: "Because the <code>sa</code> account is well known and often targeted by malicious users, don't enable the <code>sa</code> account unless your application requires it. Never set a blank or weak password for the <code>sa</code> account." Administrators should use their own named logins, ideally through a Windows or Entra group, so every action traces back to a person.</p>
+<pre>{% raw %}<code>USE master;
+ALTER LOGIN sa DISABLE;</code>{% endraw %}</pre>
+<p>Some security standards also ask for <code>sa</code> to be renamed. <code>ALTER LOGIN</code> can change a login's name, and its permissions section lists that change among those needing <code>CONTROL SERVER</code> when the login is a <code>sysadmin</code> member (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-login-transact-sql">ALTER LOGIN</a>). The Microsoft pages used for this guide recommend disabling <code>sa</code>; none of them recommends renaming it, so treat renaming as your own policy decision. If you do rename it, update any audit scripts that look for it by name.</p>
+
+<h2 id="password-policy">Password policy for SQL logins</h2>
+<p>Windows logins take their password rules from Windows. SQL logins have three options that bring those rules into SQL Server. They apply to SQL Server logins only (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-login-transact-sql">CREATE LOGIN</a>, <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-login-transact-sql">ALTER LOGIN</a>):</p>
+<table><thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead><tbody>
+<tr><td><code>CHECK_POLICY</code></td><td>Enforces the Windows password policies of the computer SQL Server runs on: complexity, history and account lockout.</td><td>ON</td></tr>
+<tr><td><code>CHECK_EXPIRATION</code></td><td>Enforces password expiration. Users are reminded to change old passwords, and accounts with expired passwords are disabled.</td><td>OFF</td></tr>
+<tr><td><code>MUST_CHANGE</code></td><td>The user must set a new password the first time the login is used.</td><td>Not set</td></tr>
+</tbody></table>
+<p>The rules that tie them together, from <a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/password-policy">Password Policy</a>:</p>
+<ul>
+  <li><code>MUST_CHANGE</code> requires both <code>CHECK_EXPIRATION</code> and <code>CHECK_POLICY</code> to be ON, or the statement fails.</li>
+  <li><code>CHECK_EXPIRATION</code> can't be ON while <code>CHECK_POLICY</code> is OFF.</li>
+  <li>Turning <code>CHECK_POLICY</code> ON also turns <code>CHECK_EXPIRATION</code> ON unless you explicitly set it OFF, initialises the password history with the current password hash, and enables the lockout settings.</li>
+  <li>Turning <code>CHECK_POLICY</code> OFF also turns <code>CHECK_EXPIRATION</code> OFF, clears the password history and resets the lockout time.</li>
+</ul>
+<p><b>Where the policy comes from.</b> SQL Server does not have its own password policy. It applies the Windows one through the <code>NetValidatePasswordPolicy</code> API. That policy may be set locally or received from the domain, and you can view it with the Local Security Policy snap-in (<code>secpol.msc</code>). So the lockout threshold and expiry age of your SQL logins are decided by whoever owns the Windows or domain policy, not by the DBA. When policy is enforced, the documented complexity rules are: no account name in the password, at least eight characters, and characters from three of the four groups (uppercase, lowercase, digits, non-alphanumeric). Passwords can be up to 128 characters long.</p>
+<p>One documented trap: if you reset a password with <code>ALTER LOGIN</code> without supplying <code>OLD_PASSWORD</code>, password history is ignored by design so that resets work. Length and complexity are still checked.</p>
+<pre>{% raw %}<code>-- A SQL login for an application, with policy and expiration on
+CREATE LOGIN app_user
+    WITH PASSWORD = N'&lt;strong password here&gt;',
+         DEFAULT_DATABASE = SalesDb,
+         CHECK_POLICY = ON,
+         CHECK_EXPIRATION = ON;</code>{% endraw %}</pre>
+<blockquote><p><b>Expiration and application logins.</b> When an application login's password expires, the account is disabled and the application stops. Many teams leave <code>CHECK_EXPIRATION</code> off for application logins and rotate the password themselves. If you do that, record it as a decision with an owner and a rotation date, and keep <code>CHECK_POLICY</code> on so lockout and complexity still apply.</p></blockquote>
+
+<h3 id="loginproperty">Auditing with LOGINPROPERTY</h3>
+<p><a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/loginproperty-transact-sql"><code>LOGINPROPERTY(login, property)</code></a> returns password-policy state for a SQL Server login. The properties most useful in an audit:</p>
+<table><thead><tr><th>Property</th><th>Returns</th></tr></thead><tbody>
+<tr><td><code>IsLocked</code></td><td>1 if the login is locked, 0 if not.</td></tr>
+<tr><td><code>IsExpired</code></td><td>1 if the password has expired, 0 if not.</td></tr>
+<tr><td><code>IsMustChange</code></td><td>1 if the login must change its password at the next connection.</td></tr>
+<tr><td><code>BadPasswordCount</code></td><td>The number of consecutive attempts to log in with an incorrect password.</td></tr>
+<tr><td><code>BadPasswordTime</code></td><td>The time of the last attempt with an incorrect password.</td></tr>
+<tr><td><code>LockoutTime</code></td><td>When the login was locked out for exceeding the permitted failed attempts.</td></tr>
+<tr><td><code>PasswordLastSetTime</code></td><td>When the current password was set.</td></tr>
+<tr><td><code>DaysUntilExpiration</code></td><td>Days until the password expires. 0 if expired or expiring today; -1 if the local Windows policy never expires passwords; NULL if <code>CHECK_POLICY</code> or <code>CHECK_EXPIRATION</code> is OFF, or the operating system does not support the policy.</td></tr>
+<tr><td><code>HistoryLength</code></td><td>Passwords tracked for the login by policy enforcement; 0 if policy isn't enforced.</td></tr>
+</tbody></table>
+<p>The same page notes that <code>PasswordHash</code>, <code>PasswordHashAlgorithm</code> and <code>PasswordLastSetTime</code> are available on all supported configurations, while the other properties are available only when both <code>CHECK_POLICY</code> and <code>CHECK_EXPIRATION</code> are enabled for the login. A NULL in the audit query is therefore often an answer in itself: policy is off for that login. <code>LOGINPROPERTY</code> needs <code>VIEW</code> permission on the login. The policy flags themselves are in <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-sql-logins-transact-sql"><code>sys.sql_logins</code></a> as <code>is_policy_checked</code> and <code>is_expiration_checked</code>.</p>
+
+<h2 id="disabled-logins">Disabled logins, CONNECT SQL and DENY</h2>
+<p>To connect, a login needs the server permission <code>CONNECT SQL</code>. <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-login-transact-sql">CREATE LOGIN</a> says creating a login "automatically enables the new login and grants the login the server level CONNECT SQL permission", and after that the login has only the permissions granted to <code>public</code>.</p>
+<p>There are two ways to stop a login connecting, and they are not the same:</p>
+<ul>
+  <li><b><code>ALTER LOGIN ... DISABLE</code></b> sets <code>is_disabled = 1</code> in <code>sys.server_principals</code>. The <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-login-transact-sql">ALTER LOGIN</a> page warns that it "doesn't affect the behavior of logins that are already connected" (use <code>KILL</code> for those), and that "disabled logins retain their permissions and can still be impersonated." It also says <code>DISABLE</code> can't be used to deny access to a Windows group.</li>
+  <li><b><code>DENY CONNECT SQL TO ...</code></b> removes the right to connect through the permission system. It must be run in <code>master</code> (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/deny-server-permissions-transact-sql">DENY Server Permissions</a>). Because it is a permission, it works for principals where <code>DISABLE</code> does not apply, and it shows up in <code>sys.server_permissions</code> with <code>state_desc = 'DENY'</code>.</li>
+</ul>
+<pre>{% raw %}<code>USE master;
+-- Stop a departing administrator's login without dropping it yet
+ALTER LOGIN [CONTOSO\jdoe] DISABLE;
+
+-- Block a Windows group from connecting (DISABLE cannot do this)
+DENY CONNECT SQL TO [CONTOSO\Contractors];</code>{% endraw %}</pre>
+<p>"Disabled logins can still be impersonated" matters more than it sounds. A disabled login that still owns Agent jobs, databases or is the target of <code>EXECUTE AS</code> grants can still have its permissions used. Disabling a login is the first step of an offboarding, not the last. Check what it owns before you drop it; the <a href="#q-job-owners">job owner query</a> below is a good start.</p>
+
+<h2 id="server-roles">Server roles and server permissions</h2>
+
+<h3 id="fixed-server-roles">Fixed server roles</h3>
+<p>The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/server-level-roles">Server-level roles</a> page lists nine fixed server roles in SQL Server 2019 and earlier, including <code>public</code>. Their permissions can't be changed, except for <code>public</code>.</p>
+<table><thead><tr><th>Role</th><th>What members can do</th></tr></thead><tbody>
+<tr><td><code>sysadmin</code></td><td>Any activity in the server. Permissions can't be denied to members of this role.</td></tr>
+<tr><td><code>serveradmin</code></td><td>Change server-wide configuration options and shut down the server.</td></tr>
+<tr><td><code>securityadmin</code></td><td>Manage logins and their properties; <code>GRANT</code>, <code>DENY</code> and <code>REVOKE</code> server-level permissions, and database-level permissions where they have access; reset SQL login passwords. Microsoft says to treat it as equivalent to <code>sysadmin</code>.</td></tr>
+<tr><td><code>processadmin</code></td><td>End processes running in the instance.</td></tr>
+<tr><td><code>setupadmin</code></td><td>Add and remove linked servers with T-SQL.</td></tr>
+<tr><td><code>bulkadmin</code></td><td>Run <code>BULK INSERT</code>. Microsoft notes members can potentially elevate their privileges under certain conditions. Not supported on SQL Server on Linux.</td></tr>
+<tr><td><code>diskadmin</code></td><td>Manage disk files.</td></tr>
+<tr><td><code>dbcreator</code></td><td>Create, alter, drop and restore any database.</td></tr>
+<tr><td><code>public</code></td><td>Every login belongs to it and membership can't be changed. Permissions granted to <code>public</code> apply to everyone.</td></tr>
+</tbody></table>
+<p><b>SQL Server 2022 (16.x) added ten fixed server roles</b> with <code>##MS_</code> names, designed for least privilege. The same page says they are also supported in Azure SQL Database and Azure SQL Managed Instance:</p>
+<table><thead><tr><th>Role</th><th>What members can do</th></tr></thead><tbody>
+<tr><td><code>##MS_DatabaseConnector##</code></td><td>Connect to any database without a user in it. A matching user with <code>DENY CONNECT</code> overrules it for one database.</td></tr>
+<tr><td><code>##MS_LoginManager##</code></td><td>Create, delete and modify logins, without the right to <code>GRANT</code> privileges. Microsoft suggests it as the alternative to <code>securityadmin</code>.</td></tr>
+<tr><td><code>##MS_DatabaseManager##</code></td><td>Create databases and delete databases they own. The creator becomes owner, and therefore <code>dbo</code>, of the new database.</td></tr>
+<tr><td><code>##MS_ServerStateManager##</code></td><td>Everything in <code>##MS_ServerStateReader##</code> plus <code>ALTER SERVER STATE</code>, which covers operations such as <code>DBCC FREEPROCCACHE</code>.</td></tr>
+<tr><td><code>##MS_ServerStateReader##</code></td><td>Read the DMVs and functions covered by <code>VIEW SERVER STATE</code>, plus <code>VIEW DATABASE STATE</code> in databases where they have a user.</td></tr>
+<tr><td><code>##MS_ServerPerformanceStateReader##</code></td><td>Read what <code>VIEW SERVER PERFORMANCE STATE</code> covers. A subset of <code>##MS_ServerStateReader##</code>.</td></tr>
+<tr><td><code>##MS_ServerSecurityStateReader##</code></td><td>Read what <code>VIEW SERVER SECURITY STATE</code> covers. A small subset of <code>##MS_ServerStateReader##</code>.</td></tr>
+<tr><td><code>##MS_DefinitionReader##</code></td><td>Read the catalog views covered by <code>VIEW ANY DEFINITION</code>.</td></tr>
+<tr><td><code>##MS_PerformanceDefinitionReader##</code></td><td>Read what <code>VIEW ANY PERFORMANCE DEFINITION</code> covers. A subset of <code>##MS_DefinitionReader##</code>.</td></tr>
+<tr><td><code>##MS_SecurityDefinitionReader##</code></td><td>Read what <code>VIEW ANY SECURITY DEFINITION</code> covers. It also grants <code>VIEW ANY CRYPTOGRAPHICALLY SECURED DEFINITION</code>, which lets members see SQL login password hashes, so Microsoft says to give it only to trusted administrators and security staff.</td></tr>
+</tbody></table>
+<p>For a DBA these roles solve real problems. The monitoring tool that was made <code>sysadmin</code> because it "needed to read DMVs" can be a member of <code>##MS_ServerStateReader##</code> instead. The service desk team that resets application passwords can be in <code>##MS_LoginManager##</code> instead of <code>securityadmin</code>.</p>
+
+<h3 id="user-defined-server-roles">User-defined server roles</h3>
+<p>Since SQL Server 2012 you can create your own server roles with <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-server-role-transact-sql"><code>CREATE SERVER ROLE</code></a> and grant them server-level permissions; they can't be granted permissions on database-level securables. Membership is managed with <code>ALTER SERVER ROLE</code>. Creating one needs the <code>CREATE SERVER ROLE</code> permission or <code>sysadmin</code> membership. The older procedures <code>sp_addsrvrolemember</code> and <code>sp_dropsrvrolemember</code> are deprecated in favour of <code>ALTER SERVER ROLE</code> (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/server-level-roles">Server-level roles</a>).</p>
+<pre>{% raw %}<code>USE master;
+CREATE SERVER ROLE MonitoringReaders;
+GRANT VIEW SERVER STATE    TO MonitoringReaders;
+GRANT VIEW ANY DEFINITION  TO MonitoringReaders;
+ALTER SERVER ROLE MonitoringReaders ADD MEMBER [CONTOSO\SQL-Monitoring];</code>{% endraw %}</pre>
+
+<h3 id="server-permissions">Key server permissions</h3>
+<p>Server permissions are granted with <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/grant-server-permissions-transact-sql"><code>GRANT</code></a> while the current database is <code>master</code>. Many permissions are implied by a higher one; the documented "implied by" column for the ones you will meet most:</p>
+<table><thead><tr><th>Permission</th><th>Implied by</th><th>What it is for</th></tr></thead><tbody>
+<tr><td><code>CONNECT SQL</code></td><td><code>CONTROL SERVER</code></td><td>Connecting to the instance at all.</td></tr>
+<tr><td><code>CONTROL SERVER</code></td><td>(itself)</td><td>Near-total control of the instance (see below).</td></tr>
+<tr><td><code>ALTER ANY LOGIN</code></td><td><code>CONTROL SERVER</code></td><td>Create and change logins.</td></tr>
+<tr><td><code>ALTER ANY CREDENTIAL</code></td><td><code>CONTROL SERVER</code></td><td>Create and change credentials, which Agent proxies use.</td></tr>
+<tr><td><code>VIEW ANY DEFINITION</code></td><td><code>CONTROL SERVER</code></td><td>See metadata across the instance.</td></tr>
+<tr><td><code>VIEW SERVER STATE</code></td><td><code>ALTER SERVER STATE</code></td><td>Read server-scoped DMVs.</td></tr>
+<tr><td><code>VIEW SERVER SECURITY STATE</code>, <code>VIEW SERVER PERFORMANCE STATE</code></td><td><code>VIEW SERVER STATE</code></td><td>Narrower DMV access; SQL Server 2022 and later.</td></tr>
+<tr><td><code>IMPERSONATE ANY LOGIN</code></td><td><code>CONTROL SERVER</code></td><td>Run as any login with <code>EXECUTE AS</code>; SQL Server 2014 and later. When denied, it can block even a <code>CONTROL SERVER</code> login from impersonating (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/deny-server-permissions-transact-sql">DENY Server Permissions</a>).</td></tr>
+</tbody></table>
+<p>Explicit grants are in <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-server-permissions-transact-sql"><code>sys.server_permissions</code></a>, but the <code>sys.server_principals</code> page carries an important warning: the permissions of fixed server roles (other than <code>public</code>) do not appear there. An audit has to look at role membership and explicit permissions together.</p>
+
+<h3 id="control-server">CONTROL SERVER and sysadmin</h3>
+<p>The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/server-level-roles">Server-level roles</a> page says <code>CONTROL SERVER</code> "is similar but not identical to the sysadmin fixed server role." The differences it names:</p>
+<ul>
+  <li>Principals with <code>CONTROL SERVER</code> <b>can</b> be denied specific permissions; <code>sysadmin</code> members can't.</li>
+  <li>Several <code>DBCC</code> commands and many system procedures require <code>sysadmin</code> membership, so <code>CONTROL SERVER</code> is not always enough.</li>
+  <li>From a security point of view, it says to consider <code>CONTROL SERVER</code> principals as identical to <code>sysadmin</code> members, "because of several possible ways to elevate permissions from <code>CONTROL SERVER</code> to full sysadmin."</li>
+</ul>
+<p>The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/sql-server-security-best-practices">security best practices</a> page goes a step further and suggests considering removing DBA accounts from <code>sysadmin</code> and granting <code>CONTROL SERVER</code> instead, because <code>sysadmin</code> doesn't respect <code>DENY</code> while <code>CONTROL SERVER</code> does. Put both statements side by side and the practical conclusion is: <code>CONTROL SERVER</code> lets you carve out exceptions, but it is not a way to give someone "slightly less than sysadmin." Audit it as if it were <code>sysadmin</code>.</p>
+
+<h2 id="least-privilege">Least privilege patterns</h2>
+<p>The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/sql-server-security-best-practices">security best practices</a> page sums up the model in one line: "Active Directory users in AD groups, AD groups should exist in SQL Server roles, and SQL Server roles should be granted the minimum permissions required by the application." In practice that means:</p>
+<ul>
+  <li><b>Grant to groups, not people.</b> Create logins for <code>CONTOSO\DBA-Admins</code>, <code>CONTOSO\SQL-Monitoring</code> and so on. Joiners and leavers are handled in the directory, and the SQL Server permission list stays short and readable.</li>
+  <li><b>Grant to roles, not logins.</b> Put permissions on a server role or database role and add groups to the role. When an auditor asks "who can read server state?", the answer is one role's membership, not a hunt through individual grants.</li>
+  <li><b>Use the narrow 2022 roles</b> such as <code>##MS_ServerStateReader##</code>, <code>##MS_DefinitionReader##</code> and <code>##MS_LoginManager##</code> before reaching for <code>sysadmin</code> or <code>securityadmin</code>.</li>
+  <li><b>Never make an application login <code>sysadmin</code>.</b> An application needs permissions in its own databases, granted through database roles. If it needs something at server level, grant that one permission to a server role. A <code>sysadmin</code> application login turns any SQL injection in the application into full control of the instance.</li>
+  <li><b>Prefer Windows or Entra identities</b> for applications where the platform allows it, ideally managed service accounts, so there is no password in a config file.</li>
+  <li><b>Separate duties.</b> The same page recommends minimising the rights of the DBA's own directory account and separating who can log on to the server, who can modify error and audit logs, and who can install software.</li>
+</ul>
+<p>To see where an instance stands against these patterns, <a href="{{ '/tools/sp-whohasaccess/' | relative_url }}">sp_WhoHasAccess</a> lists high-privilege logins, weak login settings and orphaned users in one call. When you move logins and their permissions to a new server, follow <a href="{{ '/tutorials/2026/12/07/migrating-logins-and-jobs-between-servers/' | relative_url }}">Migrating logins, jobs and server settings between SQL Servers</a>.</p>
+
+<h2 id="agent-security">SQL Server Agent security</h2>
+<p>Agent is where many instances quietly lose their least-privilege design. A job runs unattended, often at night, under an identity that is easy to forget. To reason about it you need four things: the service accounts, the <code>msdb</code> roles, job ownership, and credentials with proxies.</p>
+
+<h3 id="service-accounts">Service accounts for the engine and Agent</h3>
+<p>The Database Engine and SQL Server Agent are separate Windows services, each with its own account. On current Windows versions the defaults are <b>virtual accounts</b> (<a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/configure-windows-service-accounts-and-permissions">Configure Windows service accounts and permissions</a>):</p>
+<table><thead><tr><th>Service</th><th>Default virtual account</th></tr></thead><tbody>
+<tr><td>Database Engine, default instance</td><td><code>NT SERVICE\MSSQLSERVER</code></td></tr>
+<tr><td>Database Engine, named instance <code>PAYROLL</code></td><td><code>NT SERVICE\MSSQL$PAYROLL</code></td></tr>
+<tr><td>SQL Server Agent, default instance</td><td><code>NT Service\SQLSERVERAGENT</code></td></tr>
+<tr><td>SQL Server Agent, named instance <code>PAYROLL</code></td><td><code>NT SERVICE\SQLAGENT$PAYROLL</code></td></tr>
+</tbody></table>
+<p>The account types the same page describes:</p>
+<ul>
+  <li><b>Virtual account.</b> A managed local account, managed automatically, that can access the network in a domain environment. You leave the password blank.</li>
+  <li><b>Managed service account (MSA).</b> A domain account created and managed by the domain controller, assigned to a single computer, with its password managed automatically. Named with a <code>$</code> suffix, for example <code>CONTOSO\sqlprod01-svc$</code>. Because it belongs to one computer, it can't be used across the nodes of a Windows cluster.</li>
+  <li><b>Group-managed service account (gMSA).</b> An MSA for multiple servers; Active Directory updates the password without restarting services. Supported for standalone instances from SQL Server 2014, and for failover cluster instances and availability groups from SQL Server 2016, on Windows Server 2012 R2 or later.</li>
+</ul>
+<p>The page's footnote recommends a managed service account with minimum privileges "when resources external to the SQL Server computer are needed", which for most DBAs means backup shares. It also says to always change service accounts and passwords with SQL Server Configuration Manager, because it does extra work, such as updating the local security store that protects the service master key, that the Windows Services console does not.</p>
+<p>For Agent specifically, <a href="https://learn.microsoft.com/en-us/ssms/agent/select-an-account-for-the-sql-server-agent-service">Select an account for the SQL Server Agent service</a> says:</p>
+<ul>
+  <li>By default the Agent service account maps to the service SID <code>NT SERVICE\SQLSERVERAGENT</code>, which is a member of <code>sysadmin</code>.</li>
+  <li>Local System is offered only for backward compatibility and should be avoided.</li>
+  <li>For a domain account, choose one that isn't in the Windows Administrators group. It needs <i>Log on as a service</i>, and to support proxies it also needs the rights listed on that page (including replacing a process-level token and adjusting memory quotas). Without them, only <code>sysadmin</code> members can create jobs.</li>
+  <li>The Agent service account must be in the <i>Pre-Windows 2000 Compatible Access</i> group on the domain controller, or jobs owned by domain users who aren't Windows Administrators fail.</li>
+</ul>
+<p><a href="https://learn.microsoft.com/en-us/ssms/agent/implement-sql-server-agent-security">Implement SQL Server Agent security</a> adds: don't run Agent under an account in the Windows Administrators group, don't use the Windows Server Administrator account as a service or proxy account, and remember that "SQL Server Agent is a sysadmin on the SQL Server service."</p>
+<p><b>Which account touches the backup files?</b> This is the question behind most "access denied" backup and restore failures. <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/backup-devices-sql-server">Backup devices</a> is clear: "For SQL Server to access a remote disk file, the SQL Server service account must have access to the network share," with write access for backups and read access for restores, and "as long as the Sqlservr.exe process that is writing the backup has access, it is irrelevant whether the user sending the BACKUP command has access." A <code>BACKUP</code> or <code>RESTORE</code> statement is always run by the <b>Database Engine</b>, so its service account needs rights on <code>\\BackupServer\SQLBackups</code>, even when the statement comes from an Agent job. The <b>Agent</b> account (or a proxy) matters for job steps that run outside the engine, such as a CmdExec or PowerShell step that copies or deletes backup files. If a nightly job backs up successfully but its clean-up step fails, check the account of the step, not the engine.</p>
+<p>Find which accounts the services use with <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-server-services-transact-sql"><code>sys.dm_server_services</code></a> (the <a href="#q-service-accounts">query</a> is below). It needs <code>VIEW SERVER STATE</code> up to SQL Server 2019 and <code>VIEW SERVER SECURITY STATE</code> from SQL Server 2022.</p>
+
+<h3 id="msdb-roles">The msdb roles: SQLAgentUserRole, SQLAgentReaderRole, SQLAgentOperatorRole</h3>
+<p>Members of <code>sysadmin</code> have full access to Agent. Everyone else needs one of three fixed database roles in <code>msdb</code>; by default nobody is a member of them (<a href="https://learn.microsoft.com/en-us/ssms/agent/implement-sql-server-agent-security">Implement SQL Server Agent security</a>). Users outside these roles do not even see the SQL Server Agent node in Object Explorer. The roles are concentric: each more privileged role contains the permissions of the less privileged ones (<a href="https://learn.microsoft.com/en-us/ssms/agent/sql-server-agent-fixed-database-roles">SQL Server Agent fixed database roles</a>).</p>
+<table><thead><tr><th>Action</th><th>SQLAgentUserRole</th><th>SQLAgentReaderRole</th><th>SQLAgentOperatorRole</th></tr></thead><tbody>
+<tr><td>Create, modify, delete local jobs</td><td>Owned jobs only</td><td>Owned jobs only</td><td>Owned jobs only</td></tr>
+<tr><td>Change job ownership</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>View list and properties of local jobs</td><td>Owned jobs only</td><td>All jobs</td><td>All jobs</td></tr>
+<tr><td>Start, stop, execute local jobs</td><td>Owned jobs only</td><td>Owned jobs only</td><td>All local jobs</td></tr>
+<tr><td>Enable or disable local jobs</td><td>Owned jobs only</td><td>Owned jobs only</td><td>All local jobs, only through <code>sp_update_job</code> with <code>@enabled</code> and the job name or id</td></tr>
+<tr><td>View job history</td><td>Owned jobs</td><td>All jobs, including multiserver</td><td>All jobs, including multiserver</td></tr>
+<tr><td>Delete job history</td><td>No (needs an explicit <code>EXECUTE</code> on <code>sp_purge_jobhistory</code>, owned jobs only)</td><td>No (same)</td><td>Any local job</td></tr>
+<tr><td>Multiserver jobs</td><td>No</td><td>View list, properties, history</td><td>View list, properties, history</td></tr>
+<tr><td>Schedules</td><td>Owned schedules</td><td>Edit owned; view all</td><td>Edit owned; view all; enable or disable any through <code>sp_update_schedule</code></td></tr>
+<tr><td>Operators</td><td>List only</td><td>List only</td><td>List and view properties</td></tr>
+<tr><td>Alerts</td><td>No</td><td>No</td><td>List and view properties</td></tr>
+<tr><td>Proxies</td><td>List in the Job Step Properties dialog</td><td>List in the Job Step Properties dialog</td><td>List and view properties</td></tr>
+<tr><td>Object Explorer nodes visible</td><td>Jobs</td><td>Jobs</td><td>Jobs, Alerts, Operators, Proxies (not Error Logs)</td></tr>
+</tbody></table>
+<p>The security point Microsoft repeats on that page: because the roles are concentric, a proxy granted to <code>SQLAgentUserRole</code> is automatically usable by members of <code>SQLAgentReaderRole</code> and <code>SQLAgentOperatorRole</code> too. Granting a powerful proxy to the lowest role quietly grants it to everyone in the higher ones. Grant proxies to specific logins or to a role you created, not to these fixed roles.</p>
+<p>A typical split: developers who schedule their own jobs get <code>SQLAgentUserRole</code>; a support team that monitors all jobs gets <code>SQLAgentReaderRole</code>; the operations team that re-runs failed jobs out of hours gets <code>SQLAgentOperatorRole</code>. None of them needs <code>sysadmin</code>. To see which jobs are failing or slowing down, which is what most of those people actually want, point them at <a href="{{ '/tools/sp-jobpulse/' | relative_url }}">sp_JobPulse</a>.</p>
+
+<h3 id="job-owners">Job owners: whose identity a job runs under</h3>
+<p>Every job has an owner, stored as a SID in <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/dbo-sysjobs-transact-sql"><code>msdb.dbo.sysjobs.owner_sid</code></a>. The owner is not just a label; for T-SQL steps it decides the security context. From <a href="https://learn.microsoft.com/en-us/ssms/agent/manage-job-steps">Manage job steps</a>:</p>
+<blockquote><p>"Transact-SQL job steps don't use SQL Server Agent proxies. Instead, the job step runs as the owner of the job step, or as the SQL Server Agent service account if the owner of the job step is a member of the sysadmin fixed server role."</p></blockquote>
+<p>So there are two cases for a <b>T-SQL step</b>:</p>
+<ul>
+  <li><b>Owner is a <code>sysadmin</code> member:</b> the step runs as the Agent service account, which is itself <code>sysadmin</code>. <code>sysadmin</code> members can also make a T-SQL step run as another database user with the <code>@database_user_name</code> parameter of <code>sp_add_jobstep</code>.</li>
+  <li><b>Owner is not <code>sysadmin</code>:</b> the step runs with the owner's own permissions. If <code>app_user</code> owns a job, its steps can do exactly what <code>app_user</code> can do, and no more.</li>
+</ul>
+<p>For <b>every other step type</b> (CmdExec, PowerShell, SSIS, Analysis Services, replication), the same page says: if the step specifies a proxy, it runs as the proxy's credential; if not, it runs as the Agent service account, and "only members of the sysadmin fixed server role can create jobs that don't explicitly specify a proxy."</p>
+<p><b>Why jobs owned by people break.</b> When a DBA creates a job while logged in as themselves, the job is owned by their Windows login, often a <code>sysadmin</code>. While that person works there, everything runs. When they leave, their account is disabled in Active Directory and their login is disabled or dropped in SQL Server. The job still points at that owner, and Agent now has to establish a security context for a principal that no longer works. The details of the failure depend on what was removed, so the practical rule is the important part: jobs should not be owned by people. Note also the documented dependency on the directory: the Agent service account must be in the Pre-Windows 2000 Compatible Access group, or jobs owned by non-administrator domain users fail (<a href="https://learn.microsoft.com/en-us/ssms/agent/select-an-account-for-the-sql-server-agent-service">Select an account for the SQL Server Agent service</a>).</p>
+<p><b>Pick the owner on purpose.</b> For a maintenance job that needs <code>sysadmin</code>, use a dedicated login that is not tied to a person and is never used interactively. For an application job, make the application's own least-privilege login the owner, so the T-SQL steps run with exactly the application's rights instead of <code>sysadmin</code>.</p>
+<p>Change the owner with <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-update-job-transact-sql"><code>sp_update_job</code></a>, run in <code>msdb</code>. Only <code>sysadmin</code> members can change job ownership, and Microsoft warns that "SQL Server Agent runs Transact-SQL job steps in the job owner's security context. If you change <i>@owner_login_name</i>, those steps run under the new owner's permissions." Moving a job from a <code>sysadmin</code> owner to a non-<code>sysadmin</code> one can therefore make it fail if it relied on <code>sysadmin</code> rights. Test it before the person leaves, not after.</p>
+<pre>{% raw %}<code>USE msdb;
+EXECUTE dbo.sp_update_job
+    @job_name         = N'SalesDb - Nightly load',
+    @owner_login_name = N'app_user';</code>{% endraw %}</pre>
+
+<h3 id="credentials-proxies">Credentials and proxies</h3>
+<p>A proxy is how a non-T-SQL job step runs as a specific Windows identity instead of the Agent service account. It is built from a <b>credential</b>, which stores the Windows account name and its secret in the instance. <a href="https://learn.microsoft.com/en-us/ssms/agent/implement-sql-server-agent-security">Implement SQL Server Agent security</a> describes the purpose: run each job step "in a security context that has only the permissions required to perform that job step." Its guidelines: create dedicated accounts for proxies, grant them only the permissions the steps need, and remember that "proxies are only as secure as the SQL Server credential store."</p>
+<p>Facts from <a href="https://learn.microsoft.com/en-us/ssms/agent/create-a-sql-server-agent-proxy">Create a SQL Server Agent proxy</a>:</p>
+<ul>
+  <li>You need a credential before you can create a proxy, and creating one needs <code>ALTER ANY CREDENTIAL</code>.</li>
+  <li>The credential's Windows user needs the <i>Access this computer from the network</i> right on the SQL Server computer.</li>
+  <li>Only <code>sysadmin</code> members can create, modify or delete proxies. Others need one of the <code>msdb</code> Agent roles to use one.</li>
+  <li>Agent checks the proxy's subsystem access every time the step runs; if access has been removed, the step fails.</li>
+  <li>Creating a proxy does not change the permissions of the Windows user in the credential.</li>
+</ul>
+<p>The subsystems a proxy can be granted to, from <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-grant-proxy-to-subsystem-transact-sql"><code>sp_grant_proxy_to_subsystem</code></a>:</p>
+<table><thead><tr><th><code>@subsystem_id</code></th><th><code>@subsystem_name</code></th><th>Subsystem</th></tr></thead><tbody>
+<tr><td>2</td><td>ActiveScripting</td><td>ActiveX Script (marked for removal in a future version)</td></tr>
+<tr><td>3</td><td>CmdExec</td><td>Operating System (CmdExec)</td></tr>
+<tr><td>4</td><td>Snapshot</td><td>Replication Snapshot Agent</td></tr>
+<tr><td>5</td><td>LogReader</td><td>Replication Log Reader Agent</td></tr>
+<tr><td>6</td><td>Distribution</td><td>Replication Distribution Agent</td></tr>
+<tr><td>7</td><td>Merge</td><td>Replication Merge Agent</td></tr>
+<tr><td>8</td><td>QueueReader</td><td>Replication Queue Reader Agent</td></tr>
+<tr><td>9</td><td>ANALYSISQUERY</td><td>Analysis Services Query</td></tr>
+<tr><td>10</td><td>ANALYSISCOMMAND</td><td>Analysis Services Command</td></tr>
+<tr><td>11</td><td>Dts</td><td>SSIS package execution</td></tr>
+<tr><td>12</td><td>PowerShell</td><td>PowerShell Script</td></tr>
+</tbody></table>
+<p>There is no Transact-SQL entry, which matches the rule above: T-SQL steps never use proxies. The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-add-proxy-transact-sql"><code>sp_add_proxy</code></a> page puts it the same way: a proxy "manages security for job steps that involve subsystems other than the Transact-SQL subsystem."</p>
+<p>The full chain, for a PowerShell step that tidies old backup files on the share:</p>
+<pre>{% raw %}<code>USE msdb;
+-- 1. Credential: the Windows account the step will run as
+CREATE CREDENTIAL BackupCleanupCredential
+    WITH IDENTITY = N'CONTOSO\svc-sqlbackupclean',
+         SECRET   = N'&lt;password of that account&gt;';
+GO
+
+-- 2. Proxy built on the credential
+EXECUTE dbo.sp_add_proxy
+    @proxy_name      = N'BackupCleanupProxy',
+    @credential_name = N'BackupCleanupCredential',
+    @enabled         = 1,
+    @description     = N'Deletes expired files on \\BackupServer\SQLBackups';
+
+-- 3. Allow the proxy to be used for PowerShell steps only
+EXECUTE dbo.sp_grant_proxy_to_subsystem
+    @proxy_name     = N'BackupCleanupProxy',
+    @subsystem_name = N'PowerShell';
+
+-- 4. Allow one login (or an msdb role you created) to use the proxy
+EXECUTE dbo.sp_grant_login_to_proxy
+    @login_name = N'CONTOSO\SQL-JobOwners',
+    @proxy_name = N'BackupCleanupProxy';</code>{% endraw %}</pre>
+<p><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-grant-login-to-proxy-transact-sql"><code>sp_grant_login_to_proxy</code></a> takes exactly one of <code>@login_name</code>, <code>@fixed_server_role</code> or <code>@msdb_role</code>. Granting to a narrow login or a custom role keeps the concentric-role problem described <a href="#msdb-roles">above</a> out of the picture. The account <code>CONTOSO\svc-sqlbackupclean</code> needs modify rights on the share and nothing else; it does not need a SQL Server login at all unless the step connects back to the instance.</p>
+<blockquote><p><b>Plan for the secret when you migrate.</b> <code>sys.credentials</code> shows a credential's identity but has no column for its secret, so you can't script the password out of a catalog view. The <a href="{{ '/tutorials/2026/12/07/migrating-logins-and-jobs-between-servers/' | relative_url }}">migration tutorial</a> covers what has to be re-entered by hand.</p></blockquote>
+
+<h2 id="audit-queries">Audit queries</h2>
+<p>Each query reads catalog views, system tables or DMVs only and changes nothing. Run them as a <code>sysadmin</code> member or with the permissions noted. For catalog views, metadata visibility means a less privileged login silently sees fewer rows, so an empty result is not proof of a clean server. Column names come from the Microsoft Learn pages linked in each section.</p>
+
+<h3 id="q-auth-mode">Authentication mode and sa</h3>
+<p><b>What to look for:</b> mixed mode with no documented reason; <code>sa</code> enabled. This finds <code>sa</code> only if it has not been renamed.</p>
+<pre>{% raw %}<code>SELECT SERVERPROPERTY('IsIntegratedSecurityOnly') AS is_windows_auth_only;  -- 1 = Windows only, 0 = mixed
+
+SELECT name, is_disabled, modify_date
+FROM sys.server_principals
+WHERE name = N'sa';</code>{% endraw %}</pre>
+
+<h3 id="q-all-logins">All logins</h3>
+<p><b>What to look for:</b> individual Windows logins where a group would do; SQL logins you can't name an owner for; enabled logins with a default database that no longer exists; old logins nobody has modified in years.</p>
+<pre>{% raw %}<code>SELECT sp.name,
+       sp.type,
+       sp.type_desc,
+       sp.is_disabled,
+       sp.create_date,
+       sp.modify_date,
+       sp.default_database_name,
+       CASE WHEN sp.default_database_name IS NOT NULL
+             AND DB_ID(sp.default_database_name) IS NULL
+            THEN 1 ELSE 0 END AS default_db_missing
+FROM sys.server_principals AS sp
+WHERE sp.type IN ('S', 'U', 'G', 'E', 'X', 'C', 'K')
+  AND sp.name NOT LIKE N'##%'
+ORDER BY sp.type_desc, sp.name;</code>{% endraw %}</pre>
+
+<h3 id="q-role-members">Server role members</h3>
+<p><b>What to look for:</b> anything in <code>sysadmin</code> or <code>securityadmin</code> that is not a DBA group or a service SID; application logins in any fixed role; members of user-defined roles you don't recognise.</p>
+<pre>{% raw %}<code>SELECT r.name       AS role_name,
+       r.is_fixed_role,
+       m.name       AS member_name,
+       m.type_desc  AS member_type,
+       m.is_disabled
+FROM sys.server_role_members AS rm
+JOIN sys.server_principals   AS r ON r.principal_id = rm.role_principal_id
+JOIN sys.server_principals   AS m ON m.principal_id = rm.member_principal_id
+ORDER BY CASE r.name WHEN N'sysadmin' THEN 0 WHEN N'securityadmin' THEN 1 ELSE 2 END,
+         r.name, m.name;</code>{% endraw %}</pre>
+
+<h3 id="q-server-permissions">Explicit server permissions</h3>
+<p><b>What to look for:</b> <code>CONTROL SERVER</code>, <code>IMPERSONATE ANY LOGIN</code>, <code>ALTER ANY LOGIN</code> and <code>ALTER ANY CREDENTIAL</code> grants outside the DBA team; <code>GRANT_WITH_GRANT_OPTION</code>; <code>DENY CONNECT SQL</code> rows, which explain "login failed" for a principal that looks enabled. Fixed role permissions do not appear here, so read this with the role member query.</p>
+<pre>{% raw %}<code>SELECT grantee.name        AS grantee,
+       grantee.type_desc   AS grantee_type,
+       perm.class_desc,
+       perm.permission_name,
+       perm.state_desc,
+       grantor.name        AS grantor
+FROM sys.server_permissions AS perm
+JOIN sys.server_principals  AS grantee ON grantee.principal_id = perm.grantee_principal_id
+JOIN sys.server_principals  AS grantor ON grantor.principal_id = perm.grantor_principal_id
+WHERE NOT (perm.permission_name = N'CONNECT SQL' AND perm.state_desc = N'GRANT')
+  AND grantee.name NOT LIKE N'##%'
+ORDER BY CASE WHEN perm.permission_name IN (N'CONTROL SERVER', N'IMPERSONATE ANY LOGIN',
+                                            N'ALTER ANY LOGIN', N'ALTER ANY CREDENTIAL')
+              THEN 0 ELSE 1 END,
+         grantee.name, perm.permission_name;</code>{% endraw %}</pre>
+
+<h3 id="q-policy-off">SQL logins with policy or expiration off</h3>
+<p><b>What to look for:</b> any SQL login with <code>is_policy_checked = 0</code> (no lockout or complexity at all), and logins with expiration off that have no documented rotation process.</p>
+<pre>{% raw %}<code>SELECT name,
+       is_disabled,
+       is_policy_checked,
+       is_expiration_checked,
+       create_date,
+       modify_date
+FROM sys.sql_logins
+WHERE (is_policy_checked = 0 OR is_expiration_checked = 0)
+  AND name NOT LIKE N'##%'
+ORDER BY is_policy_checked, name;</code>{% endraw %}</pre>
+
+<h3 id="q-loginproperty">Password state with LOGINPROPERTY</h3>
+<p><b>What to look for:</b> locked or expired logins (an application may be failing right now); a high <code>BadPasswordCount</code> (a guessing attempt or a stale password in a config file); old <code>PasswordLastSetTime</code> values; logins that must change their password but belong to an application that can't. NULLs in the policy columns usually mean policy is off for that login.</p>
+<pre>{% raw %}<code>SELECT name,
+       is_disabled,
+       LOGINPROPERTY(name, 'IsLocked')            AS is_locked,
+       LOGINPROPERTY(name, 'IsExpired')           AS is_expired,
+       LOGINPROPERTY(name, 'IsMustChange')        AS is_must_change,
+       LOGINPROPERTY(name, 'BadPasswordCount')    AS bad_password_count,
+       LOGINPROPERTY(name, 'BadPasswordTime')     AS bad_password_time,
+       LOGINPROPERTY(name, 'LockoutTime')         AS lockout_time,
+       LOGINPROPERTY(name, 'PasswordLastSetTime') AS password_last_set,
+       LOGINPROPERTY(name, 'DaysUntilExpiration') AS days_until_expiration
+FROM sys.sql_logins
+WHERE name NOT LIKE N'##%'
+ORDER BY name;</code>{% endraw %}</pre>
+
+<h3 id="q-orphans">Orphaned users in the current database</h3>
+<p><b>What to look for:</b> database users authenticated by the instance whose SID matches no login. Run it in each user database, for example <code>SalesDb</code>, after every restore or migration. The cross-database version and the fixes are in <a href="{{ '/tutorials/2026/12/07/logins-vs-users-and-orphaned-users/' | relative_url }}">Logins vs users and orphaned users</a>.</p>
+<pre>{% raw %}<code>SELECT dp.name AS user_name,
+       dp.type_desc,
+       dp.authentication_type_desc,
+       dp.sid
+FROM sys.database_principals AS dp
+LEFT JOIN sys.server_principals AS sp ON sp.sid = dp.sid
+WHERE sp.sid IS NULL
+  AND dp.authentication_type_desc = N'INSTANCE'
+  AND dp.principal_id &gt; 4;</code>{% endraw %}</pre>
+
+<h3 id="q-job-owners">Job owners</h3>
+<p><b>What to look for:</b> jobs whose owner SID matches no login (<code>owner_status = 'NO LOGIN'</code>); jobs owned by disabled logins; jobs owned by individual people's Windows logins; application jobs owned by a <code>sysadmin</code> member, whose T-SQL steps therefore run as the Agent service account.</p>
+<pre>{% raw %}<code>SELECT j.name                      AS job_name,
+       j.enabled                   AS job_enabled,
+       sp.name                     AS owner_login,
+       sp.type_desc                AS owner_type,
+       CASE WHEN sp.sid IS NULL    THEN N'NO LOGIN'
+            WHEN sp.is_disabled = 1 THEN N'DISABLED'
+            ELSE N'OK' END         AS owner_status,
+       CASE WHEN EXISTS (SELECT 1
+                         FROM sys.server_role_members AS rm
+                         JOIN sys.server_principals   AS r ON r.principal_id = rm.role_principal_id
+                         WHERE r.name = N'sysadmin'
+                           AND rm.member_principal_id = sp.principal_id)
+            THEN 1 ELSE 0 END      AS owner_is_direct_sysadmin,
+       j.date_created,
+       j.date_modified
+FROM msdb.dbo.sysjobs AS j
+LEFT JOIN sys.server_principals AS sp ON sp.sid = j.owner_sid
+ORDER BY owner_status DESC, owner_login, job_name;</code>{% endraw %}</pre>
+<p>The <code>owner_is_direct_sysadmin</code> column checks direct role membership only; a Windows login that is <code>sysadmin</code> through a group shows 0 here. <a href="{{ '/tools/sp-jobpulse/' | relative_url }}">sp_JobPulse</a> also flags unowned jobs as part of its health check.</p>
+
+<h3 id="q-proxies">Proxies, credentials, subsystems and who can use them</h3>
+<p><b>What to look for:</b> credentials for personal accounts rather than dedicated service accounts; proxies granted to CmdExec or PowerShell that more people can use than need to; proxies granted to <code>SQLAgentUserRole</code>, which every Agent role inherits; disabled proxies still referenced by jobs.</p>
+<pre>{% raw %}<code>-- Proxies and the credential (Windows identity) behind each
+SELECT p.proxy_id,
+       p.name                 AS proxy_name,
+       p.enabled,
+       c.name                 AS credential_name,
+       c.credential_identity,
+       c.create_date          AS credential_created,
+       c.modify_date          AS credential_modified
+FROM msdb.dbo.sysproxies AS p
+LEFT JOIN sys.credentials AS c ON c.credential_id = p.credential_id
+ORDER BY p.name;
+
+-- Which subsystems each proxy may be used for
+SELECT p.name          AS proxy_name,
+       s.subsystem_id,
+       s.subsystem
+FROM msdb.dbo.sysproxysubsystem AS ps
+JOIN msdb.dbo.sysproxies        AS p ON p.proxy_id = ps.proxy_id
+JOIN msdb.dbo.syssubsystems     AS s ON s.subsystem_id = ps.subsystem_id
+ORDER BY p.name, s.subsystem_id;
+
+-- Who may use each proxy (flags: 0 = login, 1 = fixed server role, 2 = msdb role)
+SELECT p.name                                AS proxy_name,
+       pl.flags,
+       COALESCE(sp.name, dp.name)            AS grantee
+FROM msdb.dbo.sysproxylogin        AS pl
+JOIN msdb.dbo.sysproxies           AS p  ON p.proxy_id = pl.proxy_id
+LEFT JOIN sys.server_principals    AS sp ON sp.sid = pl.sid AND pl.flags IN (0, 1)
+LEFT JOIN msdb.sys.database_principals AS dp ON dp.sid = pl.sid AND pl.flags = 2
+ORDER BY p.name, pl.flags, grantee;
+
+-- Every credential on the instance, used by a proxy or not
+SELECT credential_id, name, credential_identity, target_type, create_date, modify_date
+FROM sys.credentials
+ORDER BY name;</code>{% endraw %}</pre>
+<p><code>sys.credentials</code> needs <code>VIEW ANY DEFINITION</code> or <code>ALTER ANY CREDENTIAL</code>. It shows the identity, never the secret.</p>
+
+<h3 id="q-agent-roles">Members of the msdb Agent roles</h3>
+<p><b>What to look for:</b> individual users rather than groups; application logins in <code>SQLAgentOperatorRole</code> (they can start any local job); membership nobody can explain.</p>
+<pre>{% raw %}<code>SELECT r.name        AS agent_role,
+       m.name        AS member_name,
+       m.type_desc   AS member_type,
+       sp.name       AS mapped_login,
+       sp.is_disabled AS login_disabled
+FROM msdb.sys.database_role_members AS drm
+JOIN msdb.sys.database_principals   AS r  ON r.principal_id = drm.role_principal_id
+JOIN msdb.sys.database_principals   AS m  ON m.principal_id = drm.member_principal_id
+LEFT JOIN sys.server_principals     AS sp ON sp.sid = m.sid
+WHERE r.name IN (N'SQLAgentUserRole', N'SQLAgentReaderRole', N'SQLAgentOperatorRole')
+ORDER BY r.name, m.name;</code>{% endraw %}</pre>
+<p>Remember the concentric model when you read the result: a member of <code>SQLAgentOperatorRole</code> also has everything <code>SQLAgentReaderRole</code> and <code>SQLAgentUserRole</code> can do, including every proxy granted to those roles.</p>
+
+<h3 id="q-service-accounts">Service accounts</h3>
+<p><b>What to look for:</b> Local System, or a domain account that is in the Windows Administrators group; a personal account running a service; the engine and Agent sharing one domain account when you wanted to separate them; an account you have not granted rights on <code>\\BackupServer\SQLBackups</code>.</p>
+<pre>{% raw %}<code>SELECT servicename,
+       service_account,
+       startup_type_desc,
+       status_desc,
+       last_startup_time,
+       is_clustered,
+       instant_file_initialization_enabled
+FROM sys.dm_server_services;</code>{% endraw %}</pre>
+
+<h2 id="checklist">Checklist</h2>
+<table><thead><tr><th>Area</th><th>Check</th></tr></thead><tbody>
+<tr><td>Authentication</td><td>Windows (or Entra) authentication only, unless a named application needs SQL logins. The reason is written down.</td></tr>
+<tr><td>sa</td><td>Disabled. Administrators use named logins through groups.</td></tr>
+<tr><td>Logins</td><td>Access granted to Windows or Entra groups, not individuals. No logins for people who have left.</td></tr>
+<tr><td>SQL logins</td><td><code>CHECK_POLICY</code> on for all. Expiration on, or a documented rotation owner and date. No locked or expired logins left unexplained.</td></tr>
+<tr><td>Offboarding</td><td>Disable, then check what the login owns (jobs, databases, impersonation grants), then drop. Use <code>DENY CONNECT SQL</code> for groups.</td></tr>
+<tr><td>sysadmin</td><td>Only DBA groups and required service SIDs. No application logins. <code>securityadmin</code> and <code>CONTROL SERVER</code> reviewed as if they were <code>sysadmin</code>.</td></tr>
+<tr><td>Narrow roles</td><td>On SQL Server 2022 and later, <code>##MS_ServerStateReader##</code>, <code>##MS_DefinitionReader##</code> and <code>##MS_LoginManager##</code> used before broader roles. User-defined server roles for anything else.</td></tr>
+<tr><td>Service accounts</td><td>Virtual accounts, MSAs or gMSAs; not Local System or a Windows Administrators member. Changed only through Configuration Manager.</td></tr>
+<tr><td>Backups</td><td>The Database Engine service account has write access to the backup share; Agent or proxy accounts have only what their job steps need.</td></tr>
+<tr><td>Agent roles</td><td>Groups in the msdb roles, mapped to real duties: User to own jobs, Reader to watch, Operator to run.</td></tr>
+<tr><td>Job owners</td><td>No jobs owned by people. Every owner resolves to an enabled login. Application jobs owned by the application's least-privilege login.</td></tr>
+<tr><td>Proxies</td><td>Dedicated Windows accounts per purpose, granted only the subsystems and logins that need them, never to <code>SQLAgentUserRole</code>.</td></tr>
+<tr><td>Routine</td><td>Run the <a href="#audit-queries">audit queries</a> or <a href="{{ '/tools/sp-whohasaccess/' | relative_url }}">sp_WhoHasAccess</a> on a schedule and after every migration.</td></tr>
+</tbody></table>
+
+<h2 id="sources">Sources</h2>
+<p>All pages on Microsoft Learn, read on 8 December 2026.</p>
+<ul>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/principals-database-engine">Principals (Database Engine)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-server-principals-transact-sql">sys.server_principals (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-sql-logins-transact-sql">sys.sql_logins (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-database-principals-transact-sql">sys.database_principals (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-server-permissions-transact-sql">sys.server_permissions (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-server-role-members-transact-sql">sys.server_role_members (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-database-role-members-transact-sql">sys.database_role_members (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-credentials-transact-sql">sys.credentials (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-server-services-transact-sql">sys.dm_server_services (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-login-transact-sql">CREATE LOGIN (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-login-transact-sql">ALTER LOGIN (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-server-role-transact-sql">CREATE SERVER ROLE (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/grant-server-permissions-transact-sql">GRANT Server Permissions (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/deny-server-permissions-transact-sql">DENY Server Permissions (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/loginproperty-transact-sql">LOGINPROPERTY (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/serverproperty-transact-sql">SERVERPROPERTY (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/choose-an-authentication-mode">Choose an authentication mode</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/change-server-authentication-mode">Change server authentication mode</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/password-policy">Password Policy</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/server-level-roles">Server-level roles</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/sql-server-security-best-practices">SQL Server security best practices</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/tutorial-signing-stored-procedures-with-a-certificate">Tutorial: Signing stored procedures with a certificate</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/azure-ad-authentication-sql-server-setup-tutorial">Tutorial: Set up Microsoft Entra authentication for SQL Server</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/microsoft-entra-authentication-sql-server-enable-without-arc">Enable Microsoft Entra authentication for SQL Server on Windows without Azure Arc</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/configure-windows-service-accounts-and-permissions">Configure Windows service accounts and permissions</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/backup-devices-sql-server">Backup devices (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/ssms/agent/select-an-account-for-the-sql-server-agent-service">Select an account for the SQL Server Agent service</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/ssms/agent/implement-sql-server-agent-security">Implement SQL Server Agent security</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/ssms/agent/sql-server-agent-fixed-database-roles">SQL Server Agent fixed database roles</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/ssms/agent/manage-job-steps">Manage job steps</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/ssms/agent/create-a-sql-server-agent-proxy">Create a SQL Server Agent proxy</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-update-job-transact-sql">sp_update_job (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-add-proxy-transact-sql">sp_add_proxy (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-grant-proxy-to-subsystem-transact-sql">sp_grant_proxy_to_subsystem (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-grant-login-to-proxy-transact-sql">sp_grant_login_to_proxy (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/dbo-sysjobs-transact-sql">dbo.sysjobs (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/dbo-sysproxies-transact-sql">dbo.sysproxies (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/dbo-sysproxysubsystem-transact-sql">dbo.sysproxysubsystem (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/dbo-sysproxylogin-transact-sql">dbo.sysproxylogin (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/dbo-syssubsystems-transact-sql">dbo.syssubsystems (Transact-SQL)</a></li>
+</ul>

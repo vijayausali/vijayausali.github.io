@@ -5,10 +5,71 @@ description: Step-by-step database, cloud, data and AI tutorials, newest first.
 ---
 <h1>Tutorials</h1>
 <p class="lead">Step-by-step guides on databases, cloud, data engineering and AI, newest first. Each one lists the versions it applies to and the exact commands.</p>
-<ul class="list">
+<div class="filters" id="filters" role="group" aria-label="Filter tutorials by topic" hidden></div>
+<p class="meta" id="filter-count" aria-live="polite"></p>
+<ul class="list" id="tutorial-list">
 {% assign tutorials = site.posts | where_exp: "p", "p.series == nil" %}
 {% for post in tutorials %}
   {% include topic.html p=post %}
-  <li class="{{ topic_class }}"><span class="chip">{{ topic_label }}</span><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }}{% if post.level %} · {{ post.level }}{% endif %} · {{ post.description }}</p></li>
+  <li class="{{ topic_class }}" data-topic="{{ topic_label }}" data-level="{{ post.level }}"><span class="chip">{{ topic_label }}</span><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }}{% if post.level %} · {{ post.level }}{% endif %} · {{ post.description }}</p></li>
 {% endfor %}
 </ul>
+<script>
+(function () {
+  var list = document.getElementById('tutorial-list'), box = document.getElementById('filters'),
+      count = document.getElementById('filter-count');
+  if (!list || !box) return;
+  var items = Array.prototype.slice.call(list.querySelectorAll('li[data-topic]'));
+  var topics = {}, order = [];
+  items.forEach(function (li) {
+    var t = li.getAttribute('data-topic');
+    if (!topics[t]) { topics[t] = { n: 0, cls: li.className }; order.push(t); }
+    topics[t].n++;
+  });
+  order.sort(function (a, b) { return topics[b].n - topics[a].n; });
+  var levels = ['Beginner', 'Intermediate', 'Advanced'];
+  var state = { topic: '', level: '' };
+
+  function button(label, n, cls, group, value) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'filter ' + (cls || '');
+    b.textContent = label + (n ? ' (' + n + ')' : '');
+    b.setAttribute('aria-pressed', value === '' ? 'true' : 'false');
+    b.dataset.group = group; b.dataset.value = value;
+    b.addEventListener('click', function () {
+      state[group] = value;
+      Array.prototype.forEach.call(box.querySelectorAll('button[data-group="' + group + '"]'), function (x) {
+        x.setAttribute('aria-pressed', x.dataset.value === value ? 'true' : 'false');
+      });
+      apply();
+      try { history.replaceState(null, '', state.topic || state.level ? '#' + encodeURIComponent(state.topic) + '|' + encodeURIComponent(state.level) : location.pathname); } catch (e) {}
+    });
+    return b;
+  }
+  function apply() {
+    var shown = 0;
+    items.forEach(function (li) {
+      var ok = (!state.topic || li.getAttribute('data-topic') === state.topic) &&
+               (!state.level || li.getAttribute('data-level') === state.level);
+      li.hidden = !ok; if (ok) shown++;
+    });
+    count.textContent = (state.topic || state.level) ? 'Showing ' + shown + ' of ' + items.length + ' tutorials' : items.length + ' tutorials';
+  }
+  var row1 = document.createElement('div'); row1.className = 'filter-row';
+  row1.appendChild(button('All topics', 0, '', 'topic', ''));
+  order.forEach(function (t) { row1.appendChild(button(t, topics[t].n, topics[t].cls, 'topic', t)); });
+  var row2 = document.createElement('div'); row2.className = 'filter-row';
+  row2.appendChild(button('All levels', 0, '', 'level', ''));
+  levels.forEach(function (l) {
+    var n = items.filter(function (li) { return li.getAttribute('data-level') === l; }).length;
+    if (n) row2.appendChild(button(l, n, '', 'level', l));
+  });
+  box.appendChild(row1); box.appendChild(row2); box.hidden = false;
+
+  // restore a filter from the address, e.g. /tutorials/#Security|
+  var h = decodeURIComponent(location.hash.slice(1)).split('|');
+  if (h[0] && topics[h[0]]) box.querySelector('button[data-group="topic"][data-value="' + h[0].replace(/"/g, '') + '"]').click();
+  if (h[1] && levels.indexOf(h[1]) >= 0) { var lb = box.querySelector('button[data-group="level"][data-value="' + h[1] + '"]'); if (lb) lb.click(); }
+  apply();
+})();
+</script>

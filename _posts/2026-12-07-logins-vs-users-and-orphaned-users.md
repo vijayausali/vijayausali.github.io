@@ -105,4 +105,6 @@ REVERT;
 
 The free [sp_WhoHasAccess]({{ '/tools/sp-whohasaccess/' | relative_url }}) lists orphaned users across all databases in one call (preview, not yet tested on a live server).
 
+For login types, server roles, password policy and SQL Agent security in depth, read [SQL Server logins and SQL Agent security: the complete guide]({{ '/guides/sql-server-logins/' | relative_url }}).
+
 References: [Troubleshoot orphaned users (Microsoft Learn)](https://learn.microsoft.com/sql/sql-server/failover-clusters/troubleshoot-orphaned-users-sql-server)

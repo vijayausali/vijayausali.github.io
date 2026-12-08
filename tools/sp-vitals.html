@@ -26,47 +26,224 @@ description: sp_Vitals takes a SQL Server instance's vital signs in one call and
 <tr><td>8. Check errors</td><td>Only if a check could not run, usually for a missing permission.</td></tr>
 </tbody></table>
 
-<h2 id="parameters">Parameters</h2>
-<p>Every parameter is optional.</p>
-<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>@Mode</code></td><td>FULL</td><td>FULL runs every check. QUICK runs only the live-problem checks, for when the server is slow right now.</td></tr>
-<tr><td><code>@Area</code></td><td>NULL</td><td>NULL runs all areas. Or one of PERFORMANCE, MEMORY, BACKUP, INTEGRITY, TEMPDB, STORAGE, LOG, CONFIG, AGENT, HA, SECURITY.</td></tr>
-<tr><td><code>@SampleSeconds</code></td><td>5</td><td>Seconds to sample waits and file I/O, 0 to 60. 0 uses totals since startup.</td></tr>
-<tr><td><code>@MinPriority</code></td><td>3</td><td>Show findings up to this priority: 1 = critical only, 2 = critical and warning, 3 = all.</td></tr>
-<tr><td><code>@ShowDetails</code></td><td>1</td><td>1 returns the detail result sets; 0 returns findings and summary only.</td></tr>
-<tr><td><code>@IgnoreDatabases</code></td><td>NULL</td><td>Comma-separated database names to skip.</td></tr>
-<tr><td><code>@FullBackupMaxAgeHours</code></td><td>168</td><td>A full backup older than this raises check 202.</td></tr>
-<tr><td><code>@LogBackupMaxAgeMinutes</code></td><td>60</td><td>A log backup older than this raises check 203.</td></tr>
-<tr><td><code>@CheckDbMaxAgeDays</code></td><td>14</td><td>A clean CHECKDB older than this raises check 303.</td></tr>
-<tr><td><code>@DiskFreePctWarning</code></td><td>15</td><td>Volume free space below this percent is a warning.</td></tr>
-<tr><td><code>@DiskFreePctCritical</code></td><td>5</td><td>Volume free space below this percent is critical.</td></tr>
-<tr><td><code>@AgQueueWarningMB</code></td><td>1024</td><td>AG send or redo queue above this raises check 904.</td></tr>
-<tr><td><code>@LogTable</code></td><td>NULL</td><td>Table to append findings to, created if missing, for example N&#x27;DBA.dbo.VitalsLog&#x27;.</td></tr>
-<tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
-</tbody></table>
+<style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px;margin-top:40px;padding-top:10px;border-top:1px solid var(--line)}.prm p{margin:6px 0}.prm .map{color:var(--muted);font-size:15px}.prm .def{font-size:15px}.prm .def b{color:var(--ink)}.ptable td:first-child{white-space:nowrap}</style>
+<section id="parameters" class="prm">
+  <h2>Parameters</h2>
+  <p>Every parameter is optional, so a call names only what it changes. <code>@Mode</code> and <code>@Area</code> are not case-sensitive (<code>'quick'</code> works as well as <code>'QUICK'</code>), and spaces around them are ignored.</p>
+  <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+  <tr><td><a href="#Mode">@Mode</a></td><td>varchar(10)</td><td>FULL</td><td>Every check, or only the live-problem checks</td></tr>
+  <tr><td><a href="#Area">@Area</a></td><td>varchar(20)</td><td>NULL</td><td>All areas, or one area</td></tr>
+  <tr><td><a href="#SampleSeconds">@SampleSeconds</a></td><td>int</td><td>5</td><td>How long to sample waits and file I/O</td></tr>
+  <tr><td><a href="#MinPriority">@MinPriority</a></td><td>tinyint</td><td>3</td><td>Which priorities the findings result set shows</td></tr>
+  <tr><td><a href="#ShowDetails">@ShowDetails</a></td><td>bit</td><td>1</td><td>Return the detail result sets 3 to 7</td></tr>
+  <tr><td><a href="#IgnoreDatabases">@IgnoreDatabases</a></td><td>nvarchar(max)</td><td>NULL</td><td>Databases to skip</td></tr>
+  <tr><td><a href="#FullBackupMaxAgeHours">@FullBackupMaxAgeHours</a></td><td>int</td><td>168</td><td>Age limit for the last full backup</td></tr>
+  <tr><td><a href="#LogBackupMaxAgeMinutes">@LogBackupMaxAgeMinutes</a></td><td>int</td><td>60</td><td>Age limit for the last log backup</td></tr>
+  <tr><td><a href="#CheckDbMaxAgeDays">@CheckDbMaxAgeDays</a></td><td>int</td><td>14</td><td>Age limit for the last clean DBCC CHECKDB</td></tr>
+  <tr><td><a href="#DiskFreePctWarning">@DiskFreePctWarning</a></td><td>decimal(5,2)</td><td>15</td><td>Free space percent that raises a warning</td></tr>
+  <tr><td><a href="#DiskFreePctCritical">@DiskFreePctCritical</a></td><td>decimal(5,2)</td><td>5</td><td>Free space percent that is critical</td></tr>
+  <tr><td><a href="#AgQueueWarningMB">@AgQueueWarningMB</a></td><td>int</td><td>1024</td><td>Size limit for availability group queues</td></tr>
+  <tr><td><a href="#LogTable">@LogTable</a></td><td>nvarchar(512)</td><td>NULL</td><td>Table to append findings to</td></tr>
+  <tr><td><a href="#Help">@Help</a></td><td>bit</td><td>0</td><td>Print usage and exit</td></tr></tbody></table>
 
-<h2 id="examples">Examples</h2>
-<h3>A. Full check</h3>
-<pre><code>EXECUTE dbo.sp_Vitals</code></pre>
-<h3>B. The server is slow right now</h3>
-<pre><code>EXECUTE dbo.sp_Vitals
-@Mode = 'QUICK'</code></pre>
-<h3>C. Critical and warning findings only, with a 30-second sample</h3>
-<pre><code>EXECUTE dbo.sp_Vitals
+  <h3 id="Mode">Mode</h3>
+  <p>Run every check, or only the checks for problems happening right now.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td><code>'FULL'</code></td><td>Every check in every area.</td></tr>
+  <tr><td><code>'QUICK'</code></td><td>Only the live-problem checks: the ones marked <b>Yes</b> in the <a href="#checks">In QUICK</a> column. Use it when the server is slow right now.</td></tr>
+  <tr><td>NULL</td><td>Same as <code>'FULL'</code>.</td></tr></tbody></table>
+  <p class="def">The default is <b>FULL</b>.</p>
+  <p class="map">Any other value stops the procedure with the error <code>@Mode must be FULL or QUICK.</code> In QUICK mode the BACKUP, CONFIG and SECURITY areas are skipped, and in the other areas the slower checks are skipped (303, 304, 401, 402, 502, 503, 602, 802, 803, 804). The wait and file I/O sample is still taken; set <code>@SampleSeconds = 0</code> to skip it too. When <code>@Area</code> names an area, every check in that area runs, whatever the mode.</p>
+
+  <h3 id="Area">Area</h3>
+  <p>Limit the run to the checks of one area.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>All areas.</td></tr>
+  <tr><td><code>'PERFORMANCE'</code></td><td>Checks 101 to 109: CPU, blocking, long-open transactions, waits, file I/O, rollbacks.</td></tr>
+  <tr><td><code>'MEMORY'</code></td><td>Checks 151 to 153: memory grants and low-memory signals.</td></tr>
+  <tr><td><code>'BACKUP'</code></td><td>Checks 201 to 204: missing, old or late backups, and backups without checksums.</td></tr>
+  <tr><td><code>'INTEGRITY'</code></td><td>Checks 301 to 304: database state, suspect pages, DBCC CHECKDB age, page verification.</td></tr>
+  <tr><td><code>'TEMPDB'</code></td><td>Checks 401 to 404: tempdb files, allocation contention, version store.</td></tr>
+  <tr><td><code>'STORAGE'</code></td><td>Checks 501 to 503: volume free space and file autogrowth.</td></tr>
+  <tr><td><code>'LOG'</code></td><td>Checks 601 and 602: log space used and VLF count.</td></tr>
+  <tr><td><code>'CONFIG'</code></td><td>Checks 701 to 716: server settings and database settings.</td></tr>
+  <tr><td><code>'AGENT'</code></td><td>Checks 801 to 804: Agent service, failed jobs, deadlocks, memory dumps.</td></tr>
+  <tr><td><code>'HA'</code></td><td>Checks 901 to 906: availability groups, mirroring, log shipping.</td></tr>
+  <tr><td><code>'SECURITY'</code></td><td>Checks 1001 and 1002: xp_cmdshell and TRUSTWORTHY.</td></tr>
+  <tr><td><code>''</code> (empty)</td><td>Same as NULL.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b> (all areas).</p>
+  <p class="map">Any other value stops the procedure with an error that lists the valid areas. The summary shows the area in its <code>Area</code> column (<code>ALL</code> for NULL). The wait and file I/O sample and the detail result sets do not depend on the area.</p>
+
+  <h3 id="SampleSeconds">SampleSeconds</h3>
+  <p>How many seconds to measure waits and file I/O. The procedure reads the counters, waits this long, then reads them again and reports the difference.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>1 to 60</td><td>Sample for this many seconds. A longer sample smooths out short spikes.</td></tr>
+  <tr><td>0</td><td>No sample and no wait. Use the totals since SQL Server started.</td></tr>
+  <tr><td>More than 60</td><td>Treated as 60.</td></tr>
+  <tr><td>NULL or less than 0</td><td>Treated as 0.</td></tr></tbody></table>
+  <p class="def">The default is <b>5</b>.</p>
+  <p class="map">The sample feeds checks 105 (top wait), 106 (worker threads exhausted), 107 (signal waits) and 108 (slow file I/O), and the waits and file latency result sets. Their text says what was measured, for example <code>during the 5-second sample</code> or <code>since startup (312 h)</code>. Check 106 is raised only from a sample, never from totals since startup. The run takes about this many seconds longer.</p>
+
+  <h3 id="MinPriority">MinPriority</h3>
+  <p>The lowest priority to show in the findings result set.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>1</td><td>Critical findings only.</td></tr>
+  <tr><td>2</td><td>Critical and warning findings.</td></tr>
+  <tr><td>3</td><td>All findings: critical, warning and info.</td></tr>
+  <tr><td>NULL, 0, or 4 and above</td><td>Treated as 3.</td></tr></tbody></table>
+  <p class="def">The default is <b>3</b> (all findings).</p>
+  <p class="map">It filters only the findings result set. Every check still runs, the summary still counts all findings, and <code>@LogTable</code> still receives all of them.</p>
+
+  <h3 id="ShowDetails">ShowDetails</h3>
+  <p>Return the detail result sets, or only findings and summary.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>1</td><td>Return result sets 3 to 7: active requests, waits, file latency, volumes and database overview.</td></tr>
+  <tr><td>0</td><td>Return only the findings and the summary.</td></tr></tbody></table>
+  <p class="def">The default is <b>1</b>.</p>
+  <p class="map">The check errors result set is returned either way, when a check could not run. Use 0 in a scheduled job together with <code>@LogTable</code>.</p>
+
+  <h3 id="IgnoreDatabases">IgnoreDatabases</h3>
+  <p>Databases to leave out of the per-database checks.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL or empty</td><td>Check every database.</td></tr>
+  <tr><td><code>N'ScratchDb'</code></td><td>Skip one database.</td></tr>
+  <tr><td><code>N'ScratchDb,ArchiveDb'</code> or <code>N'ScratchDb, ArchiveDb'</code></td><td>Skip several databases. Separate the names with commas; spaces around each name are ignored.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">Names are matched in full; wildcards are not supported. Skipped databases are left out of checks 201, 202, 203, 301, 303, 304, 502, 503, 601, 602, 711 to 716 and 1002. Instance-wide checks still see them, for example suspect pages (302), file I/O (108), availability groups and mirroring, and they still appear in the database overview result set. If the list cannot be read, the run goes on without it and the reason appears in the check errors result set.</p>
+
+  <h3 id="FullBackupMaxAgeHours">FullBackupMaxAgeHours</h3>
+  <p>How old the last full backup can be, in hours, before <a href="#c202">check 202</a> is raised.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>Number of hours</td><td>A database whose last full backup finished longer ago than this is reported, for example <code>24</code> for a daily full backup.</td></tr>
+  <tr><td>NULL</td><td>No age test. Only databases with no full backup at all (check 201) are reported.</td></tr></tbody></table>
+  <p class="def">The default is <b>168</b> (7 days).</p>
+  <p class="map">Runs in the BACKUP area, which is skipped in QUICK mode unless <code>@Area = 'BACKUP'</code>. Looks at online databases that are not tempdb, a database snapshot or in standby. Backups taken before the database was created or restored here are not counted. For a database in an availability group the finding is Info, because its backups may run on another replica.</p>
+
+  <h3 id="LogBackupMaxAgeMinutes">LogBackupMaxAgeMinutes</h3>
+  <p>How old the last log backup can be, in minutes, before <a href="#c203">check 203</a> is raised.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>Number of minutes</td><td>A database whose last log backup finished longer ago than this is reported, for example <code>15</code> for log backups every 15 minutes.</td></tr>
+  <tr><td>NULL</td><td>No age test. Only databases with no log backup at all are reported.</td></tr></tbody></table>
+  <p class="def">The default is <b>60</b>.</p>
+  <p class="map">Applies only to databases in the FULL or BULK_LOGGED recovery model that are online, read-write, not in standby and already have a full backup; tempdb and model are left out. For a database in an availability group the finding is Info.</p>
+
+  <h3 id="CheckDbMaxAgeDays">CheckDbMaxAgeDays</h3>
+  <p>How old the last clean DBCC CHECKDB can be, in days, before <a href="#c303">check 303</a> is raised.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>Number of days</td><td>A database whose last clean CHECKDB is older than this is reported. A database with no clean CHECKDB on record is reported as never checked.</td></tr>
+  <tr><td>NULL</td><td>Check 303 raises nothing.</td></tr></tbody></table>
+  <p class="def">The default is <b>14</b>.</p>
+  <p class="map">The date comes from <code>DATABASEPROPERTYEX(…, 'LastGoodCheckDbTime')</code>. Skipped in QUICK mode unless <code>@Area = 'INTEGRITY'</code>.</p>
+
+  <h3 id="DiskFreePctWarning">DiskFreePctWarning</h3>
+  <p>The free-space percent below which a volume is reported by <a href="#c501">check 501</a>.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>Percent, for example <code>20</code> or <code>12.5</code></td><td>Volumes with less free space than this are reported as a warning.</td></tr>
+  <tr><td>NULL</td><td>No volume is reported.</td></tr></tbody></table>
+  <p class="def">The default is <b>15</b>.</p>
+  <p class="map">Only volumes that hold database files are checked. Free space is compared as a percent with one decimal place. Runs in QUICK mode too.</p>
+
+  <h3 id="DiskFreePctCritical">DiskFreePctCritical</h3>
+  <p>The free-space percent below which a reported volume is critical instead of a warning.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>Percent, for example <code>10</code></td><td>Volumes with less free space than this are critical (priority 1).</td></tr>
+  <tr><td>NULL</td><td>Reported volumes are always a warning, never critical.</td></tr></tbody></table>
+  <p class="def">The default is <b>5</b>.</p>
+  <p class="map">Only volumes already below <code>@DiskFreePctWarning</code> are reported, so keep this value lower than the warning value.</p>
+
+  <h3 id="AgQueueWarningMB">AgQueueWarningMB</h3>
+  <p>The size, in MB, at which an availability group send queue or redo queue raises <a href="#c904">check 904</a>.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>Number of MB</td><td>A database replica whose send queue or redo queue is this size or larger is reported as a warning.</td></tr>
+  <tr><td>NULL</td><td>Check 904 raises nothing.</td></tr></tbody></table>
+  <p class="def">The default is <b>1024</b> (1 GB).</p>
+  <p class="map">Reads <code>log_send_queue_size</code> and <code>redo_queue_size</code> from <code>sys.dm_hadr_database_replica_states</code>. Runs in QUICK mode too. Has no effect on a server without availability groups.</p>
+
+  <h3 id="LogTable">LogTable</h3>
+  <p>A table to append every finding to, so you can keep a history and compare runs.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL or empty</td><td>Nothing is written.</td></tr>
+  <tr><td><code>N'DBA.dbo.VitalsLog'</code></td><td>Database, schema and table.</td></tr>
+  <tr><td><code>N'dbo.VitalsLog'</code></td><td>Schema and table, in the database where <code>sp_Vitals</code> is installed. Use the three-part name to be sure.</td></tr>
+  <tr><td><code>N'VitalsLog'</code></td><td>Table only. The schema is <code>dbo</code>.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">If the table does not exist it is created with the columns <code>LogId</code>, <code>RunTime</code>, <code>ServerName</code>, <code>CheckId</code>, <code>Priority</code>, <code>Area</code>, <code>Finding</code>, <code>DatabaseName</code>, <code>Details</code> and <code>Recommendation</code>. Every finding of the run is added with the same <code>RunTime</code>, whatever <code>@MinPriority</code> is. The table is written after the result sets are returned. If it cannot be written (for example a bad name or a missing permission), the procedure prints a message starting <code>sp_Vitals could not write to @LogTable</code> and the results are not affected.</p>
+
+  <h3 id="Help">Help</h3>
+  <p>Print short usage notes instead of running the checks.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>0</td><td>Run the checks.</td></tr>
+  <tr><td>1</td><td>Print example calls, the list of areas and the priority levels, then exit. Nothing is checked.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+</section>
+
+<section id="examples">
+  <h2>Examples</h2>
+  <p>Run these on the server you want to check, in the database where you installed <code>sp_Vitals</code>.</p>
+
+  <h3>A. Full check</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals</code>{% endraw %}</pre>
+
+  <h3>B. The server is slow right now</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
+@Mode = 'QUICK'</code>{% endraw %}</pre>
+
+  <h3>C. Critical and warning findings only, with a 30-second sample</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
 @MinPriority = 2,
-@SampleSeconds = 30</code></pre>
-<h3>D. One area</h3>
-<pre><code>EXECUTE dbo.sp_Vitals
-@Area = 'BACKUP'</code></pre>
-<h3>E. Keep history in a table (for a scheduled job)</h3>
-<pre><code>EXECUTE dbo.sp_Vitals
+@SampleSeconds = 30</code>{% endraw %}</pre>
+
+  <h3>D. One area</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
+@Area = 'BACKUP'</code>{% endraw %}</pre>
+
+  <h3>E. Keep history in a table (for a scheduled job)</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
 @LogTable = N'DBA.dbo.VitalsLog',
-@ShowDetails = 0</code></pre>
-<h3>F. Skip databases and tighten backup limits</h3>
-<pre><code>EXECUTE dbo.sp_Vitals
+@ShowDetails = 0</code>{% endraw %}</pre>
+
+  <h3>F. Skip databases and tighten backup limits</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
 @IgnoreDatabases = N'ScratchDb,ArchiveDb',
 @FullBackupMaxAgeHours = 24,
-@LogBackupMaxAgeMinutes = 15</code></pre>
+@LogBackupMaxAgeMinutes = 15</code>{% endraw %}</pre>
+
+  <h3>G. Fastest possible look: live problems, no sample</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
+@Mode = 'QUICK',
+@SampleSeconds = 0,
+@MinPriority = 1</code>{% endraw %}</pre>
+  <p>Waits and file I/O are totals since startup, and only critical findings are shown.</p>
+
+  <h3>H. Integrity checks with a weekly CHECKDB limit</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
+@Area = 'INTEGRITY',
+@CheckDbMaxAgeDays = 7,
+@SampleSeconds = 0</code>{% endraw %}</pre>
+
+  <h3>I. Storage with your own free-space limits</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
+@Area = 'STORAGE',
+@DiskFreePctWarning = 20,
+@DiskFreePctCritical = 10,
+@SampleSeconds = 0</code>{% endraw %}</pre>
+
+  <h3>J. Availability groups with a smaller queue limit</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
+@Area = 'HA',
+@AgQueueWarningMB = 256</code>{% endraw %}</pre>
+
+  <h3>K. Nightly history run, findings only, skipping a scratch database</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
+@LogTable = N'DBA.dbo.VitalsLog',
+@ShowDetails = 0,
+@IgnoreDatabases = N'ScratchDb',
+@SampleSeconds = 10</code>{% endraw %}</pre>
+
+  <h3>L. Print usage</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
+@Help = 1</code>{% endraw %}</pre>
+</section>
 
 <h2 id="checks">Checks</h2>
 <p>54 checks across 11 areas. IDs are stable, so findings can be tracked over time.</p>

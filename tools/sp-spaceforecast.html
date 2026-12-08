@@ -20,13 +20,41 @@ description: When will each drive fill up, and which databases grow fastest? For
 <tr><td>2. Databases</td><td>Fastest growing first: size, growth per day and per month, and projected size in 90 days and 1 year.</td></tr>
 </tbody></table>
 
-<h2 id="parameters">Parameters</h2>
-<p>Every parameter is optional.</p>
-<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>@DaysBack</code></td><td>90</td><td>Days of backup history to fit.</td></tr>
-<tr><td><code>@WarnDays</code></td><td>90</td><td>Volumes expected to fill within this many days are marked FILLING SOON.</td></tr>
-<tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
-</tbody></table>
+<style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px;margin-top:40px;padding-top:10px;border-top:1px solid var(--line)}.prm p{margin:6px 0}.prm .map{color:var(--muted);font-size:15px}.prm .def{font-size:15px}.prm .def b{color:var(--ink)}.ptable td:first-child{white-space:nowrap}</style>
+<section id="parameters" class="prm">
+  <h2>Parameters</h2>
+  <p>Every parameter is optional. A call names only what it changes. A value the procedure cannot use falls back to the default instead of raising an error.</p>
+  <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+  <tr><td><a href="#DaysBack">@DaysBack</a></td><td>int</td><td>90</td><td>Days of full backup history to fit the growth line to</td></tr>
+  <tr><td><a href="#WarnDays">@WarnDays</a></td><td>int</td><td>90</td><td>Volumes expected to fill within this many days are marked FILLING SOON</td></tr>
+  <tr><td><a href="#Help">@Help</a></td><td>bit</td><td>0</td><td>Print usage and exit, or run the forecast</td></tr></tbody></table>
+
+  <h3 id="DaysBack">DaysBack</h3>
+  <p>How many days of full backup history, counted back from now, are used to measure each database's growth.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>Treated as 90.</td></tr>
+  <tr><td>Less than 14 (including 0 and negative numbers)</td><td>Treated as 90. The window is never shorter than 14 days.</td></tr>
+  <tr><td>14 or more, for example <code>30</code>, <code>180</code> or <code>365</code></td><td>Use full backups that finished in the last that many days.</td></tr></tbody></table>
+  <p class="def">The default is <b>90</b>.</p>
+  <p class="map">Reads full backups (<code>type = 'D'</code>) with a size above zero from <code>msdb.dbo.backupset</code>, for online databases other than tempdb. Backups taken before the database's current create date are ignored. Within the window, a database needs at least 3 full backups spanning 7 days or more; otherwise its growth is not measured and result set 2 says so in <code>Notes</code>. The code sets no upper limit, but a longer window only helps if msdb still holds that much backup history. Result set 2 shows how many backups were used (<code>FullBackupsUsed</code>) and the days they span (<code>HistoryDays</code>).</p>
+
+  <h3 id="WarnDays">WarnDays</h3>
+  <p>The warning threshold for volumes: how soon a volume must be expected to fill before it is flagged.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>Treated as 90.</td></tr>
+  <tr><td>Less than 1 (0 or negative numbers)</td><td>Treated as 90.</td></tr>
+  <tr><td>1 or more, for example <code>30</code>, <code>60</code> or <code>365</code></td><td>A growing volume expected to fill within this many days gets <code>Status = 'FILLING SOON'</code>.</td></tr></tbody></table>
+  <p class="def">The default is <b>90</b>.</p>
+  <p class="map">Affects only the <code>Status</code> column of result set 1. A growing volume outside the threshold shows <code>OK</code>. A volume with no measured growth shows <code>No measurable growth</code>, whatever the threshold. The estimated days and date are shown only when the volume is expected to fill within 3650 days. Result set 2 is not affected.</p>
+
+  <h3 id="Help">Help</h3>
+  <p>Print a short usage note instead of running the forecast.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>0</td><td>Run the forecast and return the two result sets.</td></tr>
+  <tr><td>1</td><td>Print the version, the page link and two sample calls, then exit. Nothing is read and no result sets are returned.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+  <p class="map">The usage note is printed to the Messages tab. <code>@DaysBack</code> and <code>@WarnDays</code> are ignored when <code>@Help = 1</code>.</p>
+</section>
 
 <h2 id="reference">How it estimates</h2>
 <table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>
@@ -36,13 +64,42 @@ description: When will each drive fill up, and which databases grow fastest? For
 <tr><td>Full</td><td>A volume is full when growth has used the free space inside the files plus the free space on the volume.</td></tr>
 </tbody></table>
 
-<h2 id="examples">Examples</h2>
-<h3>A. Forecast from 90 days of history</h3>
-<pre><code>EXECUTE dbo.sp_SpaceForecast</code></pre>
-<h3>B. More history and an earlier warning</h3>
-<pre><code>EXECUTE dbo.sp_SpaceForecast
+<section id="examples">
+  <h2>Examples</h2>
+  <p>Run these on the server whose drives you want to forecast, for example SQLPROD01.</p>
+
+  <h3>A. Forecast from 90 days of history</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_SpaceForecast</code>{% endraw %}</pre>
+
+  <h3>B. More history and an earlier warning</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_SpaceForecast
 @DaysBack = 180,
-@WarnDays = 60</code></pre>
+@WarnDays = 60</code>{% endraw %}</pre>
+
+  <h3>C. Only recent growth, after a change in load</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_SpaceForecast
+@DaysBack = 30</code>{% endraw %}</pre>
+  <p>Use a short window when growth changed recently, for example after a new application started writing to SalesDb. The shortest window is 14 days; smaller values fall back to 90.</p>
+
+  <h3>D. A full year of history</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_SpaceForecast
+@DaysBack = 365</code>{% endraw %}</pre>
+  <p>Works only as far back as msdb keeps backup history.</p>
+
+  <h3>E. Flag only volumes that fill within a month</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_SpaceForecast
+@WarnDays = 30</code>{% endraw %}</pre>
+
+  <h3>F. Plan storage for the next year</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_SpaceForecast
+@DaysBack = 180,
+@WarnDays = 365</code>{% endraw %}</pre>
+  <p>Every volume expected to fill within a year is marked <code>FILLING SOON</code>.</p>
+
+  <h3>G. Show the usage note</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_SpaceForecast
+@Help = 1</code>{% endraw %}</pre>
+</section>
 
 <h2 id="limits">Limits</h2>
 <p>Transaction log growth, new databases and one-off data loads are not predicted. Treat the dates as estimates.</p>
