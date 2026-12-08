@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    sp_DeadWeight                                         Version 0.3 (preview)
+    sp_DeadWeight                                         Version 0.4 (preview)
     ===========================================================================
     Purpose : Finds the objects on a SQL Server instance that nothing appears
               to use (databases, tables, indexes, procedures and functions,
@@ -19,6 +19,16 @@
         NOT ENOUGH EVIDENCE  no use seen, but the evidence is shorter than @Days
       Job history, catalog facts (disabled, orphaned) and Query Store survive
       restarts and are used where they apply.
+
+    Keeping evidence across restarts (0.4)
+      Usage counters are lost at every restart. Schedule the collector:
+        EXEC dbo.sp_DeadWeight_CollectSetup;      -- nightly job at 23:00
+      Each night dbo.sp_DeadWeight_Collect saves the last use of every table,
+      index, procedure, function and database, and the logins connected at
+      that moment, to dbo.DeadWeightUsage (one row per object, latest use
+      only). sp_DeadWeight then counts evidence from the first collection,
+      not from the last restart. Activity between the last collection and a
+      restart is not captured; the run information reports that gap.
 
     Signals
       A NOT ENOUGH EVIDENCE row still carries what the server does know. Each
@@ -54,10 +64,13 @@
                      database where this procedure is installed. NULL (default)
                      = 1 for HTML, 0 otherwise. Rows older than 400 days are
                      removed.
+      @UseCollector  1 (default) = use dbo.DeadWeightUsage when the collector
+                     has history; 0 = live counters only
       @Help          1 = print usage and exit
 
     Result sets
-      1. Run information: server, window, uptime, evidence note.
+      1. Run information: server, window, uptime, evidence start, collector
+         runs, evidence note.
       2. Summary: one row per object type with counts and MB.
       3. Space: what frees disk, what frees space inside files, what is
          already empty.
@@ -93,6 +106,7 @@ CREATE OR ALTER PROCEDURE dbo.sp_DeadWeight
     @MailProfile  sysname       = NULL,
     @TopRows      int           = 50,
     @SaveHistory  bit           = NULL,
+    @UseCollector bit           = 1,
     @Help         bit           = 0
 AS
 BEGIN
@@ -102,7 +116,7 @@ BEGIN
 
     IF @Help = 1
     BEGIN
-        PRINT N'sp_DeadWeight 0.3  ·  https://vijayausali.github.io/tools/sp-deadweight/';
+        PRINT N'sp_DeadWeight 0.4  ·  https://vijayausali.github.io/tools/sp-deadweight/';
         PRINT N'EXEC dbo.sp_DeadWeight;                                   -- summary and named candidates, last 30 days';
         PRINT N'EXEC dbo.sp_DeadWeight @TopRows = 200;                      -- list more NOT ENOUGH EVIDENCE rows';
         PRINT N'EXEC dbo.sp_DeadWeight @Output = ''DETAIL'';                -- every candidate, plus file space';
@@ -111,6 +125,7 @@ BEGIN
         PRINT N'EXEC dbo.sp_DeadWeight @DatabaseName = N''SalesDb'', @MinSizeMB = 100, @Output = ''DETAIL'';';
         PRINT N'EXEC dbo.sp_DeadWeight @Output = ''HTML'', @EmailTo = N''dba-team@example.com'';   -- email the report';
         PRINT N'EXEC dbo.sp_DeadWeight_Setup @EmailTo = N''dba-team@example.com'';               -- create the Agent job';
+        PRINT N'EXEC dbo.sp_DeadWeight_CollectSetup;                                              -- nightly usage collector';
         PRINT N'Object types: DATABASES, TABLES, INDEXES, CODE, JOBS, LOGINS, USERS, LINKEDSERVERS';
         RETURN;
     END;
@@ -215,6 +230,20 @@ BEGIN
     CREATE TABLE #Invalid    (PrincipalSid varbinary(85) NULL, LoginName sysname NULL);
     CREATE TABLE #Errors     (CheckName nvarchar(100) NOT NULL, DatabaseName sysname NULL, ErrorMessage nvarchar(2048) NULL);
 
+    /* Collector history is used when the collector tables exist here and hold runs for this server. */
+    DECLARE @HistOn bit = 0;
+    IF @UseCollector = 1
+       AND OBJECT_ID(N'dbo.DeadWeightCollectorRuns', N'U') IS NOT NULL
+       AND OBJECT_ID(N'dbo.DeadWeightUsage', N'U') IS NOT NULL
+    BEGIN
+        BEGIN TRY
+            IF EXISTS (SELECT 1 FROM dbo.DeadWeightCollectorRuns WHERE ServerName = @@SERVERNAME) SET @HistOn = 1;
+        END TRY
+        BEGIN CATCH
+            INSERT #Errors VALUES (N'Collector history', DB_NAME(), ERROR_MESSAGE());
+        END CATCH;
+    END;
+
     /* ------------------------------------------------------------------
        1. Databases
        ------------------------------------------------------------------ */
@@ -281,6 +310,23 @@ BEGIN
     END TRY
     BEGIN CATCH
         INSERT #Errors VALUES (N'Databases', NULL, ERROR_MESSAGE());
+    END CATCH;
+    END;
+
+    /* A database the collector saw in use inside the window is not unused, and its objects must still be checked. */
+    IF @HistOn = 1
+    BEGIN
+    BEGIN TRY
+        DELETE f
+        FROM #Found AS f
+        WHERE f.ObjectType = N'DATABASE' AND f.Verdict IS NULL
+          AND EXISTS (SELECT 1 FROM dbo.DeadWeightUsage AS u
+                      WHERE u.ServerName = @@SERVERNAME AND u.ObjectType = N'DATABASE'
+                        AND u.ObjectName = f.ObjectName COLLATE DATABASE_DEFAULT
+                        AND u.LastUsed >= @Cutoff);
+    END TRY
+    BEGIN CATCH
+        INSERT #Errors VALUES (N'Collector history', DB_NAME(), ERROR_MESSAGE());
     END CATCH;
     END;
 
@@ -544,6 +590,24 @@ BEGIN
                 BEGIN
                     BEGIN TRY EXEC @Exec @SqlTables, @Params, @Cutoff = @Cutoff, @MinSizeMB = @MinSizeMB; END TRY
                     BEGIN CATCH INSERT #Errors VALUES (N'Tables', @Db, ERROR_MESSAGE()); END CATCH;
+
+                    /* Drop tables the collector saw in use before the index check, so their indexes are still checked. */
+                    IF @HistOn = 1
+                    BEGIN
+                    BEGIN TRY
+                        DELETE f
+                        FROM #Found AS f
+                        WHERE f.ObjectType = N'TABLE' AND f.DatabaseName = @Db
+                          AND EXISTS (SELECT 1 FROM dbo.DeadWeightUsage AS u
+                                      WHERE u.ServerName = @@SERVERNAME AND u.ObjectType = N'TABLE'
+                                        AND u.DatabaseName = @Db
+                                        AND u.ObjectName = f.ObjectName COLLATE DATABASE_DEFAULT
+                                        AND u.LastUsed >= @Cutoff);
+                    END TRY
+                    BEGIN CATCH
+                        INSERT #Errors VALUES (N'Collector history', @Db, ERROR_MESSAGE());
+                    END CATCH;
+                    END;
                 END;
 
                 IF @DoIndexes = 1
@@ -669,15 +733,101 @@ BEGIN
     END;
 
     /* ------------------------------------------------------------------
+       5b. Collector history (sp_DeadWeight_Collect), when installed.
+           The nightly collector saves usage to dbo.DeadWeightUsage, so
+           evidence reaches back past restarts.
+       ------------------------------------------------------------------ */
+    DECLARE @CollStart    datetime = NULL,   /* server start time at the first collection: evidence begins here */
+            @CollRuns     int      = 0,
+            @CollLast     datetime = NULL,
+            @CollRestarts int      = 0,
+            @CollGapHours int      = NULL;   /* longest stretch before a restart that no collection captured */
+
+    IF @HistOn = 1
+    BEGIN
+    BEGIN TRY
+        SELECT @CollStart = MIN(r.ServerStarted), @CollRuns = COUNT(*), @CollLast = MAX(r.RunAt)
+        FROM dbo.DeadWeightCollectorRuns AS r
+        WHERE r.ServerName = @@SERVERNAME;
+
+        IF @CollStart IS NOT NULL
+        BEGIN
+            /* For each restart after the first collection: hours between the last collection and the restart. */
+            SELECT @CollRestarts = COUNT(*),
+                   @CollGapHours = MAX(DATEDIFF(HOUR, p.LastRun, s.Started))
+            FROM (SELECT r.ServerStarted AS Started
+                  FROM dbo.DeadWeightCollectorRuns AS r
+                  WHERE r.ServerName = @@SERVERNAME
+                  UNION
+                  SELECT @StartTime) AS s
+            CROSS APPLY (SELECT MAX(r2.RunAt) AS LastRun
+                         FROM dbo.DeadWeightCollectorRuns AS r2
+                         WHERE r2.ServerName = @@SERVERNAME AND r2.RunAt < s.Started) AS p
+            WHERE p.LastRun IS NOT NULL;
+
+            /* Anything the collector saw in use inside the window is not dead weight.
+               Catalog facts (offline database, disabled index, orphaned user) are kept. */
+            DELETE f
+            FROM #Found AS f
+            WHERE (f.Verdict IS NULL OR f.Confidence = 'None' OR f.ObjectType = N'LOGIN')
+              AND EXISTS (SELECT 1
+                          FROM dbo.DeadWeightUsage AS u
+                          WHERE u.ServerName   = @@SERVERNAME
+                            AND u.ObjectType   = f.ObjectType COLLATE DATABASE_DEFAULT
+                            AND u.DatabaseName = ISNULL(f.DatabaseName, N'') COLLATE DATABASE_DEFAULT
+                            AND u.ParentName   = ISNULL(f.ParentName, N'') COLLATE DATABASE_DEFAULT
+                            AND u.ObjectName   = f.ObjectName COLLATE DATABASE_DEFAULT
+                            AND u.LastUsed    >= @Cutoff);
+
+            /* Carry an older last use from the history into rows that have none, or an older one. */
+            UPDATE f
+            SET LastUsed = h.LastUsed
+            FROM #Found AS f
+            CROSS APPLY (SELECT MAX(u.LastUsed) AS LastUsed
+                         FROM dbo.DeadWeightUsage AS u
+                         WHERE u.ServerName   = @@SERVERNAME
+                           AND u.ObjectType   = f.ObjectType COLLATE DATABASE_DEFAULT
+                           AND u.DatabaseName = ISNULL(f.DatabaseName, N'') COLLATE DATABASE_DEFAULT
+                           AND u.ParentName   = ISNULL(f.ParentName, N'') COLLATE DATABASE_DEFAULT
+                           AND u.ObjectName   = f.ObjectName COLLATE DATABASE_DEFAULT) AS h
+            WHERE h.LastUsed IS NOT NULL
+              AND (f.LastUsed IS NULL OR h.LastUsed > f.LastUsed);
+
+            UPDATE #Found
+            SET Reason = CONCAT(Reason, N'Not seen connected at any nightly collection since ',
+                                CONVERT(nchar(10), @CollStart, 120), N'; short connections between collections are not seen. ')
+            WHERE ObjectType = N'LOGIN';
+        END;
+    END TRY
+    BEGIN CATCH
+        INSERT #Errors VALUES (N'Collector history', DB_NAME(), ERROR_MESSAGE());
+        SET @CollStart = NULL;
+    END CATCH;
+    END;
+
+    /* Evidence starts at the last restart, or earlier when the collector has history from before it. */
+    DECLARE @EvidenceStart datetime = CASE WHEN @CollStart IS NOT NULL AND @CollStart < @StartTime THEN @CollStart ELSE @StartTime END;
+    DECLARE @EvidenceBaseDays int   = DATEDIFF(HOUR, @EvidenceStart, @Now) / 24;
+
+    /* ------------------------------------------------------------------
        6. Verdicts
        ------------------------------------------------------------------ */
     UPDATE #Found
-    SET EvidenceDays = @UptimeDays
+    SET EvidenceDays = @EvidenceBaseDays
     WHERE ObjectType IN (N'DATABASE', N'TABLE', N'INDEX') AND EvidenceDays IS NULL;
 
     UPDATE #Found
     SET EvidenceDays = NULL
     WHERE EvidenceDays = -1;
+
+    /* With collector history, code evidence reaches back to its start too: it saves the plan cache every night. */
+    IF @EvidenceStart < @StartTime
+        UPDATE #Found
+        SET EvidenceDays = @EvidenceBaseDays,
+            Reason = CONCAT(Reason, N'The nightly collector has saved plan cache executions since ', CONVERT(nchar(10), @EvidenceStart, 120),
+                            N'; code that runs and leaves the cache between collections can be missed. ')
+        WHERE ObjectType IN (N'PROCEDURE', N'FUNCTION')
+          AND (EvidenceDays IS NULL OR EvidenceDays < @EvidenceBaseDays);
 
     UPDATE #Found
     SET Verdict = CASE WHEN LastUsed IS NOT NULL AND LastUsed < @Cutoff THEN 'UNUSED'
@@ -695,10 +845,11 @@ BEGIN
     /* A readable "last seen": the date when there is one, otherwise the earliest date the evidence reaches. */
     UPDATE #Found
     SET LastSeen = CASE WHEN LastUsed IS NOT NULL THEN CONVERT(nvarchar(10), LastUsed, 120)
-                        WHEN ObjectType IN (N'DATABASE', N'TABLE', N'INDEX') THEN N'before ' + CONVERT(nvarchar(10), @StartTime, 120)
+                        WHEN ObjectType IN (N'DATABASE', N'TABLE', N'INDEX') THEN N'before ' + CONVERT(nvarchar(10), @EvidenceStart, 120)
                         WHEN ObjectType IN (N'PROCEDURE', N'FUNCTION') AND EvidenceDays IS NOT NULL
                              THEN N'before ' + CONVERT(nvarchar(10), DATEADD(DAY, -EvidenceDays, @Now), 120)
                         WHEN ObjectType = N'AGENT JOB' THEN N'never'
+                        WHEN ObjectType = N'LOGIN' AND @CollStart IS NOT NULL THEN N'not seen since ' + CONVERT(nvarchar(10), @CollStart, 120)
                         ELSE N'not recorded' END;
 
     /* Signals are built as "A; B; ". Drop the trailing separator; LEN ignores the trailing space. */
@@ -711,11 +862,24 @@ BEGIN
     WHERE Verdict = 'NOT ENOUGH EVIDENCE'
       AND Reason NOT LIKE N'%AUTO_CLOSE%';
 
-    DECLARE @EvidenceNote nvarchar(400) =
-        CASE WHEN @UptimeDays >= @Days
+    DECLARE @EvidenceNote nvarchar(800) =
+        CASE WHEN @EvidenceStart < @StartTime
+             THEN N'Collector history since ' + CONVERT(nvarchar(10), @EvidenceStart, 120)
+                  + N' (' + CONVERT(nvarchar(10), @EvidenceBaseDays) + N' days, ' + CONVERT(nvarchar(10), @CollRuns) + N' collections, '
+                  + CONVERT(nvarchar(10), @CollRestarts) + N' restarts). '
+                  + CASE WHEN ISNULL(@CollGapHours, 0) > 0
+                         THEN N'Up to ' + CONVERT(nvarchar(10), @CollGapHours) + N' hours before a restart were not captured. ' ELSE N'' END
+                  + CASE WHEN @EvidenceBaseDays >= @Days
+                         THEN N'That covers the ' + CONVERT(nvarchar(10), @Days) + N' days asked for.'
+                         ELSE N'That is less than the ' + CONVERT(nvarchar(10), @Days)
+                              + N' days asked for, so objects with no recorded use are marked NOT ENOUGH EVIDENCE.' END
+             WHEN @UptimeDays >= @Days
              THEN N'Uptime covers the window. Table, index and database verdicts rest on a full ' + CONVERT(nvarchar(10), @Days) + N' days.'
              ELSE N'The server restarted ' + CONVERT(nvarchar(10), @UptimeDays) + N' days ago, less than the ' + CONVERT(nvarchar(10), @Days)
-                  + N' days asked for. Tables, indexes and databases with no recorded use are marked NOT ENOUGH EVIDENCE.' END;
+                  + N' days asked for. Tables, indexes and databases with no recorded use are marked NOT ENOUGH EVIDENCE.'
+                  + CASE WHEN @CollStart IS NULL
+                         THEN N' Schedule sp_DeadWeight_Collect to keep usage across restarts.'
+                         ELSE N' The collector started after the last restart, so it adds nothing yet.' END END;
 
     /* ------------------------------------------------------------------
        7. History
@@ -783,7 +947,8 @@ BEGIN
         SET @Html = N'<html><body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1f2328;">'
             + N'<h1 style="font-family:Segoe UI,Arial,sans-serif;font-size:21px;margin:0 0 6px 0;">Dead weight report: ' + @SafeServer + N'</h1>'
             + @P + N'Run ' + CONVERT(nvarchar(16), @Now, 120) + N' &middot; lookback ' + CONVERT(nvarchar(10), @Days) + N' days &middot; server started '
-            + CONVERT(nvarchar(16), @StartTime, 120) + N' (' + CONVERT(nvarchar(10), @UptimeDays) + N' days of uptime) &middot; mode QUICK</p>'
+            + CONVERT(nvarchar(16), @StartTime, 120) + N' (' + CONVERT(nvarchar(10), @UptimeDays) + N' days of uptime) &middot; evidence since '
+            + CONVERT(nvarchar(10), @EvidenceStart, 120) + N' &middot; mode QUICK</p>'
             + @P + N'<b>' + @EvidenceNote + N'</b></p>'
             + @TableOpen
             + N'<tr>' + @Th + N'Unused objects</th>' + @Th + N'Frees disk when dropped</th>' + @Th + N'Frees space inside data files</th>'
@@ -992,7 +1157,7 @@ BEGIN
         SET @Html += @P + N'<br>UNUSED means no use was seen and the evidence covers the whole window. Confidence: High, Medium or Low. '
             + N'Before removing anything: check for month-end and year-end work, disable or rename first, wait a full business cycle, then drop. '
             + N'Nothing on the server was changed by this report.</p>'
-            + @P + N'sp_DeadWeight 0.3 &middot; https://vijayausali.github.io/tools/sp-deadweight/</p></body></html>';
+            + @P + N'sp_DeadWeight 0.4 &middot; https://vijayausali.github.io/tools/sp-deadweight/</p></body></html>';
 
         IF @EmailTo IS NOT NULL
             EXEC msdb.dbo.sp_send_dbmail
@@ -1016,6 +1181,9 @@ BEGIN
            @Cutoff      AS UnusedSince,
            @StartTime   AS ServerStarted,
            @UptimeDays  AS UptimeDays,
+           @EvidenceStart AS EvidenceSince,
+           @CollRuns    AS CollectorRuns,
+           @CollLast    AS CollectorLastRun,
            'QUICK'      AS Mode,
            @EvidenceNote AS EvidenceNote;
 
@@ -1107,7 +1275,7 @@ GO
 
 /*
     ===========================================================================
-    sp_DeadWeight_Setup                                   Version 0.3 (preview)
+    sp_DeadWeight_Setup                                   Version 0.4 (preview)
     ===========================================================================
     Purpose : Creates the SQL Server Agent job that emails the sp_DeadWeight
               HTML report on a schedule.
@@ -1214,12 +1382,12 @@ BEGIN
     IF @Schedule = 'WEEKLY'
         EXEC msdb.dbo.sp_add_jobschedule
              @job_name = @JobName, @name = @SchedNm, @enabled = 1,
-             @freq_type = 8, @freq_interval = @DayMask, @freq_recurrence_factor = 1,
+             @freq_type = 8, @freq_interval = @DayMask, @freq_recurrence_factor = 1, @freq_subday_type = 1,
              @active_start_time = @StartAt;
     ELSE
         EXEC msdb.dbo.sp_add_jobschedule
              @job_name = @JobName, @name = @SchedNm, @enabled = 1,
-             @freq_type = 16, @freq_interval = 1, @freq_recurrence_factor = 1,
+             @freq_type = 16, @freq_interval = 1, @freq_recurrence_factor = 1, @freq_subday_type = 1,
              @active_start_time = @StartAt;
 
     EXEC msdb.dbo.sp_add_jobserver @job_name = @JobName, @server_name = N'(local)';
@@ -1227,5 +1395,320 @@ BEGIN
     PRINT N'Job created: ' + @JobName;
     PRINT N'Step: ' + @Command;
     PRINT N'Test it now with: EXEC msdb.dbo.sp_start_job @job_name = N''' + REPLACE(@JobName, N'''', N'''''') + N''';';
+END;
+GO
+
+/*
+    ===========================================================================
+    sp_DeadWeight_Collect                                 Version 0.4 (preview)
+    ===========================================================================
+    Purpose : Saves SQL Server's usage counters to a table, so sp_DeadWeight
+              can judge "unused" across restarts. Run it nightly with the job
+              that sp_DeadWeight_CollectSetup creates.
+    Requires: SQL Server 2016 or later, or Azure SQL Managed Instance.
+              VIEW SERVER STATE and access to every user database; sysadmin
+              gives full coverage. Install in the same database as
+              sp_DeadWeight.
+    Writes  : Only to its own two tables in this database, created on first
+              run:
+                dbo.DeadWeightUsage          one row per object seen in use,
+                                             holding its latest use
+                dbo.DeadWeightCollectorRuns  one row per collection
+              Rows older than 400 days are removed. Nothing else is changed.
+
+    What is saved each run
+      Tables       latest read or write (index usage counters)
+      Indexes      latest read
+      Procedures   latest execution still in the plan cache
+      and functions
+      Databases    latest read or write
+      Logins       logins connected at that moment (a sample, not a log)
+    ===========================================================================
+*/
+CREATE OR ALTER PROCEDURE dbo.sp_DeadWeight_Collect
+    @Help bit = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+    SET LOCK_TIMEOUT 5000;
+
+    IF @Help = 1
+    BEGIN
+        PRINT N'sp_DeadWeight_Collect 0.4  ·  https://vijayausali.github.io/tools/sp-deadweight/#collector';
+        PRINT N'EXEC dbo.sp_DeadWeight_Collect;          -- save usage now';
+        PRINT N'EXEC dbo.sp_DeadWeight_CollectSetup;     -- create the nightly job (23:00)';
+        RETURN;
+    END;
+
+    IF CONVERT(int, SERVERPROPERTY('ProductMajorVersion')) < 13 OR CONVERT(int, SERVERPROPERTY('EngineEdition')) = 5
+    BEGIN
+        RAISERROR(N'sp_DeadWeight_Collect needs SQL Server 2016 or later and does not support Azure SQL Database.', 16, 1);
+        RETURN;
+    END;
+
+    DECLARE @Now       datetime = GETDATE();
+    DECLARE @Server    sysname  = @@SERVERNAME;
+    DECLARE @StartTime datetime = (SELECT sqlserver_start_time FROM sys.dm_os_sys_info);
+
+    IF OBJECT_ID(N'dbo.DeadWeightUsage', N'U') IS NULL
+        CREATE TABLE dbo.DeadWeightUsage
+        (
+            KeyHash       binary(32)    NOT NULL CONSTRAINT PK_DeadWeightUsage PRIMARY KEY,
+            ServerName    sysname       NOT NULL,
+            ObjectType    nvarchar(20)  NOT NULL,
+            DatabaseName  sysname       NOT NULL,
+            ParentName    nvarchar(520) NOT NULL,
+            ObjectName    nvarchar(520) NOT NULL,
+            LastUsed      datetime      NOT NULL,
+            FirstSeen     datetime      NOT NULL,
+            LastCollected datetime      NOT NULL
+        );
+
+    IF OBJECT_ID(N'dbo.DeadWeightCollectorRuns', N'U') IS NULL
+        CREATE TABLE dbo.DeadWeightCollectorRuns
+        (
+            RunAt         datetime       NOT NULL,
+            ServerName    sysname        NOT NULL,
+            ServerStarted datetime       NOT NULL,
+            ObjectsSeen   int            NOT NULL,
+            NewObjects    int            NOT NULL,
+            Errors        int            NOT NULL,
+            ErrorText     nvarchar(4000) NULL,
+            CONSTRAINT PK_DeadWeightCollectorRuns PRIMARY KEY (RunAt, ServerName)
+        );
+
+    CREATE TABLE #Snap
+    (
+        ObjectType   nvarchar(20)  NOT NULL,
+        DatabaseName sysname       NOT NULL,
+        ParentName   nvarchar(520) NOT NULL,
+        ObjectName   nvarchar(520) NOT NULL,
+        LastUsed     datetime      NOT NULL
+    );
+    CREATE TABLE #Errors (CheckName nvarchar(100) NOT NULL, DatabaseName sysname NULL, ErrorMessage nvarchar(2048) NULL);
+
+    /* Databases: latest read or write in any of their tables. */
+    BEGIN TRY
+        INSERT #Snap (ObjectType, DatabaseName, ParentName, ObjectName, LastUsed)
+        SELECT N'DATABASE', d.name, N'', d.name, MAX(x.v)
+        FROM sys.dm_db_index_usage_stats AS u
+        JOIN sys.databases AS d ON d.database_id = u.database_id
+        CROSS APPLY (SELECT MAX(v) AS v
+                     FROM (VALUES (u.last_user_seek), (u.last_user_scan), (u.last_user_lookup), (u.last_user_update)) AS z(v)) AS x
+        WHERE d.database_id > 4
+        GROUP BY d.name
+        HAVING MAX(x.v) IS NOT NULL;
+    END TRY
+    BEGIN CATCH
+        INSERT #Errors VALUES (N'Databases', NULL, ERROR_MESSAGE());
+    END CATCH;
+
+    /* Logins: a sample of who is connected now. SQL Server keeps no login history. */
+    BEGIN TRY
+        INSERT #Snap (ObjectType, DatabaseName, ParentName, ObjectName, LastUsed)
+        SELECT N'LOGIN', N'', N'', l.LoginName, @Now
+        FROM (SELECT s.login_name AS LoginName FROM sys.dm_exec_sessions AS s WHERE s.is_user_process = 1
+              UNION
+              SELECT s.original_login_name FROM sys.dm_exec_sessions AS s WHERE s.is_user_process = 1) AS l
+        WHERE l.LoginName IS NOT NULL AND l.LoginName <> N'';
+    END TRY
+    BEGIN CATCH
+        INSERT #Errors VALUES (N'Logins', NULL, ERROR_MESSAGE());
+    END CATCH;
+
+    /* Per database: tables, indexes, procedures and functions. Names match the ones sp_DeadWeight reports. */
+    DECLARE @SqlDb nvarchar(max) = N'
+        INSERT #Snap (ObjectType, DatabaseName, ParentName, ObjectName, LastUsed)
+        SELECT N''TABLE'', DB_NAME(), N'''', QUOTENAME(s.name) + N''.'' + QUOTENAME(t.name), MAX(x.v)
+        FROM sys.dm_db_index_usage_stats AS u
+        JOIN sys.tables AS t ON t.object_id = u.object_id
+        JOIN sys.schemas AS s ON s.schema_id = t.schema_id
+        CROSS APPLY (SELECT MAX(v) AS v
+                     FROM (VALUES (u.last_user_seek), (u.last_user_scan), (u.last_user_lookup), (u.last_user_update)) AS z(v)) AS x
+        WHERE u.database_id = DB_ID()
+        GROUP BY s.name, t.name
+        HAVING MAX(x.v) IS NOT NULL;
+
+        INSERT #Snap (ObjectType, DatabaseName, ParentName, ObjectName, LastUsed)
+        SELECT N''INDEX'', DB_NAME(), QUOTENAME(s.name) + N''.'' + QUOTENAME(t.name), i.name, r.v
+        FROM sys.dm_db_index_usage_stats AS u
+        JOIN sys.indexes AS i ON i.object_id = u.object_id AND i.index_id = u.index_id
+        JOIN sys.tables AS t ON t.object_id = i.object_id
+        JOIN sys.schemas AS s ON s.schema_id = t.schema_id
+        CROSS APPLY (SELECT MAX(v) AS v
+                     FROM (VALUES (u.last_user_seek), (u.last_user_scan), (u.last_user_lookup)) AS z(v)) AS r
+        WHERE u.database_id = DB_ID() AND i.index_id > 1 AND i.name IS NOT NULL AND r.v IS NOT NULL;
+
+        INSERT #Snap (ObjectType, DatabaseName, ParentName, ObjectName, LastUsed)
+        SELECT CASE WHEN o.type = ''P'' THEN N''PROCEDURE'' ELSE N''FUNCTION'' END,
+               DB_NAME(), N'''', QUOTENAME(s.name) + N''.'' + QUOTENAME(o.name), MAX(z.last_execution_time)
+        FROM (SELECT ps.object_id, ps.last_execution_time FROM sys.dm_exec_procedure_stats AS ps WHERE ps.database_id = DB_ID()
+              UNION ALL
+              SELECT fs.object_id, fs.last_execution_time FROM sys.dm_exec_function_stats AS fs WHERE fs.database_id = DB_ID()) AS z
+        JOIN sys.objects AS o ON o.object_id = z.object_id
+        JOIN sys.schemas AS s ON s.schema_id = o.schema_id
+        WHERE o.type IN (''P'', ''FN'', ''TF'')
+        GROUP BY o.type, s.name, o.name
+        HAVING MAX(z.last_execution_time) IS NOT NULL;';
+
+    DECLARE @Db sysname, @Exec nvarchar(300);
+    DECLARE dbs CURSOR LOCAL FAST_FORWARD FOR
+        SELECT d.name
+        FROM sys.databases AS d
+        WHERE d.database_id > 4 AND d.state = 0 AND d.source_database_id IS NULL AND HAS_DBACCESS(d.name) = 1;
+
+    OPEN dbs;
+    FETCH NEXT FROM dbs INTO @Db;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SET @Exec = QUOTENAME(@Db) + N'.sys.sp_executesql';
+        BEGIN TRY EXEC @Exec @SqlDb; END TRY
+        BEGIN CATCH INSERT #Errors VALUES (N'Database usage', @Db, ERROR_MESSAGE()); END CATCH;
+        FETCH NEXT FROM dbs INTO @Db;
+    END;
+    CLOSE dbs;
+    DEALLOCATE dbs;
+
+    /* One row per object, latest use. The key is a hash of server, type and names, so names of any length fit. */
+    SELECT HASHBYTES('SHA2_256', CONCAT(@Server, NCHAR(1), sn.ObjectType, NCHAR(1), sn.DatabaseName, NCHAR(1),
+                                        sn.ParentName, NCHAR(1), sn.ObjectName)) AS KeyHash,
+           sn.ObjectType, sn.DatabaseName, sn.ParentName, sn.ObjectName, MAX(sn.LastUsed) AS LastUsed
+    INTO #Agg
+    FROM #Snap AS sn
+    GROUP BY sn.ObjectType, sn.DatabaseName, sn.ParentName, sn.ObjectName;
+
+    DECLARE @Seen int = (SELECT COUNT(*) FROM #Agg), @New int = 0, @ErrCount int = (SELECT COUNT(*) FROM #Errors);
+    DECLARE @ErrText nvarchar(4000) =
+        CONVERT(nvarchar(4000), STUFF((SELECT N' | ' + e.CheckName + ISNULL(N' (' + e.DatabaseName + N')', N'') + N': ' + ISNULL(e.ErrorMessage, N'')
+                                       FROM #Errors AS e
+                                       FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 3, N''));
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        UPDATE u
+        SET LastUsed      = CASE WHEN a.LastUsed > u.LastUsed THEN a.LastUsed ELSE u.LastUsed END,
+            LastCollected = @Now
+        FROM dbo.DeadWeightUsage AS u
+        JOIN #Agg AS a ON a.KeyHash = u.KeyHash;
+
+        INSERT dbo.DeadWeightUsage (KeyHash, ServerName, ObjectType, DatabaseName, ParentName, ObjectName, LastUsed, FirstSeen, LastCollected)
+        SELECT a.KeyHash, @Server, a.ObjectType, a.DatabaseName, a.ParentName, a.ObjectName, a.LastUsed, @Now, @Now
+        FROM #Agg AS a
+        WHERE NOT EXISTS (SELECT 1 FROM dbo.DeadWeightUsage AS u WHERE u.KeyHash = a.KeyHash);
+        SET @New = @@ROWCOUNT;
+
+        DELETE dbo.DeadWeightUsage         WHERE ServerName = @Server AND LastUsed < DATEADD(DAY, -400, @Now);
+        DELETE dbo.DeadWeightCollectorRuns WHERE ServerName = @Server AND RunAt    < DATEADD(DAY, -400, @Now);
+
+        INSERT dbo.DeadWeightCollectorRuns (RunAt, ServerName, ServerStarted, ObjectsSeen, NewObjects, Errors, ErrorText)
+        VALUES (@Now, @Server, @StartTime, @Seen, @New, @ErrCount, @ErrText);
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;   /* fail the job step, so a failed save is noticed */
+    END CATCH;
+
+    PRINT N'sp_DeadWeight_Collect: ' + FORMAT(@Seen, 'N0') + N' objects in use saved (' + FORMAT(@New, 'N0') + N' new). Server started '
+        + CONVERT(nvarchar(16), @StartTime, 120) + N'.';
+
+    IF @ErrCount > 0
+    BEGIN
+        PRINT N'Some checks could not run (saved in dbo.DeadWeightCollectorRuns.ErrorText):';
+        SELECT e.CheckName, e.DatabaseName, e.ErrorMessage FROM #Errors AS e ORDER BY e.CheckName, e.DatabaseName;
+    END;
+END;
+GO
+
+/*
+    ===========================================================================
+    sp_DeadWeight_CollectSetup                            Version 0.4 (preview)
+    ===========================================================================
+    Purpose : Creates the SQL Server Agent job that runs sp_DeadWeight_Collect
+              every night, and runs the first collection straight away.
+    Requires: sysadmin, SQL Server Agent running. Install in the same
+              database as sp_DeadWeight and sp_DeadWeight_Collect.
+
+    Parameters
+      @RunTime       Daily start time as HH:MM, 24-hour (default 23:00).
+                     Pick a time before your usual restart or patch window.
+      @JobName       Job name (default sp_DeadWeight collector)
+      @OperatorName  Agent operator to email if the job fails; NULL = none
+      @Replace       1 = replace an existing job of the same name (default 0)
+      @CollectNow    1 (default) = run the first collection now
+    ===========================================================================
+*/
+CREATE OR ALTER PROCEDURE dbo.sp_DeadWeight_CollectSetup
+    @RunTime      varchar(5) = '23:00',
+    @JobName      sysname    = N'sp_DeadWeight collector',
+    @OperatorName sysname    = NULL,
+    @Replace      bit        = 0,
+    @CollectNow   bit        = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @Time time(0) = TRY_CONVERT(time(0), @RunTime);
+
+    IF IS_SRVROLEMEMBER('sysadmin') <> 1
+    BEGIN RAISERROR(N'sp_DeadWeight_CollectSetup must be run by a member of sysadmin.', 16, 1); RETURN; END;
+
+    IF OBJECT_ID(N'dbo.sp_DeadWeight_Collect', N'P') IS NULL
+    BEGIN RAISERROR(N'dbo.sp_DeadWeight_Collect is not installed in this database. Run the setup from the database that holds it.', 16, 1); RETURN; END;
+
+    IF @Time IS NULL
+    BEGIN RAISERROR(N'@RunTime must be a time such as 23:00.', 16, 1); RETURN; END;
+
+    IF @OperatorName IS NOT NULL AND NOT EXISTS (SELECT 1 FROM msdb.dbo.sysoperators WHERE name = @OperatorName)
+    BEGIN RAISERROR(N'Agent operator %s does not exist.', 16, 1, @OperatorName); RETURN; END;
+
+    IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = @JobName)
+    BEGIN
+        IF @Replace = 0
+        BEGIN RAISERROR(N'A job named %s already exists. Use @Replace = 1 to replace it.', 16, 1, @JobName); RETURN; END;
+        EXEC msdb.dbo.sp_delete_job @job_name = @JobName;
+    END;
+
+    DECLARE @Db       sysname       = DB_NAME();
+    DECLARE @Owner    sysname       = SUSER_SNAME(0x01);
+    DECLARE @StartAt  int           = DATEPART(HOUR, @Time) * 10000 + DATEPART(MINUTE, @Time) * 100;
+    DECLARE @SchedNm  sysname       = LEFT(@JobName + N' schedule', 128);
+    DECLARE @NotifyLv int           = CASE WHEN @OperatorName IS NULL THEN 0 ELSE 2 END;
+    DECLARE @Command  nvarchar(200) = N'EXEC dbo.sp_DeadWeight_Collect;';
+
+    EXEC msdb.dbo.sp_add_job
+         @job_name = @JobName,
+         @enabled = 1,
+         @description = N'Saves usage counters every night for sp_DeadWeight, so evidence survives restarts. Writes only to dbo.DeadWeightUsage and dbo.DeadWeightCollectorRuns. https://vijayausali.github.io/tools/sp-deadweight/#collector',
+         @owner_login_name = @Owner,
+         @notify_level_email = @NotifyLv,
+         @notify_email_operator_name = @OperatorName;
+
+    EXEC msdb.dbo.sp_add_jobstep
+         @job_name = @JobName,
+         @step_name = N'Save usage counters',
+         @subsystem = N'TSQL',
+         @database_name = @Db,
+         @command = @Command,
+         @on_success_action = 1,
+         @on_fail_action = 2;
+
+    EXEC msdb.dbo.sp_add_jobschedule
+         @job_name = @JobName, @name = @SchedNm, @enabled = 1,
+         @freq_type = 4, @freq_interval = 1, @freq_subday_type = 1,
+         @active_start_time = @StartAt;
+
+    EXEC msdb.dbo.sp_add_jobserver @job_name = @JobName, @server_name = N'(local)';
+
+    PRINT N'Job created: ' + @JobName + N', every day at ' + CONVERT(nvarchar(5), @Time, 108) + N', in database ' + @Db + N'.';
+
+    IF @CollectNow = 1
+    BEGIN
+        EXEC dbo.sp_DeadWeight_Collect;
+        PRINT N'First collection saved. Evidence now reaches back to the last restart and grows every night.';
+    END;
 END;
 GO
