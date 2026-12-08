@@ -1,0 +1,118 @@
+---
+layout: default
+title: sp_DeadWeight
+permalink: /tools/sp-deadweight/
+description: sp_DeadWeight finds the databases, tables, indexes, procedures, Agent jobs, logins, users and linked servers that nothing appears to use, and how much space they would give back. Free, pure T-SQL, read-only.
+---
+<h1>sp_DeadWeight</h1>
+<p class="lead"><b>What on this server is nobody using, and how much space would it give back?</b> <code>sp_DeadWeight</code> checks databases, tables, indexes, procedures and functions, Agent jobs, logins, database users and linked servers in one call, and shows the evidence behind every answer.</p>
+<blockquote><p><b>Preview (version 0.1).</b> This release has not yet been run on a live server. Try it on a non-production instance first and report problems.</p></blockquote>
+<p><a class="btn" href="{{ '/downloads/sp_DeadWeight.sql' | relative_url }}">Download sp_DeadWeight.sql</a></p>
+<p>Pure T-SQL and read-only. It never drops, disables, renames or shrinks anything. No xp_cmdshell. Every check is isolated, so one failing check never stops the rest. Requires SQL Server 2016 or later, or Azure SQL Managed Instance, and VIEW SERVER STATE with read access to msdb; sysadmin gives full coverage. Azure SQL Database is not supported.</p>
+
+<h2 id="quick-start">Quick start</h2>
+<pre><code>EXECUTE dbo.sp_DeadWeight</code></pre>
+<p>Install it once in <code>master</code> or your DBA database by running the script. With no parameters it looks back 30 days and returns the summary and the space report.</p>
+
+<h2 id="evidence">How it decides something is unused</h2>
+<p>SQL Server does not keep a history of when objects were used. Its usage counters start again at every restart. A tool that ignores this will call a table unused on a server that was patched last week. <code>sp_DeadWeight</code> shows the days of evidence behind every row and gives one of two verdicts:</p>
+<table><thead><tr><th>Verdict</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>UNUSED</td><td>No use was seen, and the evidence covers the whole window you asked for.</td></tr>
+<tr><td>NOT ENOUGH EVIDENCE</td><td>No use was seen, but the evidence is shorter than the window. Wait, or ask for fewer days.</td></tr>
+</tbody></table>
+<p>Each row also has a confidence: High, Medium, Low or None. The first result set tells you the server's uptime, so you know at once how far the answers can be trusted.</p>
+
+<h2 id="checks">What it checks</h2>
+<table><thead><tr><th>Object</th><th>Listed when</th><th>Evidence</th></tr></thead><tbody>
+<tr><td>Databases</td><td>No reads or writes in the window and no user sessions now; also OFFLINE databases and old snapshots.</td><td>Index usage counters (since restart), sessions.</td></tr>
+<tr><td>Tables</td><td>No reads or writes in the window. Empty tables and names that look like backup copies (<code>_bak</code>, <code>_old</code>, a date) are pointed out.</td><td>Index usage counters.</td></tr>
+<tr><td>Indexes</td><td>Never read in the window but still maintained on every write; disabled indexes.</td><td>Index usage counters.</td></tr>
+<tr><td>Procedures and functions</td><td>No execution in the window.</td><td>Query Store when it is on, otherwise the plan cache (weak).</td></tr>
+<tr><td>Agent jobs</td><td>No run in the window: disabled, without a schedule, never run, or simply rare.</td><td>Last run recorded in msdb, which survives restarts.</td></tr>
+<tr><td>Logins</td><td>Disabled; the Windows account no longer exists; or no database user, server role, permission or ownership anywhere.</td><td>Catalog views. SQL Server does not record last login time.</td></tr>
+<tr><td>Database users</td><td>Orphaned SQL users: no login has their SID.</td><td>Catalog views.</td></tr>
+<tr><td>Linked servers</td><td>Not referenced by any view, procedure, function, synonym or job step.</td><td>Dependency scan. Always Low confidence.</td></tr>
+</tbody></table>
+<p>Left out on purpose: primary keys and unique indexes (they enforce rules even when never read), system objects, replicated and CDC-tracked tables, memory-optimized tables, temporal history tables, and databases for which this server is a secondary replica.</p>
+
+<h2 id="results">What it returns</h2>
+<table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
+<tr><td>1. Run information</td><td>Server, window, when the server started, uptime in days, and a plain-language note on how much evidence there is.</td></tr>
+<tr><td>2. Summary</td><td>One row per object type: how many are unused and their MB, and how many lack evidence.</td></tr>
+<tr><td>3. Space</td><td>Four lines, kept separate: what frees disk when dropped, what frees space inside data files, and what is already empty in data and log files.</td></tr>
+<tr><td>4. Detail (DETAIL only)</td><td>Every candidate: type, database, parent, name, size, last used, evidence days, verdict, confidence, reason.</td></tr>
+<tr><td>5. File space (DETAIL only)</td><td>Size and free space of the data and log files of each database.</td></tr>
+<tr><td>6. Check errors</td><td>Only if a check could not run or a database was skipped.</td></tr>
+</tbody></table>
+
+<h2 id="space">Reading the space report</h2>
+<p>"Space you can get back" means three different things, so the report never adds them into one number:</p>
+<ul>
+<li><b>Frees disk space when dropped.</b> Dropping a database deletes its files.</li>
+<li><b>Frees space inside data files.</b> Dropping a table or index makes the space reusable inside the database. The files only get smaller if you shrink them, which has its own costs.</li>
+<li><b>Already empty.</b> Free space in data and log files today. Some of it is room for growth and should stay.</li>
+</ul>
+
+<h2 id="parameters">Parameters</h2>
+<p>Every parameter is optional.</p>
+<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>@Days</code></td><td>30</td><td>Lookback window in days.</td></tr>
+<tr><td><code>@ObjectTypes</code></td><td>NULL</td><td>NULL checks everything. Or a comma-separated list of DATABASES, TABLES, INDEXES, CODE, JOBS, LOGINS, USERS, LINKEDSERVERS.</td></tr>
+<tr><td><code>@DatabaseName</code></td><td>NULL</td><td>NULL checks all user databases. Or one database name. With one database, the "no access anywhere" login check is skipped, because it needs every database.</td></tr>
+<tr><td><code>@MinSizeMB</code></td><td>0</td><td>Hide tables and indexes smaller than this.</td></tr>
+<tr><td><code>@Output</code></td><td>SUMMARY</td><td>SUMMARY returns result sets 1 to 3. DETAIL adds every candidate and the file space.</td></tr>
+<tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
+</tbody></table>
+
+<h2 id="examples">Examples</h2>
+<h3>A. Summary for the last 30 days</h3>
+<pre><code>EXECUTE dbo.sp_DeadWeight</code></pre>
+<h3>B. Every candidate, with reasons</h3>
+<pre><code>EXECUTE dbo.sp_DeadWeight
+@Output = 'DETAIL'</code></pre>
+<h3>C. A 90-day window</h3>
+<pre><code>EXECUTE dbo.sp_DeadWeight
+@Days = 90,
+@Output = 'DETAIL'</code></pre>
+<h3>D. Only jobs and indexes</h3>
+<pre><code>EXECUTE dbo.sp_DeadWeight
+@ObjectTypes = N'JOBS,INDEXES',
+@Output = 'DETAIL'</code></pre>
+<h3>E. One database, large objects only</h3>
+<pre><code>EXECUTE dbo.sp_DeadWeight
+@DatabaseName = N'SalesDb',
+@MinSizeMB = 100,
+@Output = 'DETAIL'</code></pre>
+
+<h2 id="before-you-drop">Before you remove anything</h2>
+<ol>
+<li><b>Check the calendar.</b> Month-end, quarter-end and year-end work looks unused for most of the year. Use a window that covers it, or ask the owner.</li>
+<li><b>Disable or rename first.</b> Disable a job, login or index; rename a table; take a database offline. Wait a full business cycle. Then drop.</li>
+<li><b>Keep a way back.</b> Script the object, and take a backup, before the final step.</li>
+<li><b>Treat Low and Medium confidence as a question,</b> not an answer.</li>
+</ol>
+
+<h2 id="limits">Limits</h2>
+<ul>
+<li>Usage counters reset at restart, and for a database when it is taken offline, detached or closed by AUTO_CLOSE.</li>
+<li>A newly created index has no reads yet. SQL Server does not record when an index was created, so check before dropping a recent one.</li>
+<li>Without Query Store, procedure and function results rest on the plan cache, which forgets. They are marked NOT ENOUGH EVIDENCE.</li>
+<li>Views and inline functions are not checked: SQL Server does not attribute executions to them.</li>
+<li>Last login time is not recorded by SQL Server. A Windows user with no access of their own may still connect through a group.</li>
+<li>Linked server calls made by applications or dynamic SQL cannot be seen.</li>
+<li>Jobs failing on every run are covered by <a href="{{ '/tools/sp-jobpulse/' | relative_url }}">sp_JobPulse</a>, not here.</li>
+</ul>
+
+<h2 id="roadmap">Coming next</h2>
+<ul>
+<li>An HTML report by email, with a setup procedure that creates the Agent job.</li>
+<li>An optional daily collector, so verdicts hold across restarts and logins and linked servers can be judged on real use.</li>
+<li>A staged script: disable or rename first, drop later, with the undo for each step.</li>
+</ul>
+
+<h2 id="history">Version history</h2>
+<table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.1</td><td>2026-12-07</td><td>First preview: on-demand summary, detail and space report.</td></tr>
+</tbody></table>
+
+{% include comments.html %}
