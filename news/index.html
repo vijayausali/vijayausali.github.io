@@ -10,7 +10,7 @@ description: Tech and data platform news for DBAs, data engineers and architects
 {% if news.size > 0 %}
 <ul class="list">
 {% for post in news %}
-  <li><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }}{% if post.versions %} · {{ post.versions }}{% endif %} · {{ post.description }}</p></li>
+  <li class="t-news"><span class="chip">News</span><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }}{% if post.versions %} · {{ post.versions }}{% endif %} · {{ post.description }}</p></li>
 {% endfor %}
 </ul>
 {% else %}

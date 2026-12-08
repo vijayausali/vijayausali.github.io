@@ -1,0 +1,15 @@
+{%- comment -%} Sets topic_class and topic_label for include.p (a post), from its series and tags. {%- endcomment -%}
+{%- assign _p = include.p -%}
+{%- assign _t = _p.tags | join: ' ' | downcase | prepend: ' ' | append: ' ' -%}
+{%- if _p.series == 'news' -%}{%- assign topic_class = 't-news' -%}{%- assign topic_label = 'News' -%}
+{%- elsif _p.series == 'what-changed' -%}{%- assign topic_class = 't-news' -%}{%- assign topic_label = 'What Changed?' -%}
+{%- elsif _p.series == 'big-questions' -%}{%- assign topic_class = 't-career' -%}{%- assign topic_label = 'Big question' -%}
+{%- elsif _t contains ' ai ' or _t contains ' ai-agents ' or _t contains ' vector-search ' -%}{%- assign topic_class = 't-ai' -%}{%- assign topic_label = 'AI' -%}
+{%- elsif _t contains ' security ' or _t contains ' encryption ' -%}{%- assign topic_class = 't-sec' -%}{%- assign topic_label = 'Security' -%}
+{%- elsif _t contains ' career ' -%}{%- assign topic_class = 't-career' -%}{%- assign topic_label = 'Career' -%}
+{%- elsif _t contains ' cloud ' or _t contains ' azure ' or _t contains ' aws ' -%}{%- assign topic_class = 't-cloud' -%}{%- assign topic_label = 'Cloud' -%}
+{%- elsif _t contains ' postgresql ' or _t contains ' mysql ' -%}{%- assign topic_class = 't-oss' -%}{%- assign topic_label = 'PostgreSQL / MySQL' -%}
+{%- elsif _t contains ' data-engineering ' or _t contains ' snowflake ' or _t contains ' analytics ' -%}{%- assign topic_class = 't-data' -%}{%- assign topic_label = 'Data engineering' -%}
+{%- elsif _t contains ' architecture ' -%}{%- assign topic_class = 't-arch' -%}{%- assign topic_label = 'Architecture' -%}
+{%- else -%}{%- assign topic_class = 't-sql' -%}{%- assign topic_label = 'SQL Server' -%}
+{%- endif -%}
