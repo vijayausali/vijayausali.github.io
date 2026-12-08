@@ -1,0 +1,637 @@
+/*
+    ===========================================================================
+    sp_DeadWeight                                         Version 0.1 (preview)
+    ===========================================================================
+    Purpose : Finds the objects on a SQL Server instance that nothing appears
+              to use (databases, tables, indexes, procedures and functions,
+              Agent jobs, logins, database users, linked servers) and reports
+              how much space each would give back.
+    Author  : Vijay Ausali  ·  https://vijayausali.github.io/tools/sp-deadweight/
+    Requires: SQL Server 2016 or later, or Azure SQL Managed Instance.
+              VIEW SERVER STATE and read access to msdb; sysadmin gives full
+              coverage. Azure SQL Database is not supported.
+    Safety  : Read-only. It never drops, disables, renames or shrinks anything.
+
+    How "unused" is decided
+      SQL Server keeps usage counters only since the last restart. So every
+      row carries the days of evidence behind it, and the verdict is:
+        UNUSED               no use seen, and the evidence covers @Days
+        NOT ENOUGH EVIDENCE  no use seen, but the evidence is shorter than @Days
+      Job history, catalog facts (disabled, orphaned) and Query Store survive
+      restarts and are used where they apply.
+
+    Parameters
+      @Days          Lookback window in days (default 30)
+      @ObjectTypes   NULL = everything, or a comma-separated list of
+                     DATABASES, TABLES, INDEXES, CODE, JOBS, LOGINS, USERS,
+                     LINKEDSERVERS
+      @DatabaseName  NULL = all user databases, or one database name
+      @MinSizeMB     Hide tables and indexes smaller than this (default 0)
+      @Output        SUMMARY (default) or DETAIL
+      @Help          1 = print usage and exit
+
+    Result sets
+      1. Run information: server, window, uptime, evidence note.
+      2. Summary: one row per object type with counts and MB.
+      3. Space: what frees disk, what frees space inside files, what is
+         already empty.
+      DETAIL adds:
+      4. Every candidate with size, last use, evidence days, verdict,
+         confidence and reason.
+      5. Free space inside the data and log files of each database.
+      6. Checks that could not run (only if any).
+    ===========================================================================
+*/
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_DeadWeight
+    @Days         int           = 30,
+    @ObjectTypes  nvarchar(200) = NULL,
+    @DatabaseName sysname       = NULL,
+    @MinSizeMB    int           = 0,
+    @Output       varchar(10)   = 'SUMMARY',
+    @Help         bit           = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+    SET LOCK_TIMEOUT 5000;
+
+    IF @Help = 1
+    BEGIN
+        PRINT N'sp_DeadWeight 0.1  ·  https://vijayausali.github.io/tools/sp-deadweight/';
+        PRINT N'EXEC dbo.sp_DeadWeight;                                   -- summary, last 30 days';
+        PRINT N'EXEC dbo.sp_DeadWeight @Output = ''DETAIL'';                -- every candidate';
+        PRINT N'EXEC dbo.sp_DeadWeight @Days = 90, @Output = ''DETAIL'';';
+        PRINT N'EXEC dbo.sp_DeadWeight @ObjectTypes = N''JOBS,INDEXES'', @Output = ''DETAIL'';';
+        PRINT N'EXEC dbo.sp_DeadWeight @DatabaseName = N''SalesDb'', @MinSizeMB = 100, @Output = ''DETAIL'';';
+        PRINT N'Object types: DATABASES, TABLES, INDEXES, CODE, JOBS, LOGINS, USERS, LINKEDSERVERS';
+        RETURN;
+    END;
+
+    IF CONVERT(int, SERVERPROPERTY('ProductMajorVersion')) < 13 OR CONVERT(int, SERVERPROPERTY('EngineEdition')) = 5
+    BEGIN
+        RAISERROR(N'sp_DeadWeight needs SQL Server 2016 or later and does not support Azure SQL Database.', 16, 1);
+        RETURN;
+    END;
+
+    SET @Days      = CASE WHEN ISNULL(@Days, 0) < 1 THEN 30 ELSE @Days END;
+    SET @MinSizeMB = CASE WHEN ISNULL(@MinSizeMB, 0) < 0 THEN 0 ELSE ISNULL(@MinSizeMB, 0) END;
+    SET @Output    = UPPER(LTRIM(RTRIM(ISNULL(@Output, 'SUMMARY'))));
+
+    IF @Output NOT IN ('SUMMARY', 'DETAIL')
+    BEGIN
+        RAISERROR(N'@Output must be SUMMARY or DETAIL in this version.', 16, 1);
+        RETURN;
+    END;
+
+    IF @DatabaseName IS NOT NULL AND DB_ID(@DatabaseName) IS NULL
+    BEGIN
+        RAISERROR(N'Database %s does not exist.', 16, 1, @DatabaseName);
+        RETURN;
+    END;
+
+    DECLARE @Types nvarchar(220) = N',' + REPLACE(UPPER(ISNULL(@ObjectTypes, N'')), N' ', N'') + N',';
+    DECLARE @All   bit = CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(@ObjectTypes, N''))), N'') IS NULL THEN 1 ELSE 0 END;
+
+    DECLARE @DoDatabases bit = CASE WHEN @All = 1 OR @Types LIKE N'%,DATABASES,%'     THEN 1 ELSE 0 END,
+            @DoTables    bit = CASE WHEN @All = 1 OR @Types LIKE N'%,TABLES,%'        THEN 1 ELSE 0 END,
+            @DoIndexes   bit = CASE WHEN @All = 1 OR @Types LIKE N'%,INDEXES,%'       THEN 1 ELSE 0 END,
+            @DoCode      bit = CASE WHEN @All = 1 OR @Types LIKE N'%,CODE,%'          THEN 1 ELSE 0 END,
+            @DoJobs      bit = CASE WHEN @All = 1 OR @Types LIKE N'%,JOBS,%'          THEN 1 ELSE 0 END,
+            @DoLogins    bit = CASE WHEN @All = 1 OR @Types LIKE N'%,LOGINS,%'        THEN 1 ELSE 0 END,
+            @DoUsers     bit = CASE WHEN @All = 1 OR @Types LIKE N'%,USERS,%'         THEN 1 ELSE 0 END,
+            @DoLinked    bit = CASE WHEN @All = 1 OR @Types LIKE N'%,LINKEDSERVERS,%' THEN 1 ELSE 0 END;
+
+    IF @DoDatabases = 0 AND @DoTables = 0 AND @DoIndexes = 0 AND @DoCode = 0
+       AND @DoJobs = 0 AND @DoLogins = 0 AND @DoUsers = 0 AND @DoLinked = 0
+    BEGIN
+        RAISERROR(N'@ObjectTypes has no recognised value. Use DATABASES, TABLES, INDEXES, CODE, JOBS, LOGINS, USERS, LINKEDSERVERS.', 16, 1);
+        RETURN;
+    END;
+
+    DECLARE @Now        datetime = GETDATE();
+    DECLARE @Cutoff     datetime = DATEADD(DAY, -@Days, @Now);
+    DECLARE @StartTime  datetime = (SELECT sqlserver_start_time FROM sys.dm_os_sys_info);
+    DECLARE @UptimeDays int      = DATEDIFF(HOUR, @StartTime, @Now) / 24;
+    DECLARE @AllDbsScanned bit   = CASE WHEN @DatabaseName IS NULL THEN 1 ELSE 0 END;
+
+    CREATE TABLE #Found
+    (
+        ObjectType   nvarchar(20)   NOT NULL,
+        DatabaseName sysname        NULL,
+        ParentName   nvarchar(520)  NULL,
+        ObjectName   nvarchar(520)  NOT NULL,
+        SizeMB       decimal(18,1)  NOT NULL DEFAULT (0),
+        LastUsed     datetime       NULL,
+        EvidenceDays int            NULL,
+        Verdict      varchar(20)    NULL,
+        Confidence   varchar(10)    NULL,
+        Reason       nvarchar(1000) NULL
+    );
+    CREATE TABLE #FileSpace (DatabaseName sysname NOT NULL, DataSizeMB decimal(18,1) NULL, DataFreeMB decimal(18,1) NULL,
+                             LogSizeMB decimal(18,1) NULL, LogFreeMB decimal(18,1) NULL);
+    CREATE TABLE #DbSids     (DatabaseName sysname NOT NULL, PrincipalSid varbinary(85) NOT NULL);
+    CREATE TABLE #LinkedRefs (ServerName sysname NOT NULL, DatabaseName sysname NOT NULL);
+    CREATE TABLE #Invalid    (PrincipalSid varbinary(85) NULL, LoginName sysname NULL);
+    CREATE TABLE #Errors     (CheckName nvarchar(100) NOT NULL, DatabaseName sysname NULL, ErrorMessage nvarchar(2048) NULL);
+
+    /* ------------------------------------------------------------------
+       1. Databases
+       ------------------------------------------------------------------ */
+    IF @DoDatabases = 1
+    BEGIN
+    BEGIN TRY
+        ;WITH usage AS
+        (
+            SELECT u.database_id,
+                   MAX(x.last_activity) AS last_activity
+            FROM sys.dm_db_index_usage_stats AS u
+            CROSS APPLY (SELECT MAX(v) AS last_activity
+                         FROM (VALUES (u.last_user_seek), (u.last_user_scan), (u.last_user_lookup), (u.last_user_update)) AS t(v)) AS x
+            GROUP BY u.database_id
+        ),
+        sizes AS
+        (
+            SELECT mf.database_id, SUM(CONVERT(bigint, mf.size)) * 8 / 1024.0 AS size_mb
+            FROM sys.master_files AS mf
+            GROUP BY mf.database_id
+        ),
+        snap AS
+        (
+            SELECT vfs.database_id, SUM(vfs.size_on_disk_bytes) / 1048576.0 AS size_mb
+            FROM sys.dm_io_virtual_file_stats(NULL, NULL) AS vfs
+            GROUP BY vfs.database_id
+        ),
+        sess AS
+        (
+            SELECT s.database_id, COUNT(*) AS sessions
+            FROM sys.dm_exec_sessions AS s
+            WHERE s.is_user_process = 1 AND s.session_id <> @@SPID
+            GROUP BY s.database_id
+        )
+        INSERT #Found (ObjectType, DatabaseName, ObjectName, SizeMB, LastUsed, Verdict, Confidence, Reason)
+        SELECT N'DATABASE', d.name, d.name,
+               ISNULL(CASE WHEN d.source_database_id IS NOT NULL THEN snap.size_mb ELSE sizes.size_mb END, 0),
+               usage.last_activity,
+               CASE WHEN d.state = 6 THEN 'UNUSED'
+                    WHEN d.is_auto_close_on = 1 THEN 'NOT ENOUGH EVIDENCE' END,
+               CASE WHEN d.state = 6 THEN 'High'
+                    WHEN d.is_auto_close_on = 1 THEN 'None' END,
+               CONCAT(
+                   CASE WHEN d.state = 6 THEN N'Database is OFFLINE. ' END,
+                   CASE WHEN d.source_database_id IS NOT NULL
+                        THEN N'Database snapshot of ' + ISNULL(DB_NAME(d.source_database_id), N'?') + N', created ' + CONVERT(nchar(10), d.create_date, 120) + N'. ' END,
+                   CASE WHEN d.is_auto_close_on = 1 THEN N'AUTO_CLOSE is on, which clears usage counters, so use cannot be judged. ' END,
+                   CASE WHEN d.state = 0 AND usage.last_activity IS NULL THEN N'No reads or writes recorded since the last restart, and no user sessions now. '
+                        WHEN d.state = 0 THEN N'Last activity ' + CONVERT(nchar(10), usage.last_activity, 120) + N', and no user sessions now. ' END)
+        FROM sys.databases AS d
+        LEFT JOIN usage ON usage.database_id = d.database_id
+        LEFT JOIN sizes ON sizes.database_id = d.database_id
+        LEFT JOIN snap  ON snap.database_id  = d.database_id
+        LEFT JOIN sess  ON sess.database_id  = d.database_id
+        WHERE d.database_id > 4
+          AND d.is_distributor = 0
+          AND d.state IN (0, 6)
+          AND (@DatabaseName IS NULL OR d.name = @DatabaseName)
+          AND (d.replica_id IS NULL OR sys.fn_hadr_is_primary_replica(d.name) = 1)
+          AND (d.state = 6
+               OR (d.create_date < @Cutoff
+                   AND ISNULL(sess.sessions, 0) = 0
+                   AND (usage.last_activity IS NULL OR usage.last_activity < @Cutoff)));
+    END TRY
+    BEGIN CATCH
+        INSERT #Errors VALUES (N'Databases', NULL, ERROR_MESSAGE());
+    END CATCH;
+    END;
+
+    /* ------------------------------------------------------------------
+       2. Per-database checks
+       ------------------------------------------------------------------ */
+    DECLARE @Db sysname, @Exec nvarchar(300), @Sql nvarchar(max), @Skip nvarchar(200);
+    DECLARE @Params nvarchar(200) = N'@Cutoff datetime, @MinSizeMB int';
+
+    DECLARE @SqlFiles nvarchar(max) = N'
+        INSERT #FileSpace (DatabaseName, DataSizeMB, DataFreeMB, LogSizeMB, LogFreeMB)
+        SELECT DB_NAME(),
+               (SELECT SUM(CONVERT(bigint, f.size)) * 8 / 1024.0 FROM sys.database_files AS f WHERE f.type = 0),
+               (SELECT SUM(CONVERT(bigint, f.size) - CONVERT(bigint, FILEPROPERTY(f.name, ''SpaceUsed''))) * 8 / 1024.0
+                FROM sys.database_files AS f WHERE f.type = 0),
+               (SELECT l.total_log_size_in_bytes / 1048576.0 FROM sys.dm_db_log_space_usage AS l),
+               (SELECT (l.total_log_size_in_bytes - l.used_log_space_in_bytes) / 1048576.0 FROM sys.dm_db_log_space_usage AS l);';
+
+    DECLARE @SqlTables nvarchar(max) = N'
+        ;WITH sz AS
+        (
+            SELECT ps.object_id,
+                   SUM(ps.reserved_page_count) * 8 / 1024.0 AS size_mb,
+                   SUM(CASE WHEN ps.index_id IN (0, 1) THEN ps.row_count ELSE 0 END) AS row_cnt
+            FROM sys.dm_db_partition_stats AS ps
+            GROUP BY ps.object_id
+        ),
+        us AS
+        (
+            SELECT u.object_id, MAX(x.last_activity) AS last_activity
+            FROM sys.dm_db_index_usage_stats AS u
+            CROSS APPLY (SELECT MAX(v) AS last_activity
+                         FROM (VALUES (u.last_user_seek), (u.last_user_scan), (u.last_user_lookup), (u.last_user_update)) AS t(v)) AS x
+            WHERE u.database_id = DB_ID()
+            GROUP BY u.object_id
+        )
+        INSERT #Found (ObjectType, DatabaseName, ObjectName, SizeMB, LastUsed, Reason)
+        SELECT N''TABLE'', DB_NAME(), QUOTENAME(s.name) + N''.'' + QUOTENAME(t.name),
+               ISNULL(sz.size_mb, 0), us.last_activity,
+               CONCAT(
+                   CASE WHEN us.last_activity IS NULL THEN N''No reads or writes recorded since the last restart. ''
+                        ELSE N''Last activity '' + CONVERT(nchar(10), us.last_activity, 120) + N''. '' END,
+                   CASE WHEN ISNULL(sz.row_cnt, 0) = 0 THEN N''Empty table. '' END,
+                   CASE WHEN LOWER(t.name) LIKE N''%[_]bak%'' OR LOWER(t.name) LIKE N''%[_]bkp%'' OR LOWER(t.name) LIKE N''%backup%''
+                          OR LOWER(t.name) LIKE N''%[_]old%'' OR LOWER(t.name) LIKE N''%[_]tmp%'' OR LOWER(t.name) LIKE N''%[_]temp%''
+                          OR LOWER(t.name) LIKE N''%[_]copy%'' OR t.name LIKE N''%[12][0-9][0-9][0-9][01][0-9][0-3][0-9]%''
+                        THEN N''Name looks like a backup or temporary copy. '' END,
+                   CASE WHEN EXISTS (SELECT 1 FROM sys.foreign_keys AS fk WHERE fk.referenced_object_id = t.object_id AND fk.parent_object_id <> t.object_id)
+                        THEN N''Referenced by a foreign key from another table. '' END)
+        FROM sys.tables AS t
+        JOIN sys.schemas AS s ON s.schema_id = t.schema_id
+        LEFT JOIN sz ON sz.object_id = t.object_id
+        LEFT JOIN us ON us.object_id = t.object_id
+        WHERE t.is_ms_shipped = 0 AND t.is_memory_optimized = 0 AND t.is_external = 0 AND t.is_filetable = 0
+          AND t.temporal_type <> 1 AND t.is_replicated = 0 AND t.is_tracked_by_cdc = 0
+          AND t.create_date < @Cutoff
+          AND (us.last_activity IS NULL OR us.last_activity < @Cutoff)
+          AND ISNULL(sz.size_mb, 0) >= @MinSizeMB;';
+
+    DECLARE @SqlIndexes nvarchar(max) = N'
+        INSERT #Found (ObjectType, DatabaseName, ParentName, ObjectName, SizeMB, LastUsed, Verdict, Confidence, Reason)
+        SELECT N''INDEX'', DB_NAME(), QUOTENAME(s.name) + N''.'' + QUOTENAME(t.name), i.name,
+               ISNULL(sz.size_mb, 0), r.last_read,
+               CASE WHEN i.is_disabled = 1 THEN ''UNUSED'' END,
+               CASE WHEN i.is_disabled = 1 THEN ''High'' END,
+               CONCAT(
+                   CASE WHEN i.is_disabled = 1 THEN N''Disabled index. ''
+                        WHEN r.last_read IS NULL THEN N''Never read since the last restart. ''
+                        ELSE N''Last read '' + CONVERT(nchar(10), r.last_read, 120) + N''. '' END,
+                   CASE WHEN i.is_disabled = 0 THEN N''Written to '' + CONVERT(nvarchar(20), ISNULL(u.user_updates, 0)) + N'' times in that period. '' END,
+                   CASE WHEN i.type = 6 THEN N''Nonclustered columnstore index. '' END)
+        FROM sys.indexes AS i
+        JOIN sys.tables AS t ON t.object_id = i.object_id
+        JOIN sys.schemas AS s ON s.schema_id = t.schema_id
+        OUTER APPLY (SELECT SUM(ps.used_page_count) * 8 / 1024.0 AS size_mb
+                     FROM sys.dm_db_partition_stats AS ps
+                     WHERE ps.object_id = i.object_id AND ps.index_id = i.index_id) AS sz
+        LEFT JOIN sys.dm_db_index_usage_stats AS u
+               ON u.database_id = DB_ID() AND u.object_id = i.object_id AND u.index_id = i.index_id
+        OUTER APPLY (SELECT MAX(v) AS last_read
+                     FROM (VALUES (u.last_user_seek), (u.last_user_scan), (u.last_user_lookup)) AS x(v)) AS r
+        WHERE i.index_id > 1 AND i.type IN (2, 6)
+          AND i.is_primary_key = 0 AND i.is_unique = 0 AND i.is_unique_constraint = 0 AND i.is_hypothetical = 0
+          AND t.is_ms_shipped = 0 AND t.is_memory_optimized = 0
+          AND t.create_date < @Cutoff
+          AND (i.is_disabled = 1 OR r.last_read IS NULL OR r.last_read < @Cutoff)
+          AND ISNULL(sz.size_mb, 0) >= @MinSizeMB
+          AND NOT EXISTS (SELECT 1 FROM #Found AS f
+                          WHERE f.ObjectType = N''TABLE''
+                            AND f.DatabaseName COLLATE DATABASE_DEFAULT = DB_NAME() COLLATE DATABASE_DEFAULT
+                            AND f.ObjectName COLLATE DATABASE_DEFAULT = (QUOTENAME(s.name) + N''.'' + QUOTENAME(t.name)) COLLATE DATABASE_DEFAULT);';
+
+    DECLARE @SqlCode nvarchar(max) = N'
+        DECLARE @QsDays int = NULL;
+        IF EXISTS (SELECT 1 FROM sys.database_query_store_options WHERE actual_state IN (1, 2))
+            SELECT @QsDays = DATEDIFF(DAY, MIN(start_time), SYSDATETIMEOFFSET()) FROM sys.query_store_runtime_stats_interval;
+
+        ;WITH q AS
+        (
+            SELECT qq.object_id,
+                   CONVERT(datetime, SWITCHOFFSET(MAX(qq.last_execution_time), DATEPART(TZOFFSET, SYSDATETIMEOFFSET()))) AS last_exec
+            FROM sys.query_store_query AS qq
+            WHERE qq.object_id <> 0
+            GROUP BY qq.object_id
+        ),
+        c AS
+        (
+            SELECT z.object_id, MAX(z.last_execution_time) AS last_exec
+            FROM (SELECT object_id, last_execution_time FROM sys.dm_exec_procedure_stats WHERE database_id = DB_ID()
+                  UNION ALL
+                  SELECT object_id, last_execution_time FROM sys.dm_exec_function_stats WHERE database_id = DB_ID()) AS z
+            GROUP BY z.object_id
+        )
+        INSERT #Found (ObjectType, DatabaseName, ObjectName, LastUsed, EvidenceDays, Reason)
+        SELECT CASE WHEN o.type = ''P'' THEN N''PROCEDURE'' ELSE N''FUNCTION'' END,
+               DB_NAME(), QUOTENAME(s.name) + N''.'' + QUOTENAME(o.name),
+               lu.last_used, ISNULL(@QsDays, -1),
+               CONCAT(
+                   CASE WHEN lu.last_used IS NULL THEN N''No execution found. '' ELSE N''Last executed '' + CONVERT(nchar(10), lu.last_used, 120) + N''. '' END,
+                   CASE WHEN @QsDays IS NULL THEN N''Query Store is off, so only the plan cache was checked; that is weak evidence. ''
+                        ELSE N''Query Store covers '' + CONVERT(nvarchar(10), @QsDays) + N'' days. In AUTO capture mode rarely run code may be missed. '' END)
+        FROM sys.objects AS o
+        JOIN sys.schemas AS s ON s.schema_id = o.schema_id
+        LEFT JOIN q ON q.object_id = o.object_id
+        LEFT JOIN c ON c.object_id = o.object_id
+        CROSS APPLY (SELECT CASE WHEN q.last_exec IS NULL THEN c.last_exec
+                                 WHEN c.last_exec IS NULL THEN q.last_exec
+                                 WHEN q.last_exec > c.last_exec THEN q.last_exec
+                                 ELSE c.last_exec END AS last_used) AS lu
+        WHERE o.type IN (''P'', ''FN'', ''TF'') AND o.is_ms_shipped = 0
+          AND o.create_date < @Cutoff
+          AND (lu.last_used IS NULL OR lu.last_used < @Cutoff);';
+
+    DECLARE @SqlUsers nvarchar(max) = N'
+        INSERT #Found (ObjectType, DatabaseName, ObjectName, Verdict, Confidence, Reason)
+        SELECT N''DATABASE USER'', DB_NAME(), dp.name, ''UNUSED'', ''High'',
+               CONCAT(N''Orphaned: no login on this server has this SID, so nobody can connect as this user. '',
+                      CASE WHEN EXISTS (SELECT 1 FROM sys.schemas AS sc WHERE sc.principal_id = dp.principal_id)
+                           THEN N''Owns one or more schemas: move ownership before removing. '' END)
+        FROM sys.database_principals AS dp
+        WHERE dp.type = ''S'' AND dp.authentication_type = 1 AND dp.principal_id > 4
+          AND NOT EXISTS (SELECT 1 FROM sys.server_principals AS sp WHERE sp.sid = dp.sid);';
+
+    DECLARE @SqlSids nvarchar(max) = N'
+        INSERT #DbSids (DatabaseName, PrincipalSid)
+        SELECT DB_NAME(), dp.sid
+        FROM sys.database_principals AS dp
+        WHERE dp.sid IS NOT NULL AND dp.type IN (''S'', ''U'', ''G'') AND dp.principal_id > 4;';
+
+    DECLARE @SqlLinked nvarchar(max) = N'
+        INSERT #LinkedRefs (ServerName, DatabaseName)
+        SELECT DISTINCT d.referenced_server_name, DB_NAME()
+        FROM sys.sql_expression_dependencies AS d
+        WHERE d.referenced_server_name IS NOT NULL
+        UNION
+        SELECT DISTINCT PARSENAME(sy.base_object_name, 4), DB_NAME()
+        FROM sys.synonyms AS sy
+        WHERE PARSENAME(sy.base_object_name, 4) IS NOT NULL;';
+
+    DECLARE dbs CURSOR LOCAL FAST_FORWARD FOR
+        SELECT d.name,
+               CASE WHEN d.replica_id IS NOT NULL AND sys.fn_hadr_is_primary_replica(d.name) = 0
+                         THEN N'Skipped: this server is not the primary replica for the database.'
+                    WHEN HAS_DBACCESS(d.name) = 0 THEN N'Skipped: no access to the database.' END
+        FROM sys.databases AS d
+        WHERE d.database_id > 4 AND d.state = 0 AND d.source_database_id IS NULL AND d.is_distributor = 0
+          AND (@DatabaseName IS NULL OR d.name = @DatabaseName);
+
+    OPEN dbs;
+    FETCH NEXT FROM dbs INTO @Db, @Skip;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        IF @Skip IS NOT NULL
+        BEGIN
+            INSERT #Errors VALUES (N'Database scan', @Db, @Skip);
+            SET @AllDbsScanned = 0;
+        END
+        ELSE
+        BEGIN
+            SET @Exec = QUOTENAME(@Db) + N'.sys.sp_executesql';
+
+            BEGIN TRY EXEC @Exec @SqlFiles; END TRY
+            BEGIN CATCH INSERT #Errors VALUES (N'File space', @Db, ERROR_MESSAGE()); END CATCH;
+
+            /* Logins and linked servers need facts from every database. */
+            IF @DoLogins = 1
+            BEGIN
+                BEGIN TRY EXEC @Exec @SqlSids; END TRY
+                BEGIN CATCH INSERT #Errors VALUES (N'Login mappings', @Db, ERROR_MESSAGE()); SET @AllDbsScanned = 0; END CATCH;
+            END;
+
+            IF @DoLinked = 1
+            BEGIN
+                BEGIN TRY EXEC @Exec @SqlLinked; END TRY
+                BEGIN CATCH INSERT #Errors VALUES (N'Linked server references', @Db, ERROR_MESSAGE()); SET @AllDbsScanned = 0; END CATCH;
+            END;
+
+            IF @DoUsers = 1
+            BEGIN
+                BEGIN TRY EXEC @Exec @SqlUsers; END TRY
+                BEGIN CATCH INSERT #Errors VALUES (N'Database users', @Db, ERROR_MESSAGE()); END CATCH;
+            END;
+
+            /* A database already listed as unused is reported once, as a database. */
+            IF NOT EXISTS (SELECT 1 FROM #Found WHERE ObjectType = N'DATABASE' AND DatabaseName = @Db AND Verdict IS NULL)
+            BEGIN
+                IF @DoTables = 1
+                BEGIN
+                    BEGIN TRY EXEC @Exec @SqlTables, @Params, @Cutoff = @Cutoff, @MinSizeMB = @MinSizeMB; END TRY
+                    BEGIN CATCH INSERT #Errors VALUES (N'Tables', @Db, ERROR_MESSAGE()); END CATCH;
+                END;
+
+                IF @DoIndexes = 1
+                BEGIN
+                    BEGIN TRY EXEC @Exec @SqlIndexes, @Params, @Cutoff = @Cutoff, @MinSizeMB = @MinSizeMB; END TRY
+                    BEGIN CATCH INSERT #Errors VALUES (N'Indexes', @Db, ERROR_MESSAGE()); END CATCH;
+                END;
+
+                IF @DoCode = 1
+                BEGIN
+                    BEGIN TRY EXEC @Exec @SqlCode, @Params, @Cutoff = @Cutoff, @MinSizeMB = @MinSizeMB; END TRY
+                    BEGIN CATCH INSERT #Errors VALUES (N'Code', @Db, ERROR_MESSAGE()); END CATCH;
+                END;
+            END;
+        END;
+
+        FETCH NEXT FROM dbs INTO @Db, @Skip;
+    END;
+    CLOSE dbs;
+    DEALLOCATE dbs;
+
+    /* ------------------------------------------------------------------
+       3. Agent jobs
+       ------------------------------------------------------------------ */
+    IF @DoJobs = 1
+    BEGIN
+    BEGIN TRY
+        INSERT #Found (ObjectType, ObjectName, LastUsed, Verdict, Confidence, Reason)
+        SELECT N'AGENT JOB', j.name, lr.last_run, 'UNUSED',
+               CASE WHEN j.enabled = 0 OR sch.cnt = 0 THEN 'High' ELSE 'Medium' END,
+               CONCAT(
+                   CASE WHEN lr.last_run IS NULL THEN N'Never run. ' ELSE N'Last run ' + CONVERT(nchar(10), lr.last_run, 120) + N'. ' END,
+                   CASE WHEN j.enabled = 0 THEN N'Disabled. ' END,
+                   CASE WHEN sch.cnt = 0 THEN N'No enabled schedule. ' END,
+                   CASE WHEN j.enabled = 1 AND sch.cnt > 0
+                        THEN N'Enabled with a schedule but no run in the window: it may run rarely (quarterly, yearly), or SQL Server Agent may have been stopped. ' END)
+        FROM msdb.dbo.sysjobs AS j
+        OUTER APPLY (SELECT MAX(CASE WHEN js.last_run_date > 0
+                                     THEN CONVERT(datetime, CONVERT(char(8), js.last_run_date), 112) END) AS last_run
+                     FROM msdb.dbo.sysjobservers AS js
+                     WHERE js.job_id = j.job_id) AS lr
+        OUTER APPLY (SELECT COUNT(*) AS cnt
+                     FROM msdb.dbo.sysjobschedules AS x
+                     JOIN msdb.dbo.sysschedules AS s ON s.schedule_id = x.schedule_id
+                     WHERE x.job_id = j.job_id AND s.enabled = 1) AS sch
+        WHERE j.date_created < @Cutoff
+          AND (lr.last_run IS NULL OR lr.last_run < @Cutoff);
+    END TRY
+    BEGIN CATCH
+        INSERT #Errors VALUES (N'Agent jobs', NULL, ERROR_MESSAGE());
+    END CATCH;
+    END;
+
+    /* ------------------------------------------------------------------
+       4. Logins
+       ------------------------------------------------------------------ */
+    IF @DoLogins = 1
+    BEGIN
+        BEGIN TRY
+            INSERT #Invalid (PrincipalSid, LoginName) EXEC sys.sp_validatelogins;
+        END TRY
+        BEGIN CATCH
+            INSERT #Errors VALUES (N'Windows login validation', NULL, ERROR_MESSAGE());
+        END CATCH;
+
+        BEGIN TRY
+            INSERT #Found (ObjectType, ObjectName, Verdict, Confidence, Reason)
+            SELECT N'LOGIN', sp.name, 'UNUSED',
+                   CASE WHEN sp.is_disabled = 1 OR inv.hit = 1 THEN 'High' ELSE 'Medium' END,
+                   CONCAT(
+                       CASE WHEN sp.is_disabled = 1 THEN N'Disabled login. ' END,
+                       CASE WHEN inv.hit = 1 THEN N'The Windows account or group no longer exists. ' END,
+                       CASE WHEN na.hit = 1 THEN N'No user in any database, no server role, no server permission, owns nothing, and not connected now. ' END,
+                       N'SQL Server does not record the last login time, so recent sign-ins cannot be checked. ')
+            FROM sys.server_principals AS sp
+            CROSS APPLY (SELECT CASE WHEN EXISTS (SELECT 1 FROM #Invalid AS i WHERE i.PrincipalSid = sp.sid) THEN 1 ELSE 0 END AS hit) AS inv
+            CROSS APPLY (SELECT CASE WHEN @AllDbsScanned = 1
+                                      AND sp.create_date < @Cutoff
+                                      AND NOT EXISTS (SELECT 1 FROM #DbSids AS ds WHERE ds.PrincipalSid = sp.sid)
+                                      AND NOT EXISTS (SELECT 1 FROM sys.server_role_members AS rm WHERE rm.member_principal_id = sp.principal_id)
+                                      AND NOT EXISTS (SELECT 1 FROM sys.server_permissions AS pe
+                                                      WHERE pe.grantee_principal_id = sp.principal_id AND pe.type <> 'COSQ' AND pe.state IN ('G', 'W'))
+                                      AND NOT EXISTS (SELECT 1 FROM sys.databases AS d WHERE d.owner_sid = sp.sid)
+                                      AND NOT EXISTS (SELECT 1 FROM msdb.dbo.sysjobs AS j WHERE j.owner_sid = sp.sid)
+                                      AND NOT EXISTS (SELECT 1 FROM sys.dm_exec_sessions AS es WHERE es.security_id = sp.sid)
+                                     THEN 1 ELSE 0 END AS hit) AS na
+            WHERE sp.type IN ('S', 'U', 'G')
+              AND sp.sid <> 0x01
+              AND sp.name NOT LIKE N'##%'
+              AND UPPER(sp.name) NOT LIKE N'NT SERVICE\%'
+              AND UPPER(sp.name) NOT LIKE N'NT AUTHORITY\%'
+              AND (sp.is_disabled = 1 OR inv.hit = 1 OR na.hit = 1);
+        END TRY
+        BEGIN CATCH
+            INSERT #Errors VALUES (N'Logins', NULL, ERROR_MESSAGE());
+        END CATCH;
+    END;
+
+    /* ------------------------------------------------------------------
+       5. Linked servers
+       ------------------------------------------------------------------ */
+    IF @DoLinked = 1
+    BEGIN
+    BEGIN TRY
+        INSERT #Found (ObjectType, ObjectName, Verdict, Confidence, Reason)
+        SELECT N'LINKED SERVER', s.name, 'UNUSED', 'Low',
+               CONCAT(N'No reference found in views, procedures, functions, synonyms or Agent job steps. ',
+                      N'Calls sent by applications or built as dynamic SQL cannot be seen, so confirm before removing. ',
+                      CASE WHEN @AllDbsScanned = 0 THEN N'Not every database was scanned. ' END,
+                      N'Last modified ' + CONVERT(nchar(10), s.modify_date, 120) + N'.')
+        FROM sys.servers AS s
+        WHERE s.is_linked = 1
+          AND s.is_distributor = 0 AND s.is_publisher = 0 AND s.is_subscriber = 0
+          AND s.modify_date < @Cutoff
+          AND NOT EXISTS (SELECT 1 FROM #LinkedRefs AS r
+                          WHERE r.ServerName COLLATE DATABASE_DEFAULT = s.name COLLATE DATABASE_DEFAULT)
+          AND NOT EXISTS (SELECT 1 FROM msdb.dbo.sysjobsteps AS st
+                          WHERE CHARINDEX(s.name COLLATE DATABASE_DEFAULT, st.command COLLATE DATABASE_DEFAULT) > 0);
+    END TRY
+    BEGIN CATCH
+        INSERT #Errors VALUES (N'Linked servers', NULL, ERROR_MESSAGE());
+    END CATCH;
+    END;
+
+    /* ------------------------------------------------------------------
+       6. Verdicts
+       ------------------------------------------------------------------ */
+    UPDATE #Found
+    SET EvidenceDays = @UptimeDays
+    WHERE ObjectType IN (N'DATABASE', N'TABLE', N'INDEX') AND EvidenceDays IS NULL;
+
+    UPDATE #Found
+    SET EvidenceDays = NULL
+    WHERE EvidenceDays = -1;
+
+    UPDATE #Found
+    SET Verdict = CASE WHEN LastUsed IS NOT NULL AND LastUsed < @Cutoff THEN 'UNUSED'
+                       WHEN ISNULL(EvidenceDays, 0) >= @Days THEN 'UNUSED'
+                       ELSE 'NOT ENOUGH EVIDENCE' END
+    WHERE Verdict IS NULL;
+
+    UPDATE #Found
+    SET Confidence = CASE WHEN Verdict = 'NOT ENOUGH EVIDENCE' THEN 'None'
+                          WHEN ObjectType IN (N'PROCEDURE', N'FUNCTION') THEN 'Medium'
+                          WHEN ISNULL(EvidenceDays, 0) >= 30 THEN 'High'
+                          ELSE 'Medium' END
+    WHERE Confidence IS NULL;
+
+    UPDATE #Found
+    SET Reason = CONCAT(Reason, N'Only ', ISNULL(CONVERT(nvarchar(10), EvidenceDays), N'0'),
+                        N' days of evidence against the ', @Days, N' asked for. ')
+    WHERE Verdict = 'NOT ENOUGH EVIDENCE'
+      AND Reason NOT LIKE N'%AUTO_CLOSE%';
+
+    /* ------------------------------------------------------------------
+       7. Results
+       ------------------------------------------------------------------ */
+    SELECT @@SERVERNAME AS ServerName,
+           @Now         AS RunAt,
+           @Days        AS LookbackDays,
+           @Cutoff      AS UnusedSince,
+           @StartTime   AS ServerStarted,
+           @UptimeDays  AS UptimeDays,
+           'QUICK'      AS Mode,
+           CASE WHEN @UptimeDays >= @Days
+                THEN N'Uptime covers the window. Table, index and database verdicts rest on a full ' + CONVERT(nvarchar(10), @Days) + N' days.'
+                ELSE N'The server restarted ' + CONVERT(nvarchar(10), @UptimeDays) + N' days ago, less than the ' + CONVERT(nvarchar(10), @Days)
+                     + N' days asked for. Tables, indexes and databases with no recorded use are marked NOT ENOUGH EVIDENCE.' END AS EvidenceNote;
+
+    SELECT f.ObjectType,
+           SUM(CASE WHEN f.Verdict = 'UNUSED' THEN 1 ELSE 0 END) AS Unused,
+           CONVERT(decimal(18,1), SUM(CASE WHEN f.Verdict = 'UNUSED' THEN f.SizeMB ELSE 0 END)) AS UnusedMB,
+           SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' THEN 1 ELSE 0 END) AS NotEnoughEvidence,
+           CONVERT(decimal(18,1), SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' THEN f.SizeMB ELSE 0 END)) AS NotEnoughEvidenceMB
+    FROM #Found AS f
+    GROUP BY f.ObjectType
+    ORDER BY CASE f.ObjectType WHEN N'DATABASE' THEN 1 WHEN N'TABLE' THEN 2 WHEN N'INDEX' THEN 3 WHEN N'PROCEDURE' THEN 4
+                               WHEN N'FUNCTION' THEN 5 WHEN N'AGENT JOB' THEN 6 WHEN N'LOGIN' THEN 7
+                               WHEN N'DATABASE USER' THEN 8 ELSE 9 END;
+
+    SELECT x.SortOrder, x.Category, CONVERT(decimal(18,1), ISNULL(x.MB, 0)) AS MB, x.Note
+    FROM (
+        SELECT 1 AS SortOrder, N'Frees disk space when dropped' AS Category,
+               (SELECT SUM(SizeMB) FROM #Found WHERE ObjectType = N'DATABASE' AND Verdict = 'UNUSED') AS MB,
+               N'Unused and offline databases and old snapshots. Dropping a database deletes its files.' AS Note
+        UNION ALL
+        SELECT 2, N'Frees space inside data files',
+               (SELECT SUM(SizeMB) FROM #Found WHERE ObjectType IN (N'TABLE', N'INDEX') AND Verdict = 'UNUSED'),
+               N'Unused tables and indexes. The space becomes reusable inside the database; the files only get smaller if you shrink them.'
+        UNION ALL
+        SELECT 3, N'Already empty inside data files',
+               (SELECT SUM(DataFreeMB) FROM #FileSpace),
+               N'Free space in data files today. Leave room for growth before considering a shrink.'
+        UNION ALL
+        SELECT 4, N'Already empty inside log files',
+               (SELECT SUM(LogFreeMB) FROM #FileSpace),
+               N'Unused log space today. A log sized for the largest transaction is not waste.'
+    ) AS x
+    ORDER BY x.SortOrder;
+
+    IF @Output = 'DETAIL'
+    BEGIN
+        SELECT f.ObjectType, f.DatabaseName, f.ParentName, f.ObjectName, f.SizeMB, f.LastUsed,
+               f.EvidenceDays, f.Verdict, f.Confidence, f.Reason
+        FROM #Found AS f
+        ORDER BY CASE f.Verdict WHEN 'UNUSED' THEN 1 ELSE 2 END,
+                 CASE f.ObjectType WHEN N'DATABASE' THEN 1 WHEN N'TABLE' THEN 2 WHEN N'INDEX' THEN 3 WHEN N'PROCEDURE' THEN 4
+                                   WHEN N'FUNCTION' THEN 5 WHEN N'AGENT JOB' THEN 6 WHEN N'LOGIN' THEN 7
+                                   WHEN N'DATABASE USER' THEN 8 ELSE 9 END,
+                 f.SizeMB DESC, f.DatabaseName, f.ObjectName;
+
+        SELECT fs.DatabaseName, fs.DataSizeMB, fs.DataFreeMB, fs.LogSizeMB, fs.LogFreeMB
+        FROM #FileSpace AS fs
+        ORDER BY ISNULL(fs.DataFreeMB, 0) + ISNULL(fs.LogFreeMB, 0) DESC;
+    END;
+
+    IF EXISTS (SELECT 1 FROM #Errors)
+        SELECT e.CheckName, e.DatabaseName, e.ErrorMessage
+        FROM #Errors AS e
+        ORDER BY e.CheckName, e.DatabaseName;
+END;
+GO
