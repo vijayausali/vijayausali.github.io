@@ -13,9 +13,25 @@ Research each item fresh on the day: these notes are starting points, not verifi
 - [x] 2026-12-07 · Architecture · Still on SQL Server 2016 after end of support: ESU vs SQL Server 2022 vs 2025 (OS support, in-place vs side-by-side)
 - [x] 2026-12-07 · AI and DevOps · Giving AI agents database access safely through MCP (least privilege, read-only roles, auditing)
 - [x] 2026-12-07 · Databases · PostgreSQL 19 for SQL Server DBAs: REPACK and pg_plan_advice compared with index rebuilds and Query Store hints
-- [ ] 2026-12-08 · Cloud and architecture · Choosing PostgreSQL on Azure: HorizonDB vs Azure Database for PostgreSQL Flexible Server
-- [ ] 2026-12-09 · Data engineering · Layered row-level security in Snowflake with multiple tag-based row access policies
-- [ ] 2026-12-10 · Databases · PostgreSQL asynchronous I/O (18 and 19): what changed and how to monitor it
+- [x] 2026-12-07 · Cloud and architecture · Choosing PostgreSQL on Azure: HorizonDB vs Azure Database for PostgreSQL Flexible Server
+- [x] 2026-12-07 · Data engineering · Layered row-level security in Snowflake with multiple tag-based row access policies
+- [x] 2026-12-07 · Databases · PostgreSQL asynchronous I/O (18 and 19): what changed and how to monitor it
+- [x] 2026-12-07 · Cloud and architecture · Azure SQL Database vs Managed Instance vs SQL Server on a VM: how to choose
+- [x] 2026-12-07 · SQL Server: Architecture · Partitioning large tables
+- [x] 2026-12-07 · SQL Server: Performance · Columnstore indexes for reporting workloads
+- [x] 2026-12-07 · SQL Server: Performance · Memory grants and tempdb spills
+- [x] 2026-12-07 · SQL Server: Performance · Baselining a server
+- [x] 2026-12-07 · Architecture · Data modelling basics for DBAs
+- [x] 2026-12-07 · Architecture · Writing an architecture decision record
+- [ ] 2026-12-08 · Cloud · Migrating SQL Server to Azure SQL Managed Instance
+- [ ] 2026-12-09 · Cloud · Estimating and cutting cloud database cost
+- [ ] 2026-12-10 · Cloud · AWS RDS for SQL Server compared with Azure SQL
+- [ ] 2026-12-11 · Architecture · OLTP, warehouse, lakehouse: which workload belongs where
+- [ ] 2026-12-12 · Databases · PostgreSQL for SQL Server DBAs: backup and restore
+- [ ] 2026-12-13 · Databases · PostgreSQL for SQL Server DBAs: reading EXPLAIN
+- [ ] 2026-12-14 · Databases · MySQL essentials for a SQL Server DBA
+- [ ] 2026-12-15 · Career · From DBA to architect: what the interview actually asks
+- [ ] 2026-12-16 · Career · Which certifications are worth it in 2027
 
 ## SQL Server tutorials (evergreen series, one a day)
 
