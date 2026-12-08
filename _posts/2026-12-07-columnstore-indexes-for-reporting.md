@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-09-04 09:00:00 -0500
+permalink: /tutorials/2026/12/07/columnstore-indexes-for-reporting/
 title: "Columnstore indexes for reporting workloads in SQL Server"
 description: What a columnstore index is, why it makes aggregate queries many times faster and tables many times smaller, the two types and when to use each, and how to keep one healthy.
 level: Intermediate

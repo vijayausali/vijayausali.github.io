@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-07-15 09:00:00 -0500
+permalink: /tutorials/2026/12/07/tail-log-backups/
 title: "Tail-log backups: don't lose the last minutes before a restore"
 description: What the tail of the log is, when to back it up, and the NORECOVERY, NO_TRUNCATE and CONTINUE_AFTER_ERROR options.
 level: Intermediate

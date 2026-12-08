@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-11-13 09:00:00 -0500
+permalink: /tutorials/2026/12/07/postgresql-reading-explain-for-sql-server-dbas/
 title: "PostgreSQL for SQL Server DBAs: reading EXPLAIN"
 description: PostgreSQL shows its execution plans as text. How to read one, what each number means, how the operators map to the ones you know from SQL Server, and the patterns that point to the usual problems.
 level: Intermediate

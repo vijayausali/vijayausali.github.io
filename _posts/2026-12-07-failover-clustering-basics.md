@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-09-21 09:00:00 -0500
+permalink: /tutorials/2026/12/07/failover-clustering-basics/
 title: "SQL Server failover cluster instances: the basics"
 description: What a failover cluster instance is, what happens during a failover, how it differs from an availability group, what it needs, and the queries to see which node you are on.
 level: Beginner

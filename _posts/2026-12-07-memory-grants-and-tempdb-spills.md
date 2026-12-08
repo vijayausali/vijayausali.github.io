@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-09-02 09:00:00 -0500
+permalink: /tutorials/2026/12/07/memory-grants-and-tempdb-spills/
 title: "Memory grants and tempdb spills in SQL Server"
 description: Why a query asks for memory before it runs, what happens when the estimate is too small or too large, how to find spills and oversized grants, and the fixes in order of preference.
 level: Advanced

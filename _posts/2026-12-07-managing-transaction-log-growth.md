@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-07-29 09:00:00 -0500
+permalink: /tutorials/2026/12/07/managing-transaction-log-growth/
 title: "Managing transaction log growth in SQL Server"
 description: Why a transaction log keeps growing, the one query that tells you the reason, the fix for each cause, and how to size the log so it stops being a problem.
 level: Intermediate

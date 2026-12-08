@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-10-07 09:00:00 -0500
+permalink: /tutorials/2026/12/07/logins-vs-users-and-orphaned-users/
 title: "Logins vs users in SQL Server, and how to fix orphaned users"
 description: The difference between a server login and a database user, why a restored or migrated database ends up with users nobody can log in as, and how to find, fix and prevent them.
 level: Beginner

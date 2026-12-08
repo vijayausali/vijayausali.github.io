@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-12-04 09:00:00 -0500
+permalink: /tutorials/2026/12/07/partitioning-large-tables/
 title: "Partitioning large tables in SQL Server: when it helps and when it hurts"
 description: Table partitioning is a data management feature first and a performance feature second. What it does, how to set it up, the sliding-window pattern for loading and purging, and the mistakes that make partitioned tables slower.
 level: Advanced

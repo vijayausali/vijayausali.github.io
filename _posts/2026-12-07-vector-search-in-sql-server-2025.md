@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-10-28 09:00:00 -0500
+permalink: /tutorials/2026/12/07/vector-search-in-sql-server-2025/
 title: "Vector search in SQL Server 2025 with plain T-SQL"
 description: What a vector is, how to store embeddings in the new VECTOR type and find the nearest ones with VECTOR_DISTANCE, when you need the preview vector index, and what a DBA should watch for.
 level: Intermediate

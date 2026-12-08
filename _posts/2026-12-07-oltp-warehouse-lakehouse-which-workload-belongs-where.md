@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-11-11 09:00:00 -0500
+permalink: /tutorials/2026/12/07/oltp-warehouse-lakehouse-which-workload-belongs-where/
 title: "OLTP, warehouse, lakehouse: which workload belongs where"
 description: Three kinds of data platform, built for different jobs. How they differ, how to recognise which one a workload needs, and the common mistake of making one system do all three.
 level: Intermediate

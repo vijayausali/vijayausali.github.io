@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-08-05 09:00:00 -0500
+permalink: /tutorials/2026/12/07/find-slowest-queries-with-query-store/
 title: "Find your slowest queries with Query Store"
 description: Turn on Query Store, query its views for the most expensive statements, spot plan regressions, and force a good plan.
 level: Intermediate

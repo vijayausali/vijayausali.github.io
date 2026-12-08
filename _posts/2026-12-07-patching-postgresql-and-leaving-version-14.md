@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-12-02 09:00:00 -0500
+permalink: /tutorials/2026/12/07/patching-postgresql-and-leaving-version-14/
 title: "Patching PostgreSQL after the November 2026 security release, and leaving PostgreSQL 14"
 description: How PostgreSQL versions and patches work, the steps for a minor update, and three ways to move off PostgreSQL 14 now that it is end of life, with the checks that catch problems before the cutover.
 level: Intermediate

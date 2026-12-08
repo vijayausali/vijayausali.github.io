@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-11-06 09:00:00 -0500
+permalink: /tutorials/2026/12/07/sql-server-2016-after-end-of-support/
 title: "Still on SQL Server 2016 after end of support: your options compared"
 description: Extended support for SQL Server 2016 ended on July 14, 2026. What that means in practice, and a comparison of the four ways forward (Extended Security Updates, SQL Server 2022, SQL Server 2025 and Azure), with an upgrade plan.
 level: Advanced
