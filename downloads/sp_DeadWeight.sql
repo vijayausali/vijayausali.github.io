@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    sp_DeadWeight                                         Version 0.1 (preview)
+    sp_DeadWeight                                         Version 0.2 (preview)
     ===========================================================================
     Purpose : Finds the objects on a SQL Server instance that nothing appears
               to use (databases, tables, indexes, procedures and functions,
@@ -27,7 +27,16 @@
                      LINKEDSERVERS
       @DatabaseName  NULL = all user databases, or one database name
       @MinSizeMB     Hide tables and indexes smaller than this (default 0)
-      @Output        SUMMARY (default) or DETAIL
+      @Output        SUMMARY (default), DETAIL or HTML
+      @EmailTo       HTML only: send the report to these addresses
+                     (semicolon-separated) through Database Mail. When NULL,
+                     the HTML is returned as a single value instead.
+      @MailProfile   HTML only: Database Mail profile; NULL = default profile
+      @TopRows       HTML only: rows shown per section (default 50)
+      @SaveHistory   1 = save every candidate to dbo.DeadWeightHistory in the
+                     database where this procedure is installed. NULL (default)
+                     = 1 for HTML, 0 otherwise. Rows older than 400 days are
+                     removed.
       @Help          1 = print usage and exit
 
     Result sets
@@ -37,9 +46,16 @@
          already empty.
       DETAIL adds:
       4. Every candidate with size, last use, evidence days, verdict,
-         confidence and reason.
+         confidence and reason. LastSeen is the date of last use, or
+         "before <date>" when the only thing known is that it was not used
+         since the server started.
       5. Free space inside the data and log files of each database.
       6. Checks that could not run (only if any).
+      HTML returns one report (or sends it) instead of result sets.
+
+    Scheduling
+      EXEC dbo.sp_DeadWeight_Setup @EmailTo = N'dba-team@example.com';
+      creates a SQL Server Agent job that emails the HTML report.
     ===========================================================================
 */
 SET ANSI_NULLS ON;
@@ -51,6 +67,10 @@ CREATE OR ALTER PROCEDURE dbo.sp_DeadWeight
     @DatabaseName sysname       = NULL,
     @MinSizeMB    int           = 0,
     @Output       varchar(10)   = 'SUMMARY',
+    @EmailTo      nvarchar(max) = NULL,
+    @MailProfile  sysname       = NULL,
+    @TopRows      int           = 50,
+    @SaveHistory  bit           = NULL,
     @Help         bit           = 0
 AS
 BEGIN
@@ -60,12 +80,14 @@ BEGIN
 
     IF @Help = 1
     BEGIN
-        PRINT N'sp_DeadWeight 0.1  ·  https://vijayausali.github.io/tools/sp-deadweight/';
+        PRINT N'sp_DeadWeight 0.2  ·  https://vijayausali.github.io/tools/sp-deadweight/';
         PRINT N'EXEC dbo.sp_DeadWeight;                                   -- summary, last 30 days';
         PRINT N'EXEC dbo.sp_DeadWeight @Output = ''DETAIL'';                -- every candidate';
         PRINT N'EXEC dbo.sp_DeadWeight @Days = 90, @Output = ''DETAIL'';';
         PRINT N'EXEC dbo.sp_DeadWeight @ObjectTypes = N''JOBS,INDEXES'', @Output = ''DETAIL'';';
         PRINT N'EXEC dbo.sp_DeadWeight @DatabaseName = N''SalesDb'', @MinSizeMB = 100, @Output = ''DETAIL'';';
+        PRINT N'EXEC dbo.sp_DeadWeight @Output = ''HTML'', @EmailTo = N''dba-team@example.com'';   -- email the report';
+        PRINT N'EXEC dbo.sp_DeadWeight_Setup @EmailTo = N''dba-team@example.com'';               -- create the Agent job';
         PRINT N'Object types: DATABASES, TABLES, INDEXES, CODE, JOBS, LOGINS, USERS, LINKEDSERVERS';
         RETURN;
     END;
@@ -80,10 +102,34 @@ BEGIN
     SET @MinSizeMB = CASE WHEN ISNULL(@MinSizeMB, 0) < 0 THEN 0 ELSE ISNULL(@MinSizeMB, 0) END;
     SET @Output    = UPPER(LTRIM(RTRIM(ISNULL(@Output, 'SUMMARY'))));
 
-    IF @Output NOT IN ('SUMMARY', 'DETAIL')
+    IF @Output NOT IN ('SUMMARY', 'DETAIL', 'HTML')
     BEGIN
-        RAISERROR(N'@Output must be SUMMARY or DETAIL in this version.', 16, 1);
+        RAISERROR(N'@Output must be SUMMARY, DETAIL or HTML.', 16, 1);
         RETURN;
+    END;
+
+    SET @TopRows     = CASE WHEN ISNULL(@TopRows, 0) < 1 THEN 50 ELSE @TopRows END;
+    SET @SaveHistory = ISNULL(@SaveHistory, CASE WHEN @Output = 'HTML' THEN 1 ELSE 0 END);
+    SET @EmailTo     = NULLIF(LTRIM(RTRIM(@EmailTo)), N'');
+
+    IF @EmailTo IS NOT NULL AND @Output <> 'HTML'
+    BEGIN
+        RAISERROR(N'@EmailTo is only used with @Output = ''HTML''.', 16, 1);
+        RETURN;
+    END;
+
+    IF @EmailTo IS NOT NULL
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM sys.configurations WHERE name = N'Database Mail XPs' AND value_in_use = 1)
+        BEGIN
+            RAISERROR(N'Database Mail is not enabled on this server. Set it up and send a test email first.', 16, 1);
+            RETURN;
+        END;
+        IF @MailProfile IS NOT NULL AND NOT EXISTS (SELECT 1 FROM msdb.dbo.sysmail_profile WHERE name = @MailProfile)
+        BEGIN
+            RAISERROR(N'Database Mail profile %s does not exist.', 16, 1, @MailProfile);
+            RETURN;
+        END;
     END;
 
     IF @DatabaseName IS NOT NULL AND DB_ID(@DatabaseName) IS NULL
@@ -125,6 +171,7 @@ BEGIN
         ObjectName   nvarchar(520)  NOT NULL,
         SizeMB       decimal(18,1)  NOT NULL DEFAULT (0),
         LastUsed     datetime       NULL,
+        LastSeen     nvarchar(40)   NULL,
         EvidenceDays int            NULL,
         Verdict      varchar(20)    NULL,
         Confidence   varchar(10)    NULL,
@@ -245,6 +292,8 @@ BEGIN
                CONCAT(
                    CASE WHEN us.last_activity IS NULL THEN N''No reads or writes recorded since the last restart. ''
                         ELSE N''Last activity '' + CONVERT(nchar(10), us.last_activity, 120) + N''. '' END,
+                   CASE WHEN us.last_activity IS NULL AND sd.stats_date IS NOT NULL
+                        THEN N''Statistics last updated '' + CONVERT(nchar(10), sd.stats_date, 120) + N'', a hint of earlier activity and not proof of use. '' END,
                    CASE WHEN ISNULL(sz.row_cnt, 0) = 0 THEN N''Empty table. '' END,
                    CASE WHEN LOWER(t.name) LIKE N''%[_]bak%'' OR LOWER(t.name) LIKE N''%[_]bkp%'' OR LOWER(t.name) LIKE N''%backup%''
                           OR LOWER(t.name) LIKE N''%[_]old%'' OR LOWER(t.name) LIKE N''%[_]tmp%'' OR LOWER(t.name) LIKE N''%[_]temp%''
@@ -256,6 +305,8 @@ BEGIN
         JOIN sys.schemas AS s ON s.schema_id = t.schema_id
         LEFT JOIN sz ON sz.object_id = t.object_id
         LEFT JOIN us ON us.object_id = t.object_id
+        OUTER APPLY (SELECT MAX(STATS_DATE(st.object_id, st.stats_id)) AS stats_date
+                     FROM sys.stats AS st WHERE st.object_id = t.object_id) AS sd
         WHERE t.is_ms_shipped = 0 AND t.is_memory_optimized = 0 AND t.is_external = 0 AND t.is_filetable = 0
           AND t.temporal_type <> 1 AND t.is_replicated = 0 AND t.is_tracked_by_cdc = 0
           AND t.create_date < @Cutoff
@@ -561,14 +612,250 @@ BEGIN
                           ELSE 'Medium' END
     WHERE Confidence IS NULL;
 
+    /* A readable "last seen": the date when there is one, otherwise the earliest date the evidence reaches. */
+    UPDATE #Found
+    SET LastSeen = CASE WHEN LastUsed IS NOT NULL THEN CONVERT(nvarchar(10), LastUsed, 120)
+                        WHEN ObjectType IN (N'DATABASE', N'TABLE', N'INDEX') THEN N'before ' + CONVERT(nvarchar(10), @StartTime, 120)
+                        WHEN ObjectType IN (N'PROCEDURE', N'FUNCTION') AND EvidenceDays IS NOT NULL
+                             THEN N'before ' + CONVERT(nvarchar(10), DATEADD(DAY, -EvidenceDays, @Now), 120)
+                        WHEN ObjectType = N'AGENT JOB' THEN N'never'
+                        ELSE N'not recorded' END;
+
     UPDATE #Found
     SET Reason = CONCAT(Reason, N'Only ', ISNULL(CONVERT(nvarchar(10), EvidenceDays), N'0'),
                         N' days of evidence against the ', @Days, N' asked for. ')
     WHERE Verdict = 'NOT ENOUGH EVIDENCE'
       AND Reason NOT LIKE N'%AUTO_CLOSE%';
 
+    DECLARE @EvidenceNote nvarchar(400) =
+        CASE WHEN @UptimeDays >= @Days
+             THEN N'Uptime covers the window. Table, index and database verdicts rest on a full ' + CONVERT(nvarchar(10), @Days) + N' days.'
+             ELSE N'The server restarted ' + CONVERT(nvarchar(10), @UptimeDays) + N' days ago, less than the ' + CONVERT(nvarchar(10), @Days)
+                  + N' days asked for. Tables, indexes and databases with no recorded use are marked NOT ENOUGH EVIDENCE.' END;
+
     /* ------------------------------------------------------------------
-       7. Results
+       7. History
+       ------------------------------------------------------------------ */
+    IF @SaveHistory = 1
+    BEGIN
+        BEGIN TRY
+            IF OBJECT_ID(N'dbo.DeadWeightHistory', N'U') IS NULL
+                EXEC (N'CREATE TABLE dbo.DeadWeightHistory
+                        (
+                            RunAt        datetime       NOT NULL,
+                            ServerName   sysname        NOT NULL,
+                            LookbackDays int            NOT NULL,
+                            UptimeDays   int            NOT NULL,
+                            ObjectType   nvarchar(20)   NOT NULL,
+                            DatabaseName sysname        NULL,
+                            ParentName   nvarchar(520)  NULL,
+                            ObjectName   nvarchar(520)  NOT NULL,
+                            SizeMB       decimal(18,1)  NOT NULL,
+                            LastUsed     datetime       NULL,
+                            EvidenceDays int            NULL,
+                            Verdict      varchar(20)    NOT NULL,
+                            Confidence   varchar(10)    NOT NULL,
+                            Reason       nvarchar(1000) NULL
+                        );
+                        CREATE CLUSTERED INDEX cx_DeadWeightHistory ON dbo.DeadWeightHistory (RunAt, ObjectType);');
+
+            INSERT dbo.DeadWeightHistory (RunAt, ServerName, LookbackDays, UptimeDays, ObjectType, DatabaseName, ParentName,
+                                          ObjectName, SizeMB, LastUsed, EvidenceDays, Verdict, Confidence, Reason)
+            SELECT @Now, @@SERVERNAME, @Days, @UptimeDays, f.ObjectType, f.DatabaseName, f.ParentName,
+                   f.ObjectName, f.SizeMB, f.LastUsed, f.EvidenceDays, f.Verdict, f.Confidence, f.Reason
+            FROM #Found AS f;
+
+            DELETE dbo.DeadWeightHistory WHERE RunAt < DATEADD(DAY, -400, @Now);
+        END TRY
+        BEGIN CATCH
+            INSERT #Errors VALUES (N'Save history', DB_NAME(), ERROR_MESSAGE());
+        END CATCH;
+    END;
+
+    /* ------------------------------------------------------------------
+       8. HTML report
+       ------------------------------------------------------------------ */
+    IF @Output = 'HTML'
+    BEGIN
+        DECLARE @Html nvarchar(max), @Sec nvarchar(max), @Type nvarchar(20), @Label nvarchar(60), @Cnt int, @Subject nvarchar(255);
+        DECLARE @TableOpen nvarchar(300) = N'<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;border-color:#d0d7de;font-family:Segoe UI,Arial,sans-serif;font-size:13px;">';
+        DECLARE @Th nvarchar(100) = N'<th align="left" bgcolor="#f0f3f6">';
+        DECLARE @H2 nvarchar(200) = N'<h2 style="font-family:Segoe UI,Arial,sans-serif;font-size:17px;margin:24px 0 8px 0;">';
+        DECLARE @P  nvarchar(200) = N'<p style="font-family:Segoe UI,Arial,sans-serif;font-size:13px;margin:6px 0;">';
+        DECLARE @Head nvarchar(1000), @ShowDb bit, @ShowSize bit, @ShowLast bit, @ShowEvidence bit;
+        DECLARE @SafeServer nvarchar(300) = REPLACE(REPLACE(REPLACE(@@SERVERNAME, N'&', N'&amp;'), N'<', N'&lt;'), N'>', N'&gt;');
+
+        DECLARE @UnusedCount int           = (SELECT COUNT(*) FROM #Found WHERE Verdict = 'UNUSED'),
+                @WeakCount   int           = (SELECT COUNT(*) FROM #Found WHERE Verdict = 'NOT ENOUGH EVIDENCE'),
+                @MBDisk      decimal(18,1) = ISNULL((SELECT SUM(SizeMB) FROM #Found WHERE ObjectType = N'DATABASE' AND Verdict = 'UNUSED'), 0),
+                @MBInside    decimal(18,1) = ISNULL((SELECT SUM(SizeMB) FROM #Found WHERE ObjectType IN (N'TABLE', N'INDEX') AND Verdict = 'UNUSED'), 0),
+                @MBDataFree  decimal(18,1) = ISNULL((SELECT SUM(DataFreeMB) FROM #FileSpace), 0),
+                @MBLogFree   decimal(18,1) = ISNULL((SELECT SUM(LogFreeMB) FROM #FileSpace), 0);
+
+        SET @Subject = N'sp_DeadWeight: ' + @@SERVERNAME + N' - ' + CONVERT(nvarchar(10), @UnusedCount) + N' unused objects, '
+                     + FORMAT((@MBDisk + @MBInside) / 1024.0, 'N1') + N' GB in unused databases, tables and indexes';
+
+        /* Header and headline numbers */
+        SET @Html = N'<html><body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1f2328;">'
+            + N'<h1 style="font-family:Segoe UI,Arial,sans-serif;font-size:21px;margin:0 0 6px 0;">Dead weight report: ' + @SafeServer + N'</h1>'
+            + @P + N'Run ' + CONVERT(nvarchar(16), @Now, 120) + N' &middot; lookback ' + CONVERT(nvarchar(10), @Days) + N' days &middot; server started '
+            + CONVERT(nvarchar(16), @StartTime, 120) + N' (' + CONVERT(nvarchar(10), @UptimeDays) + N' days of uptime) &middot; mode QUICK</p>'
+            + @P + N'<b>' + @EvidenceNote + N'</b></p>'
+            + @TableOpen
+            + N'<tr>' + @Th + N'Unused objects</th>' + @Th + N'Frees disk when dropped</th>' + @Th + N'Frees space inside data files</th>'
+            + @Th + N'Already empty in data files</th>' + @Th + N'Already empty in log files</th>' + @Th + N'Not enough evidence</th></tr>'
+            + N'<tr><td align="right"><b>' + FORMAT(@UnusedCount, 'N0') + N'</b></td><td align="right"><b>' + FORMAT(@MBDisk / 1024.0, 'N1') + N' GB'
+            + N'</b></td><td align="right"><b>' + FORMAT(@MBInside / 1024.0, 'N1') + N' GB</b></td><td align="right">' + FORMAT(@MBDataFree / 1024.0, 'N1') + N' GB'
+            + N'</td><td align="right">' + FORMAT(@MBLogFree / 1024.0, 'N1') + N' GB</td><td align="right">' + FORMAT(@WeakCount, 'N0') + N'</td></tr></table>'
+            + @P + N'Dropping a database deletes its files. Dropping a table or index frees space inside the database; the files only get smaller after a shrink. '
+            + N'Space that is already empty is partly room for growth. These figures are kept apart on purpose.</p>';
+
+        /* Summary by object type */
+        SET @Sec = CONVERT(nvarchar(max), (
+            SELECT td = f.ObjectType, N'',
+                   [td/@align] = N'right', td = CONVERT(nvarchar(10), SUM(CASE WHEN f.Verdict = 'UNUSED' THEN 1 ELSE 0 END)), N'',
+                   [td/@align] = N'right',
+                   td = CASE WHEN f.ObjectType NOT IN (N'DATABASE', N'TABLE', N'INDEX') THEN N'-'
+                             WHEN SUM(CASE WHEN f.Verdict = 'UNUSED' THEN f.SizeMB ELSE 0 END) >= 1024
+                                  THEN FORMAT(SUM(CASE WHEN f.Verdict = 'UNUSED' THEN f.SizeMB ELSE 0 END) / 1024.0, 'N1') + N' GB'
+                             ELSE FORMAT(SUM(CASE WHEN f.Verdict = 'UNUSED' THEN f.SizeMB ELSE 0 END), 'N0') + N' MB' END, N'',
+                   [td/@align] = N'right', td = CONVERT(nvarchar(10), SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' THEN 1 ELSE 0 END))
+            FROM #Found AS f
+            GROUP BY f.ObjectType
+            ORDER BY CASE f.ObjectType WHEN N'DATABASE' THEN 1 WHEN N'TABLE' THEN 2 WHEN N'INDEX' THEN 3 WHEN N'PROCEDURE' THEN 4
+                                       WHEN N'FUNCTION' THEN 5 WHEN N'AGENT JOB' THEN 6 WHEN N'LOGIN' THEN 7
+                                       WHEN N'DATABASE USER' THEN 8 ELSE 9 END
+            FOR XML PATH('tr'), TYPE));
+
+        SET @Html += @H2 + N'Summary</h2>'
+            + CASE WHEN @Sec IS NULL THEN @P + N'Nothing was found. Either the server is tidy, or the evidence window is too short to say.</p>'
+                   ELSE @TableOpen + N'<tr>' + @Th + N'Object type</th>' + @Th + N'Unused</th>' + @Th + N'Size</th>' + @Th + N'Not enough evidence</th></tr>'
+                        + @Sec + N'</table>' END;
+
+        /* One section per object type */
+        DECLARE secs CURSOR LOCAL FAST_FORWARD FOR
+            SELECT v.TypeKey, v.Label, v.ShowDb, v.ShowSize, v.ShowLast, v.ShowEvidence
+            FROM (VALUES (1, N'DATABASE',      N'Databases',      0, 1, 1, 1),
+                         (2, N'TABLE',         N'Tables',         1, 1, 1, 1),
+                         (3, N'INDEX',         N'Indexes',        1, 1, 1, 1),
+                         (4, N'PROCEDURE',     N'Procedures',     1, 0, 1, 1),
+                         (5, N'FUNCTION',      N'Functions',      1, 0, 1, 1),
+                         (6, N'AGENT JOB',     N'Agent jobs',     0, 0, 1, 0),
+                         (7, N'LOGIN',         N'Logins',         0, 0, 0, 0),
+                         (8, N'DATABASE USER', N'Database users', 1, 0, 0, 0),
+                         (9, N'LINKED SERVER', N'Linked servers', 0, 0, 0, 0)
+                 ) AS v(SortOrder, TypeKey, Label, ShowDb, ShowSize, ShowLast, ShowEvidence)
+            ORDER BY v.SortOrder;
+
+        OPEN secs;
+        FETCH NEXT FROM secs INTO @Type, @Label, @ShowDb, @ShowSize, @ShowLast, @ShowEvidence;
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            SET @Cnt = (SELECT COUNT(*) FROM #Found WHERE ObjectType = @Type AND Verdict = 'UNUSED');
+
+            IF @Cnt > 0
+            BEGIN
+                /* A NULL column is left out of the row, so each section shows only the columns that mean something for it. */
+                SET @Sec = CONVERT(nvarchar(max), (
+                    SELECT TOP (@TopRows)
+                           td = CASE WHEN @ShowDb = 1 THEN ISNULL(f.DatabaseName, N'') END, N'',
+                           td = CASE WHEN f.ParentName IS NULL THEN f.ObjectName ELSE f.ParentName + N' : ' + f.ObjectName END, N'',
+                           [td/@align] = CASE WHEN @ShowSize = 1 THEN N'right' END,
+                           [td/@style] = CASE WHEN @ShowSize = 1 THEN N'white-space:nowrap;' END,
+                           td = CASE WHEN @ShowSize = 1
+                                     THEN CASE WHEN f.SizeMB >= 1024 THEN FORMAT(f.SizeMB / 1024.0, 'N1') + N' GB' ELSE FORMAT(f.SizeMB, 'N0') + N' MB' END END, N'',
+                           [td/@style] = CASE WHEN @ShowLast = 1 THEN N'white-space:nowrap;' END,
+                           td = CASE WHEN @ShowLast = 1 THEN f.LastSeen END, N'',
+                           [td/@align] = CASE WHEN @ShowEvidence = 1 THEN N'right' END,
+                           td = CASE WHEN @ShowEvidence = 1 THEN ISNULL(CONVERT(nvarchar(10), f.EvidenceDays), N'-') END, N'',
+                           [td/@bgcolor] = CASE f.Confidence WHEN 'High' THEN N'#d4edda' WHEN 'Medium' THEN N'#fff3cd' WHEN 'Low' THEN N'#fde2c8' ELSE N'#e9ecef' END,
+                           td = f.Confidence, N'',
+                           td = ISNULL(f.Reason, N'')
+                    FROM #Found AS f
+                    WHERE f.ObjectType = @Type AND f.Verdict = 'UNUSED'
+                    ORDER BY f.SizeMB DESC, f.DatabaseName, f.ObjectName
+                    FOR XML PATH('tr'), TYPE));
+
+                SET @Head = N'<tr>'
+                    + CASE WHEN @ShowDb = 1 THEN @Th + N'Database</th>' ELSE N'' END
+                    + @Th + N'Object</th>'
+                    + CASE WHEN @ShowSize = 1 THEN @Th + N'Size</th>' ELSE N'' END
+                    + CASE WHEN @ShowLast = 1 THEN @Th + CASE WHEN @Type = N'AGENT JOB' THEN N'Last run</th>' ELSE N'Last used</th>' END ELSE N'' END
+                    + CASE WHEN @ShowEvidence = 1 THEN @Th + N'Evidence days</th>' ELSE N'' END
+                    + @Th + N'Confidence</th>' + @Th + N'Reason</th></tr>';
+
+                SET @Html += @H2 + @Label + N' (' + FORMAT(@Cnt, 'N0') + N')</h2>'
+                    + CASE WHEN @Cnt > @TopRows
+                           THEN @P + N'Showing the largest ' + CONVERT(nvarchar(10), @TopRows) + N' of ' + FORMAT(@Cnt, 'N0')
+                                + CASE WHEN @SaveHistory = 1 THEN N'. The full list is in dbo.DeadWeightHistory.</p>'
+                                       ELSE N'. Run with @Output = ''DETAIL'' for the full list.</p>' END
+                           ELSE N'' END
+                    + @TableOpen + @Head + ISNULL(@Sec, N'') + N'</table>';
+            END;
+
+            FETCH NEXT FROM secs INTO @Type, @Label, @ShowDb, @ShowSize, @ShowLast, @ShowEvidence;
+        END;
+        CLOSE secs;
+        DEALLOCATE secs;
+
+        /* Not enough evidence, kept apart from the unused list */
+        IF @WeakCount > 0
+        BEGIN
+            SET @Sec = CONVERT(nvarchar(max), (
+                SELECT TOP (@TopRows)
+                       td = f.ObjectType, N'',
+                       td = ISNULL(f.DatabaseName, N''), N'',
+                       td = CASE WHEN f.ParentName IS NULL THEN f.ObjectName ELSE f.ParentName + N' : ' + f.ObjectName END, N'',
+                       [td/@align] = N'right', [td/@style] = N'white-space:nowrap;',
+                       td = CASE WHEN f.ObjectType NOT IN (N'DATABASE', N'TABLE', N'INDEX') THEN N'-'
+                                 WHEN f.SizeMB >= 1024 THEN FORMAT(f.SizeMB / 1024.0, 'N1') + N' GB' ELSE FORMAT(f.SizeMB, 'N0') + N' MB' END, N'',
+                       [td/@align] = N'right', td = ISNULL(CONVERT(nvarchar(10), f.EvidenceDays), N'-'), N'',
+                       td = ISNULL(f.Reason, N'')
+                FROM #Found AS f
+                WHERE f.Verdict = 'NOT ENOUGH EVIDENCE'
+                ORDER BY f.SizeMB DESC, f.DatabaseName, f.ObjectName
+                FOR XML PATH('tr'), TYPE));
+
+            SET @Html += @H2 + N'Not enough evidence (' + CONVERT(nvarchar(10), @WeakCount) + N')</h2>'
+                + @P + N'No use was seen, but the evidence is shorter than the window asked for. These are not confirmed unused.'
+                + CASE WHEN @WeakCount > @TopRows THEN N' Showing the largest ' + CONVERT(nvarchar(10), @TopRows) + N'.' ELSE N'' END + N'</p>'
+                + @TableOpen + N'<tr>' + @Th + N'Type</th>' + @Th + N'Database</th>' + @Th + N'Object</th>' + @Th + N'Size</th>'
+                + @Th + N'Evidence days</th>' + @Th + N'Reason</th></tr>' + ISNULL(@Sec, N'') + N'</table>';
+        END;
+
+        /* Checks that could not run */
+        IF EXISTS (SELECT 1 FROM #Errors)
+        BEGIN
+            SET @Sec = CONVERT(nvarchar(max), (
+                SELECT td = e.CheckName, N'', td = ISNULL(e.DatabaseName, N''), N'', td = ISNULL(e.ErrorMessage, N'')
+                FROM #Errors AS e
+                ORDER BY e.CheckName, e.DatabaseName
+                FOR XML PATH('tr'), TYPE));
+
+            SET @Html += @H2 + N'Checks that could not run</h2>'
+                + @TableOpen + N'<tr>' + @Th + N'Check</th>' + @Th + N'Database</th>' + @Th + N'Message</th></tr>' + ISNULL(@Sec, N'') + N'</table>';
+        END;
+
+        SET @Html += @P + N'<br>UNUSED means no use was seen and the evidence covers the whole window. Confidence: High, Medium or Low. '
+            + N'Before removing anything: check for month-end and year-end work, disable or rename first, wait a full business cycle, then drop. '
+            + N'Nothing on the server was changed by this report.</p>'
+            + @P + N'sp_DeadWeight 0.2 &middot; https://vijayausali.github.io/tools/sp-deadweight/</p></body></html>';
+
+        IF @EmailTo IS NOT NULL
+            EXEC msdb.dbo.sp_send_dbmail
+                 @profile_name = @MailProfile,
+                 @recipients   = @EmailTo,
+                 @subject      = @Subject,
+                 @body         = @Html,
+                 @body_format  = 'HTML';
+        ELSE
+            SELECT @Html AS Html;
+
+        RETURN;
+    END;
+
+    /* ------------------------------------------------------------------
+       9. Results
        ------------------------------------------------------------------ */
     SELECT @@SERVERNAME AS ServerName,
            @Now         AS RunAt,
@@ -577,10 +864,7 @@ BEGIN
            @StartTime   AS ServerStarted,
            @UptimeDays  AS UptimeDays,
            'QUICK'      AS Mode,
-           CASE WHEN @UptimeDays >= @Days
-                THEN N'Uptime covers the window. Table, index and database verdicts rest on a full ' + CONVERT(nvarchar(10), @Days) + N' days.'
-                ELSE N'The server restarted ' + CONVERT(nvarchar(10), @UptimeDays) + N' days ago, less than the ' + CONVERT(nvarchar(10), @Days)
-                     + N' days asked for. Tables, indexes and databases with no recorded use are marked NOT ENOUGH EVIDENCE.' END AS EvidenceNote;
+           @EvidenceNote AS EvidenceNote;
 
     SELECT f.ObjectType,
            SUM(CASE WHEN f.Verdict = 'UNUSED' THEN 1 ELSE 0 END) AS Unused,
@@ -615,7 +899,7 @@ BEGIN
 
     IF @Output = 'DETAIL'
     BEGIN
-        SELECT f.ObjectType, f.DatabaseName, f.ParentName, f.ObjectName, f.SizeMB, f.LastUsed,
+        SELECT f.ObjectType, f.DatabaseName, f.ParentName, f.ObjectName, f.SizeMB, f.LastUsed, f.LastSeen,
                f.EvidenceDays, f.Verdict, f.Confidence, f.Reason
         FROM #Found AS f
         ORDER BY CASE f.Verdict WHEN 'UNUSED' THEN 1 ELSE 2 END,
@@ -633,5 +917,130 @@ BEGIN
         SELECT e.CheckName, e.DatabaseName, e.ErrorMessage
         FROM #Errors AS e
         ORDER BY e.CheckName, e.DatabaseName;
+END;
+GO
+
+/*
+    ===========================================================================
+    sp_DeadWeight_Setup                                   Version 0.2 (preview)
+    ===========================================================================
+    Purpose : Creates the SQL Server Agent job that emails the sp_DeadWeight
+              HTML report on a schedule.
+    Requires: sysadmin, Database Mail configured, SQL Server Agent running.
+              Install in the same database as sp_DeadWeight.
+
+    Parameters
+      @EmailTo       Required. Addresses, semicolon-separated.
+      @MailProfile   Database Mail profile; NULL = the default profile
+      @Days          Lookback window passed to sp_DeadWeight (default 30)
+      @Schedule      WEEKLY (default) or MONTHLY (the 1st of each month)
+      @RunDay        WEEKLY only: SUNDAY to SATURDAY (default MONDAY)
+      @RunTime       Start time as HH:MM, 24-hour (default 07:00)
+      @JobName       Job name (default sp_DeadWeight report)
+      @OperatorName  Agent operator to email if the job fails; NULL = none
+      @Replace       1 = replace an existing job of the same name (default 0)
+    ===========================================================================
+*/
+CREATE OR ALTER PROCEDURE dbo.sp_DeadWeight_Setup
+    @EmailTo      nvarchar(max),
+    @MailProfile  sysname      = NULL,
+    @Days         int          = 30,
+    @Schedule     varchar(10)  = 'WEEKLY',
+    @RunDay       varchar(10)  = 'MONDAY',
+    @RunTime      varchar(5)   = '07:00',
+    @JobName      sysname      = N'sp_DeadWeight report',
+    @OperatorName sysname      = NULL,
+    @Replace      bit          = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SET @Schedule = UPPER(LTRIM(RTRIM(ISNULL(@Schedule, 'WEEKLY'))));
+    SET @RunDay   = UPPER(LTRIM(RTRIM(ISNULL(@RunDay, 'MONDAY'))));
+    SET @Days     = CASE WHEN ISNULL(@Days, 0) < 1 THEN 30 ELSE @Days END;
+    SET @EmailTo  = NULLIF(LTRIM(RTRIM(@EmailTo)), N'');
+
+    DECLARE @Time time(0) = TRY_CONVERT(time(0), @RunTime);
+    DECLARE @DayMask int  = CASE @RunDay WHEN 'SUNDAY' THEN 1 WHEN 'MONDAY' THEN 2 WHEN 'TUESDAY' THEN 4 WHEN 'WEDNESDAY' THEN 8
+                                         WHEN 'THURSDAY' THEN 16 WHEN 'FRIDAY' THEN 32 WHEN 'SATURDAY' THEN 64 END;
+
+    IF IS_SRVROLEMEMBER('sysadmin') <> 1
+    BEGIN RAISERROR(N'sp_DeadWeight_Setup must be run by a member of sysadmin.', 16, 1); RETURN; END;
+
+    IF OBJECT_ID(N'dbo.sp_DeadWeight', N'P') IS NULL
+    BEGIN RAISERROR(N'dbo.sp_DeadWeight is not installed in this database. Run the setup from the database that holds it.', 16, 1); RETURN; END;
+
+    IF @EmailTo IS NULL
+    BEGIN RAISERROR(N'@EmailTo is required.', 16, 1); RETURN; END;
+
+    IF @Schedule NOT IN ('WEEKLY', 'MONTHLY')
+    BEGIN RAISERROR(N'@Schedule must be WEEKLY or MONTHLY.', 16, 1); RETURN; END;
+
+    IF @Schedule = 'WEEKLY' AND @DayMask IS NULL
+    BEGIN RAISERROR(N'@RunDay must be a day name, SUNDAY to SATURDAY.', 16, 1); RETURN; END;
+
+    IF @Time IS NULL
+    BEGIN RAISERROR(N'@RunTime must be a time such as 07:00.', 16, 1); RETURN; END;
+
+    IF NOT EXISTS (SELECT 1 FROM sys.configurations WHERE name = N'Database Mail XPs' AND value_in_use = 1)
+    BEGIN RAISERROR(N'Database Mail is not enabled on this server. Set it up and send a test email first.', 16, 1); RETURN; END;
+
+    IF @MailProfile IS NOT NULL AND NOT EXISTS (SELECT 1 FROM msdb.dbo.sysmail_profile WHERE name = @MailProfile)
+    BEGIN RAISERROR(N'Database Mail profile %s does not exist.', 16, 1, @MailProfile); RETURN; END;
+
+    IF @OperatorName IS NOT NULL AND NOT EXISTS (SELECT 1 FROM msdb.dbo.sysoperators WHERE name = @OperatorName)
+    BEGIN RAISERROR(N'Agent operator %s does not exist.', 16, 1, @OperatorName); RETURN; END;
+
+    IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = @JobName)
+    BEGIN
+        IF @Replace = 0
+        BEGIN RAISERROR(N'A job named %s already exists. Use @Replace = 1 to replace it.', 16, 1, @JobName); RETURN; END;
+        EXEC msdb.dbo.sp_delete_job @job_name = @JobName;
+    END;
+
+    DECLARE @Db       sysname       = DB_NAME();
+    DECLARE @Owner    sysname       = SUSER_SNAME(0x01);
+    DECLARE @StartAt  int           = DATEPART(HOUR, @Time) * 10000 + DATEPART(MINUTE, @Time) * 100;
+    DECLARE @SchedNm  sysname       = LEFT(@JobName + N' schedule', 128);
+    DECLARE @NotifyLv int           = CASE WHEN @OperatorName IS NULL THEN 0 ELSE 2 END;
+    DECLARE @Command  nvarchar(max) =
+          N'EXEC dbo.sp_DeadWeight @Days = ' + CONVERT(nvarchar(10), @Days)
+        + N', @Output = ''HTML'', @EmailTo = N''' + REPLACE(@EmailTo, N'''', N'''''') + N''''
+        + CASE WHEN @MailProfile IS NULL THEN N'' ELSE N', @MailProfile = N''' + REPLACE(@MailProfile, N'''', N'''''') + N'''' END
+        + N';';
+
+    EXEC msdb.dbo.sp_add_job
+         @job_name = @JobName,
+         @enabled = 1,
+         @description = N'Emails the sp_DeadWeight report of unused objects and reclaimable space. Read-only. https://vijayausali.github.io/tools/sp-deadweight/',
+         @owner_login_name = @Owner,
+         @notify_level_email = @NotifyLv,
+         @notify_email_operator_name = @OperatorName;
+
+    EXEC msdb.dbo.sp_add_jobstep
+         @job_name = @JobName,
+         @step_name = N'Run sp_DeadWeight and email the report',
+         @subsystem = N'TSQL',
+         @database_name = @Db,
+         @command = @Command,
+         @on_success_action = 1,
+         @on_fail_action = 2;
+
+    IF @Schedule = 'WEEKLY'
+        EXEC msdb.dbo.sp_add_jobschedule
+             @job_name = @JobName, @name = @SchedNm, @enabled = 1,
+             @freq_type = 8, @freq_interval = @DayMask, @freq_recurrence_factor = 1,
+             @active_start_time = @StartAt;
+    ELSE
+        EXEC msdb.dbo.sp_add_jobschedule
+             @job_name = @JobName, @name = @SchedNm, @enabled = 1,
+             @freq_type = 16, @freq_interval = 1, @freq_recurrence_factor = 1,
+             @active_start_time = @StartAt;
+
+    EXEC msdb.dbo.sp_add_jobserver @job_name = @JobName, @server_name = N'(local)';
+
+    PRINT N'Job created: ' + @JobName;
+    PRINT N'Step: ' + @Command;
+    PRINT N'Test it now with: EXEC msdb.dbo.sp_start_job @job_name = N''' + REPLACE(@JobName, N'''', N'''''') + N''';';
 END;
 GO

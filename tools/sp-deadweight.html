@@ -6,7 +6,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 ---
 <h1>sp_DeadWeight</h1>
 <p class="lead"><b>What on this server is nobody using, and how much space would it give back?</b> <code>sp_DeadWeight</code> checks databases, tables, indexes, procedures and functions, Agent jobs, logins, database users and linked servers in one call, and shows the evidence behind every answer.</p>
-<blockquote><p><b>Preview (version 0.1).</b> This release has not yet been run on a live server. Try it on a non-production instance first and report problems.</p></blockquote>
+<blockquote><p><b>Preview (version 0.2).</b> This release has not yet been run on a live server. Try it on a non-production instance first and report problems.</p></blockquote>
 <p><a class="btn" href="{{ '/downloads/sp_DeadWeight.sql' | relative_url }}">Download sp_DeadWeight.sql</a></p>
 <p>Pure T-SQL and read-only. It never drops, disables, renames or shrinks anything. No xp_cmdshell. Every check is isolated, so one failing check never stops the rest. Requires SQL Server 2016 or later, or Azure SQL Managed Instance, and VIEW SERVER STATE with read access to msdb; sysadmin gives full coverage. Azure SQL Database is not supported.</p>
 
@@ -44,6 +44,8 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td>5. File space (DETAIL only)</td><td>Size and free space of the data and log files of each database.</td></tr>
 <tr><td>6. Check errors</td><td>Only if a check could not run or a database was skipped.</td></tr>
 </tbody></table>
+<p>In the detail, <code>LastSeen</code> is the date of last use when SQL Server has one. When it does not, it reads "before 2026-10-11": the object has not been used since the server started on that date, and the true last use is earlier and unknown. For tables in that position the reason also gives the date statistics were last updated, as a hint of earlier activity. It is a hint, not proof of use.</p>
+<p>With <code>@Output = 'HTML'</code> the procedure builds one report instead of result sets. See <a href="#html">the HTML report</a>.</p>
 
 <h2 id="space">Reading the space report</h2>
 <p>"Space you can get back" means three different things, so the report never adds them into one number:</p>
@@ -60,7 +62,11 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td><code>@ObjectTypes</code></td><td>NULL</td><td>NULL checks everything. Or a comma-separated list of DATABASES, TABLES, INDEXES, CODE, JOBS, LOGINS, USERS, LINKEDSERVERS.</td></tr>
 <tr><td><code>@DatabaseName</code></td><td>NULL</td><td>NULL checks all user databases. Or one database name. With one database, the "no access anywhere" login check is skipped, because it needs every database.</td></tr>
 <tr><td><code>@MinSizeMB</code></td><td>0</td><td>Hide tables and indexes smaller than this.</td></tr>
-<tr><td><code>@Output</code></td><td>SUMMARY</td><td>SUMMARY returns result sets 1 to 3. DETAIL adds every candidate and the file space.</td></tr>
+<tr><td><code>@Output</code></td><td>SUMMARY</td><td>SUMMARY returns result sets 1 to 3. DETAIL adds every candidate and the file space. HTML builds one report.</td></tr>
+<tr><td><code>@EmailTo</code></td><td>NULL</td><td>HTML only. Addresses, separated by semicolons. The report is sent through Database Mail. When NULL, the HTML is returned as a single value.</td></tr>
+<tr><td><code>@MailProfile</code></td><td>NULL</td><td>HTML only. Database Mail profile. NULL uses the default profile.</td></tr>
+<tr><td><code>@TopRows</code></td><td>50</td><td>HTML only. Rows shown in each section, largest first.</td></tr>
+<tr><td><code>@SaveHistory</code></td><td>NULL</td><td>1 saves every candidate to <code>dbo.DeadWeightHistory</code> in the database where the procedure is installed. NULL means 1 for HTML and 0 otherwise. Rows older than 400 days are removed.</td></tr>
 <tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
 </tbody></table>
 
@@ -84,6 +90,81 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 @MinSizeMB = 100,
 @Output = 'DETAIL'</code></pre>
 
+<h3>F. Email the HTML report</h3>
+<pre><code>EXECUTE dbo.sp_DeadWeight
+@Output = 'HTML',
+@EmailTo = N'dba-team@example.com',
+@MailProfile = N'DBA Mail'</code></pre>
+<h3>G. Get the HTML without sending it</h3>
+<pre><code>EXECUTE dbo.sp_DeadWeight
+@Output = 'HTML'</code></pre>
+<p>Copy the value into a file ending in <code>.html</code> and open it in a browser.</p>
+
+<h2 id="html">The HTML report</h2>
+<p>One email with everything in it:</p>
+<ol>
+<li><b>Header:</b> server, run time, lookback, when the server started, uptime, and the evidence note.</li>
+<li><b>Headline numbers:</b> unused objects, what frees disk when dropped, what frees space inside data files, and what is already empty in data and log files.</li>
+<li><b>Summary</b> by object type.</li>
+<li><b>One section per object type,</b> largest first, with only the columns that mean something for that type. Confidence is coloured: green High, amber Medium, orange Low.</li>
+<li><b>Not enough evidence,</b> listed apart so nobody mistakes it for unused.</li>
+<li><b>Checks that could not run,</b> if any.</li>
+</ol>
+<p>Mail programs cut off very long messages, so each section shows the largest 50 rows (change it with <code>@TopRows</code>) and says how many there are in total. The full list is saved to <code>dbo.DeadWeightHistory</code> on every HTML run. No file is written to disk, so xp_cmdshell stays off.</p>
+<p>Install the procedure in a DBA or utility database, not <code>master</code>, so the history table lives there.</p>
+
+<h2 id="job">Scheduling it as a job</h2>
+<h3>Before you start</h3>
+<ol>
+<li>Database Mail is configured and a test email arrives.</li>
+<li>SQL Server Agent is running.</li>
+<li><code>sp_DeadWeight.sql</code> has been run in your DBA database. It installs <code>sp_DeadWeight</code> and <code>sp_DeadWeight_Setup</code>.</li>
+</ol>
+<h3>The easy way: one call</h3>
+<pre><code>EXECUTE dbo.sp_DeadWeight_Setup
+@EmailTo = N'dba-team@example.com',
+@MailProfile = N'DBA Mail',
+@Days = 30,
+@Schedule = 'WEEKLY',
+@RunDay = 'MONDAY',
+@RunTime = '07:00',
+@OperatorName = N'DBA Team'</code></pre>
+<p>This creates one Agent job, owned by <code>sa</code>, that runs the report and emails it. It prints the job step and a command to test it straight away.</p>
+<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>@EmailTo</code></td><td>(required)</td><td>Addresses, separated by semicolons.</td></tr>
+<tr><td><code>@MailProfile</code></td><td>NULL</td><td>Database Mail profile. NULL uses the default profile.</td></tr>
+<tr><td><code>@Days</code></td><td>30</td><td>Lookback window passed to <code>sp_DeadWeight</code>.</td></tr>
+<tr><td><code>@Schedule</code></td><td>WEEKLY</td><td>WEEKLY, or MONTHLY for the 1st of each month.</td></tr>
+<tr><td><code>@RunDay</code></td><td>MONDAY</td><td>WEEKLY only. SUNDAY to SATURDAY.</td></tr>
+<tr><td><code>@RunTime</code></td><td>07:00</td><td>Start time, 24-hour HH:MM.</td></tr>
+<tr><td><code>@JobName</code></td><td>sp_DeadWeight report</td><td>Name of the job.</td></tr>
+<tr><td><code>@OperatorName</code></td><td>NULL</td><td>Agent operator to email if the job fails.</td></tr>
+<tr><td><code>@Replace</code></td><td>0</td><td>1 replaces an existing job of the same name.</td></tr>
+</tbody></table>
+<h3>The manual way</h3>
+<ol>
+<li>In SQL Server Agent, create a new job. Set the owner to <code>sa</code>.</li>
+<li>Add one step of type Transact-SQL, in the database where the procedure is installed:
+<pre><code>EXECUTE dbo.sp_DeadWeight
+@Days = 30,
+@Output = 'HTML',
+@EmailTo = N'dba-team@example.com',
+@MailProfile = N'DBA Mail'</code></pre></li>
+<li>Add a schedule: weekly or monthly. Daily is more often than this report is worth reading.</li>
+<li>On the Notifications page, email an operator when the job fails.</li>
+<li>Run the job once by hand and check that the email arrives and looks right.</li>
+</ol>
+<h3>Troubleshooting</h3>
+<table><thead><tr><th>Problem</th><th>Cause and fix</th></tr></thead><tbody>
+<tr><td>"Database Mail is not enabled"</td><td>Configure Database Mail and send a test message first.</td></tr>
+<tr><td>"Database Mail profile ... does not exist"</td><td>Check the name under Management, Database Mail. Leave <code>@MailProfile</code> out to use the default profile.</td></tr>
+<tr><td>The job succeeds but no email arrives</td><td>Look at <code>msdb.dbo.sysmail_event_log</code> and <code>msdb.dbo.sysmail_faileditems</code>. The usual causes are SMTP relay rules or a blocked address.</td></tr>
+<tr><td>The job fails with a permission error</td><td>The job owner must be able to run the procedure and send mail. Owning it as <code>sa</code> avoids this.</td></tr>
+<tr><td>Almost everything is "Not enough evidence"</td><td>The server restarted recently. Wait, or run with a smaller <code>@Days</code>.</td></tr>
+<tr><td>The email is cut off</td><td>Lower <code>@TopRows</code>. The full list is in <code>dbo.DeadWeightHistory</code>.</td></tr>
+<tr><td>"A job named ... already exists"</td><td>Run the setup again with <code>@Replace = 1</code>.</td></tr>
+</tbody></table>
+
 <h2 id="before-you-drop">Before you remove anything</h2>
 <ol>
 <li><b>Check the calendar.</b> Month-end, quarter-end and year-end work looks unused for most of the year. Use a window that covers it, or ask the owner.</li>
@@ -105,13 +186,17 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 
 <h2 id="roadmap">Coming next</h2>
 <ul>
-<li>An HTML report by email, with a setup procedure that creates the Agent job.</li>
 <li>An optional daily collector, so verdicts hold across restarts and logins and linked servers can be judged on real use.</li>
 <li>A staged script: disable or rename first, drop later, with the undo for each step.</li>
+<li>Duplicate and overlapping indexes, which are dead weight even when they are read.</li>
 </ul>
+
+<h2 id="credits">Related work</h2>
+<p>Others have solved parts of this well, and they are worth knowing: <a href="https://github.com/erikdarlingdata/DarlingData">sp_IndexCleanup</a> by Erik Darling for unused and duplicate indexes; <a href="https://dbatools.io/Find-DbaDbUnusedIndex/">dbatools</a> for unused indexes and orphaned users from PowerShell; and the <a href="https://github.com/ericcobb/SQL-Server-Metrics-Pack">SQL Server Metrics Pack</a> for keeping index usage across restarts. <code>sp_DeadWeight</code> is written from scratch. Its aim is one report across every kind of object, with the evidence shown.</p>
 
 <h2 id="history">Version history</h2>
 <table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.2</td><td>2026-12-07</td><td>HTML report with email, history table, <code>sp_DeadWeight_Setup</code> to create the Agent job, a readable last-seen value, and a statistics-date hint for tables.</td></tr>
 <tr><td>0.1</td><td>2026-12-07</td><td>First preview: on-demand summary, detail and space report.</td></tr>
 </tbody></table>
 
