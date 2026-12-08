@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-10-09 09:00:00 -0500
+permalink: /tutorials/2026/12/07/least-privilege-roles/
 title: "Least-privilege roles in SQL Server: give each account only what it needs"
 description: How to replace db_owner and sysadmin grants with roles that match the job, using schema-level permissions, custom database roles and the narrower server roles added in SQL Server 2022, and how to check what an account can really do.
 level: Intermediate

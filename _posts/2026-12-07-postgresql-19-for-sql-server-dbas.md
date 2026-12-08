@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-11-20 09:00:00 -0500
+permalink: /tutorials/2026/12/07/postgresql-19-for-sql-server-dbas/
 title: "PostgreSQL 19 for SQL Server DBAs: REPACK and plan advice"
 description: Two PostgreSQL 19 features map directly onto things SQL Server DBAs already do. REPACK is the online table rebuild, and pg_plan_advice is the answer to plan forcing. What each does, how it compares, and the caveats.
 level: Intermediate

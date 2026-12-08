@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-08-07 09:00:00 -0500
+permalink: /tutorials/2026/12/07/missing-and-unused-indexes/
 title: "Finding missing and unused indexes in SQL Server"
 description: Use the missing index DMVs without blindly creating every suggestion, and find indexes that cost writes but are never read.
 level: Intermediate

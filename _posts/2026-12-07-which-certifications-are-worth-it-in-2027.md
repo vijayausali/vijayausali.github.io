@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-11-30 09:00:00 -0500
+permalink: /tutorials/2026/12/07/which-certifications-are-worth-it-in-2027/
 title: "Which certifications are worth it in 2027?"
 description: Microsoft reshaped its certification list in 2026 around AI. What changed, which credentials make sense for a DBA heading toward architecture, and how to decide whether one is worth your time at all.
 level: Beginner

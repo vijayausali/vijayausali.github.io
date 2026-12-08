@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-10-21 09:00:00 -0500
+permalink: /tutorials/2026/12/07/migrate-many-databases-to-a-new-server/
 featured: true
 featured_order: 3
 title: Migrate dozens of SQL Server databases to a new server with backup and restore

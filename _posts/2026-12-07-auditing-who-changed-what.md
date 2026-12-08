@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-10-16 09:00:00 -0500
+permalink: /tutorials/2026/12/07/auditing-who-changed-what/
 title: "Auditing who changed what in SQL Server"
 description: Set up SQL Server Audit to record logins, permission changes, schema changes and access to sensitive tables, read the results with T-SQL, and keep the audit useful instead of noisy.
 level: Intermediate

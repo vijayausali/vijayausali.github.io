@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-07-03 09:00:00 -0500
+permalink: /tutorials/2026/12/07/backup-types-and-a-sensible-schedule/
 title: "SQL Server backup types and a sensible backup schedule"
 description: What full, differential and log backups each capture, how recovery models change your options, and a schedule you can start from.
 level: Beginner

@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-07-22 09:00:00 -0500
+permalink: /tutorials/2026/12/07/restore-to-a-different-server-and-paths/
 title: "Restoring a SQL Server database to a different server and file paths"
 description: Copy a database to another server with RESTORE FILELISTONLY and MOVE, then fix the logins, owner and settings a restore leaves behind.
 level: Intermediate

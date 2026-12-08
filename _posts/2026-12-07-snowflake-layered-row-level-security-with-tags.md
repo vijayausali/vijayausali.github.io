@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-12-01 09:00:00 -0500
+permalink: /tutorials/2026/12/07/snowflake-layered-row-level-security-with-tags/
 title: "Layered row-level security in Snowflake with tag-based row access policies"
 description: Snowflake can now apply several tag-based row access policies to one table, combined with AND or OR. How row access policies and tags work, the new preview, and how to design layers that stay understandable.
 level: Intermediate

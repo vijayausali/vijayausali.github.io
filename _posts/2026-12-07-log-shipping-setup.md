@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-09-16 09:00:00 -0500
+permalink: /tutorials/2026/12/07/log-shipping-setup/
 title: "Log shipping in SQL Server: setup, monitoring and failover"
 description: How log shipping works, how to set it up with the wizard and initialize the secondary correctly, the queries to monitor it, and the exact steps to fail over and fail back.
 level: Intermediate

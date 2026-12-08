@@ -1,5 +1,7 @@
 ---
 layout: post
+date: 2026-09-09 09:00:00 -0500
+permalink: /tutorials/2026/12/07/always-on-availability-groups-concepts/
 featured: true
 featured_order: 1
 title: "Always On availability groups explained: concepts, architecture and setup"
