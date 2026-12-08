@@ -26,12 +26,14 @@ description: A six-stage path from database administrator to data architect, wit
   <li><a href="{{ '/tutorials/2026/12/07/tail-log-backups/' | relative_url }}">Tail-log backups</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/restore-a-striped-multi-file-backup/' | relative_url }}">Restoring a striped (multi-file) backup</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/restore-to-a-different-server-and-paths/' | relative_url }}">Restoring to a different server and file paths</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/dbcc-checkdb-and-handling-corruption/' | relative_url }}">DBCC CHECKDB and what to do when it finds corruption</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/managing-transaction-log-growth/' | relative_url }}">Managing transaction log growth in SQL Server</a></li>
 </ul>
 <h3>Use</h3>
 <ul>
   <li><a href="{{ '/tools/sp-restoreready/' | relative_url }}">sp_RestoreReady</a> (preview): can every database be restored right now?</li>
 </ul>
-<p class="meta"><b>Coming soon:</b> DBCC CHECKDB and handling corruption; managing transaction log growth.</p>
+
 <blockquote><p><b>Ready for the next stage when:</b> You can state your recovery point and recovery time for every database, and you have proved a restore this quarter.</p></blockquote>
 
 <h2 id="stage-2">Stage 2: Keep it fast</h2>
@@ -46,6 +48,7 @@ description: A six-stage path from database administrator to data architect, wit
   <li><a href="{{ '/tutorials/2026/12/07/updating-statistics/' | relative_url }}">Updating statistics: when automatic is not enough</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/index-rebuild-vs-reorganize/' | relative_url }}">Index rebuild vs reorganize</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/tempdb-configuration/' | relative_url }}">Configuring tempdb</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/daily-server-health-check-script/' | relative_url }}">A daily SQL Server health check script</a></li>
 </ul>
 <h3>Use</h3>
 <ul>
@@ -60,12 +63,15 @@ description: A six-stage path from database administrator to data architect, wit
 <ul>
   <li><a href="{{ '/tutorials/2026/12/07/always-on-availability-groups-concepts/' | relative_url }}">Always On availability groups explained</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/troubleshooting-always-on-availability-groups/' | relative_url }}">Troubleshooting availability groups: 26 problems and fixes</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/log-shipping-setup/' | relative_url }}">Log shipping in SQL Server: setup, monitoring and failover</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/failover-clustering-basics/' | relative_url }}">SQL Server failover cluster instances: the basics</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/choosing-an-ha-dr-design/' | relative_url }}">Choosing a high availability and disaster recovery design for SQL Server</a></li>
 </ul>
 <h3>Use</h3>
 <ul>
   <li><a href="{{ '/tools/sp-jobpulse/' | relative_url }}">sp_JobPulse</a> (preview): which Agent jobs are failing or slowing down?</li>
 </ul>
-<p class="meta"><b>Coming soon:</b> Log shipping; failover clustering basics; choosing an HA/DR design; SQL Agent jobs and alerts.</p>
+<p class="meta"><b>Coming soon:</b> SQL Agent jobs and alerts.</p>
 <blockquote><p><b>Ready for the next stage when:</b> You can explain the difference between high availability and disaster recovery, and justify a design by its recovery targets and cost.</p></blockquote>
 
 <h2 id="stage-4">Stage 4: Secure it</h2>
@@ -75,12 +81,16 @@ description: A six-stage path from database administrator to data architect, wit
   <li><a href="{{ '/tutorials/2026/12/07/sql-server-security-baseline/' | relative_url }}">A SQL Server security baseline: ten checks every DBA should run</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/database-encryption-explained/' | relative_url }}">Database encryption explained: at rest, in transit and in use</a></li>
   <li><a href="{{ '/what-changed/questions/ai-data-security-encryption/' | relative_url }}">How is AI changing data security and encryption?</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/logins-vs-users-and-orphaned-users/' | relative_url }}">Logins vs users in SQL Server, and how to fix orphaned users</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/least-privilege-roles/' | relative_url }}">Least-privilege roles in SQL Server: give each account only what it needs</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/transparent-data-encryption-step-by-step/' | relative_url }}">Transparent Data Encryption step by step: enable, monitor, restore, rotate</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/auditing-who-changed-what/' | relative_url }}">Auditing who changed what in SQL Server</a></li>
 </ul>
 <h3>Use</h3>
 <ul>
   <li><a href="{{ '/tools/sp-whohasaccess/' | relative_url }}">sp_WhoHasAccess</a> (preview): who can do what on this server?</li>
 </ul>
-<p class="meta"><b>Coming soon:</b> Logins vs users and orphaned users; least-privilege roles; Transparent Data Encryption; auditing who changed what.</p>
+
 <blockquote><p><b>Ready for the next stage when:</b> You can answer "who has access to this data, and how do we know?" for any database you run.</p></blockquote>
 
 <h2 id="stage-5">Stage 5: Move and scale</h2>
