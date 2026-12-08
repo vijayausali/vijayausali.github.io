@@ -2,7 +2,7 @@
 layout: default
 title: Restore Job Generator
 permalink: /tools/restore-job-generator/
-description: usp_GenerateRestoreJobs builds one SQL Server Agent restore job for a list of databases from msdb backup history. Pure T-SQL, SQL Server 2017 and later.
+description: usp_GenerateRestoreJobs builds one SQL Server Agent restore job for a list of databases from msdb backup history, from the latest full backup, as current as the logs allow, or to a point in time. Pure T-SQL, SQL Server 2017 and later.
 ---
 <style>
 .hero h1{font-size:clamp(32px,5vw,46px);margin:36px 0 12px}
@@ -17,13 +17,13 @@ description: usp_GenerateRestoreJobs builds one SQL Server Agent restore job for
 <section class="hero" id="overview">
   <h1>Restore Job Generator</h1>
   <p class="lead" style="margin-top:-4px"><b>Restore many databases with one call.</b></p>
-  <p class="lead"><code>dbo.usp_GenerateRestoreJobs</code> is a T-SQL stored procedure. You give it a job name and a list of databases. It reads the source server's backup history and builds one SQL Server Agent job on the target that restores them all, then checks that every restore worked.</p>
+  <p class="lead"><code>dbo.usp_GenerateRestoreJobs</code> is a T-SQL stored procedure. You give it a job name and a list of databases. It reads the source server's backup history and builds one SQL Server Agent job on the target that restores them all, then checks that every restore worked. Restore the latest full backup, bring databases as current as the log backups allow, or stop at an exact date and time.</p>
   <p>It is pure T-SQL: no PowerShell, no extra modules. It replaces hand-written <code>RESTORE</code> statements, backup file lists and <code>MOVE</code> clauses for every database.</p>
   <ol class="flow" aria-label="How a call works">
     <li><b>Read the list</b>Your databases, in run order</li>
-    <li><b>Find backups</b>Latest full backup in msdb, every file</li>
+    <li><b>Find backups</b>Full, differential and log chain in msdb, every file</li>
     <li><b>Build restores</b>MOVE clauses from the backup's file list</li>
-    <li><b>Build the job</b>One step per database, plus Verify</li>
+    <li><b>Build the job</b>File check, one step per database, Verify</li>
     <li class="key"><b>Run on target</b>You start it; Verify names any failure</li>
   </ol>
 </section>
@@ -45,18 +45,31 @@ description: usp_GenerateRestoreJobs builds one SQL Server Agent restore job for
   <p>Supported: SQL Server 2017 and later, on both servers.</p>
   <details><summary>Show the full script</summary><pre id="src">{% raw %}<code>/*
     ===========================================================================
-    usp_GenerateRestoreJobs                                       Version 1.0
+    usp_GenerateRestoreJobs                                       Version 1.1
     ===========================================================================
     Purpose : Build a SQL Server Agent restore job on a target server from the
               source server's backup history, for a list of databases.
     Author  : Vijay Ausali
     Created : 2026-12-07
-    Docs    : usp_GenerateRestoreJobs documentation (parameters, examples,
-              troubleshooting, post-restore checklist)
+    Docs    : https://vijayausali.github.io/tools/restore-job-generator/
 
     Parameters (only the first two are required)
       @JobName             Agent job name on the target
       @DatabaseList        Databases in run order; space, comma or new-line separated
+      @RestoreTo           What to restore to                         (default NULL)
+                             NULL / ''            latest FULL backup only (as in 1.0)
+                             'LATEST'             full + differential + every log:
+                                                  as current as the backups allow
+                             'YYYY-MM-DD HH:MM'   point in time, e.g. '2026-12-08 14:30'
+                             'YYYY-MM-DD HH:MM:SS' with seconds
+                             'HH:MM'              today at that time
+                           Times are the SOURCE server's local time, 24-hour clock.
+      @BackupFolder        Folder on the target where you copied the backup files.
+                           Each file is looked for there by its original file name.
+                                                                      (default NULL)
+      @BackupPathFrom      Path prefix as recorded on the source, e.g. 'D:\Bak'
+      @BackupPathTo        Replacement prefix, e.g. '\\NAS01\SQLBackups'. Keeps the
+                           rest of the path (subfolders).            (default NULL)
       @TargetLinkedServer  Linked server to the target               (default NULL)
       @CreateJob           1 = create job on target, 0 = script only (default 0)
       @WithReplace         1 = overwrite existing databases          (default 0)
@@ -66,23 +79,33 @@ description: usp_GenerateRestoreJobs builds one SQL Server Agent restore job for
       @JobOwner            Job owner on the target                   (default sa)
 
     Version history
-      1.0  2026-12-07  First version
+      1.0  2026-12-07  First version: latest full backup per database
+      1.1  2026-12-08  @RestoreTo (full + differential + logs, point in time),
+                       @BackupFolder, @BackupPathFrom/@BackupPathTo, log chain
+                       check, file check step, list of files to copy
 
     Install on the SOURCE server (any DBA utility database, e.g. master).
     One call = one SQL Agent restore job on the TARGET.
 
     What it does
       1. Takes your database list (comma, space or new-line separated, in run order).
-      2. Finds the latest FULL backup of each DB taken on THIS server (msdb history),
-         including every stripe of multi-file backups.
-      3. Reads each backup's file list and builds the MOVE clauses
+      2. For each DB, picks backups taken on THIS server (msdb history), every
+         stripe of multi-file backups included:
+           - the latest FULL (finished at or before @RestoreTo when it is a time);
+           - with @RestoreTo: the latest DIFFERENTIAL based on that full, then
+             every LOG backup in LSN order, checking the chain has no gaps.
+      3. Reads each full backup's file list and builds the MOVE clauses
          (same paths as source, or @DataPath / @LogPath if given).
-      4. Builds one Agent job: one step per DB (a failed step moves on to the next),
-         plus a final "Verify" step that fails the job if any DB was not restored
-         from the expected backup and ONLINE, and names those DBs.
+      4. Builds one Agent job:
+           00 Check files : RESTORE LABELONLY on every backup file; stops the
+                            job before any restore if a file is missing or unreadable
+           01..n          : one step per DB (a failed step moves on to the next)
+           99 Verify      : fails the job if any DB was not restored from the
+                            expected last backup and ONLINE, and names those DBs
       5. @CreateJob = 1 -&gt; creates the job on the target through the linked server.
          @CreateJob = 0 -&gt; returns the job script (click the link, run it on target).
-      6. Returns a summary: each DB, its backup, and anything SKIPPED with the reason.
+      6. Returns a summary per DB (what it restores to, which backups, anything
+         SKIPPED with the reason) and the list of backup files the job will read.
 
     The job is never scheduled or started. You start it.
 
@@ -90,12 +113,20 @@ description: usp_GenerateRestoreJobs builds one SQL Server Agent restore job for
       - SQL Server 2017+ on source and target (STRING_AGG).
       - For @CreateJob = 1: linked server to the target with RPC Out enabled,
         mapped to a login that can create Agent jobs on the target (sysadmin).
-      - The target's SQL Agent service account needs read access to the backup share.
+      - The target's SQL Server SERVICE account (the account the Database Engine
+        runs as) needs read access to the backup files. With a virtual account
+        such as NT Service\MSSQLSERVER, grant the target computer account.
+      - Point in time needs the FULL or BULK_LOGGED recovery model and log backups.
+        A log backup that contains bulk-logged changes cannot be stopped inside.
       - Database names must not contain spaces or commas.
 */
 CREATE OR ALTER PROCEDURE dbo.usp_GenerateRestoreJobs
     @JobName            sysname,
     @DatabaseList       nvarchar(max),          -- in the order you want them restored
+    @RestoreTo          varchar(30)   = NULL,   -- NULL = full only, 'LATEST', or a date/time
+    @BackupFolder       nvarchar(260) = NULL,   -- folder on the target holding copied files
+    @BackupPathFrom     nvarchar(260) = NULL,   -- prefix to replace in recorded paths
+    @BackupPathTo       nvarchar(260) = NULL,   -- replacement prefix
     @TargetLinkedServer sysname       = NULL,
     @CreateJob          bit           = 0,      -- 1 = create job on target now
     @WithReplace        bit           = 0,      -- 1 = overwrite existing DBs on target
@@ -123,10 +154,63 @@ BEGIN
         RETURN;
     END;
 
-    SET @DataPath = NULLIF(RTRIM(@DataPath), N'');
-    SET @LogPath  = NULLIF(RTRIM(@LogPath),  N'');
-    IF RIGHT(@DataPath, 1) = N'\' SET @DataPath = LEFT(@DataPath, LEN(@DataPath) - 1);
-    IF RIGHT(@LogPath,  1) = N'\' SET @LogPath  = LEFT(@LogPath,  LEN(@LogPath)  - 1);
+    SET @DataPath       = NULLIF(RTRIM(@DataPath), N'');
+    SET @LogPath        = NULLIF(RTRIM(@LogPath),  N'');
+    SET @BackupFolder   = NULLIF(RTRIM(@BackupFolder), N'');
+    SET @BackupPathFrom = NULLIF(RTRIM(@BackupPathFrom), N'');
+    SET @BackupPathTo   = NULLIF(RTRIM(@BackupPathTo), N'');
+    IF RIGHT(@DataPath, 1)       = N'\' SET @DataPath       = LEFT(@DataPath,       LEN(@DataPath) - 1);
+    IF RIGHT(@LogPath,  1)       = N'\' SET @LogPath        = LEFT(@LogPath,        LEN(@LogPath)  - 1);
+    IF RIGHT(@BackupFolder, 1)   = N'\' SET @BackupFolder   = LEFT(@BackupFolder,   LEN(@BackupFolder) - 1);
+    IF RIGHT(@BackupPathFrom, 1) = N'\' SET @BackupPathFrom = LEFT(@BackupPathFrom, LEN(@BackupPathFrom) - 1);
+    IF RIGHT(@BackupPathTo, 1)   = N'\' SET @BackupPathTo   = LEFT(@BackupPathTo,   LEN(@BackupPathTo) - 1);
+
+    IF @BackupFolder IS NOT NULL AND (@BackupPathFrom IS NOT NULL OR @BackupPathTo IS NOT NULL)
+    BEGIN
+        RAISERROR(N'Use either @BackupFolder, or @BackupPathFrom with @BackupPathTo, not both.', 16, 1);
+        RETURN;
+    END;
+
+    IF (@BackupPathFrom IS NULL AND @BackupPathTo IS NOT NULL) OR (@BackupPathFrom IS NOT NULL AND @BackupPathTo IS NULL)
+    BEGIN
+        RAISERROR(N'@BackupPathFrom and @BackupPathTo must be given together.', 16, 1);
+        RETURN;
+    END;
+
+    /* ---------- 0b. Read @RestoreTo ---------- */
+    DECLARE @Mode varchar(10) = 'FULL',     -- FULL | LATEST | STOPAT
+            @StopAt datetime  = NULL,
+            @rt varchar(30)   = UPPER(LTRIM(RTRIM(ISNULL(@RestoreTo, ''))));
+
+    IF @rt = 'LATEST'
+        SET @Mode = 'LATEST';
+    ELSE IF @rt &lt;&gt; ''
+    BEGIN
+        DECLARE @rtFull varchar(30) =
+            CASE WHEN @rt LIKE '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]' THEN @rt
+                 WHEN @rt LIKE '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]'           THEN @rt + ':00'
+                 WHEN @rt LIKE '[0-9][0-9]:[0-9][0-9]:[0-9][0-9]'                                          THEN CONVERT(char(10), GETDATE(), 120) + ' ' + @rt
+                 WHEN @rt LIKE '[0-9][0-9]:[0-9][0-9]'                                                     THEN CONVERT(char(10), GETDATE(), 120) + ' ' + @rt + ':00'
+            END;
+
+        SET @StopAt = TRY_CONVERT(datetime, @rtFull, 120);   -- style 120 = yyyy-mm-dd hh:mi:ss, independent of language settings
+
+        IF @StopAt IS NULL
+        BEGIN
+            RAISERROR(N'@RestoreTo ''%s'' is not valid. Use ''YYYY-MM-DD HH:MM'' (e.g. ''2026-12-08 14:30''), ''HH:MM'' for today, or ''LATEST''.', 16, 1, @RestoreTo);
+            RETURN;
+        END;
+
+        IF @StopAt &gt; GETDATE()
+        BEGIN
+            RAISERROR(N'@RestoreTo ''%s'' is in the future on this server. Give a time that has already passed.', 16, 1, @RestoreTo);
+            RETURN;
+        END;
+
+        SET @Mode = 'STOPAT';
+    END;
+
+    DECLARE @stopTxt varchar(19) = CONVERT(varchar(19), @StopAt, 126);   -- yyyy-mm-ddThh:mi:ss, language-independent
 
     /* ---------- 1. Parse the database list, keep order ---------- */
     DECLARE @list nvarchar(max) =
@@ -145,50 +229,207 @@ BEGIN
         RETURN;
     END;
 
-    /* ---------- 2. Latest full backup per DB, taken on this server ---------- */
+    /* ---------- 2. Choose the backups for each DB ---------- */
     DECLARE @plan TABLE (
         seq int PRIMARY KEY, db sysname NOT NULL,
-        backup_set_id int NULL, media_set_id int NULL, finish datetime NULL);
+        full_id int NULL, full_finish datetime NULL, full_ckpt numeric(25,0) NULL, full_last numeric(25,0) NULL,
+        diff_id int NULL, diff_finish datetime NULL,
+        log_count int NOT NULL DEFAULT (0), last_finish datetime NULL,
+        status nvarchar(400) NULL, note nvarchar(400) NULL);
 
-    INSERT @plan (seq, db, backup_set_id, media_set_id, finish)
-    SELECT d.seq, d.db, b.backup_set_id, b.media_set_id, b.backup_finish_date
+    -- chain: every backup to restore, in order (1 = full, 2 = differential, 3.. = logs)
+    DECLARE @chain TABLE (
+        seq int NOT NULL, step int NOT NULL, backup_set_id int NOT NULL, media_set_id int NOT NULL,
+        btype char(1) NOT NULL, finish datetime NULL, bulk bit NOT NULL,
+        PRIMARY KEY (seq, step));
+
+    INSERT @plan (seq, db, full_id, full_finish, full_ckpt, full_last)
+    SELECT d.seq, d.db, f.backup_set_id, f.backup_finish_date, f.checkpoint_lsn, f.last_lsn
     FROM @dbs AS d
     OUTER APPLY (
-        SELECT TOP (1) bs.backup_set_id, bs.media_set_id, bs.backup_finish_date
+        SELECT TOP (1) bs.backup_set_id, bs.backup_finish_date, bs.checkpoint_lsn, bs.last_lsn
         FROM msdb.dbo.backupset AS bs
         WHERE bs.database_name = d.db
           AND bs.type = 'D'
-          AND bs.server_name = @@SERVERNAME      -- ignore history from DBs restored here
+          AND bs.server_name = @@SERVERNAME          -- ignore history from DBs restored here
+          AND (@StopAt IS NULL OR bs.backup_finish_date &lt;= @StopAt)
         ORDER BY bs.backup_finish_date DESC, bs.backup_set_id DESC
-    ) AS b;
+    ) AS f;
 
-    /* ---------- 3. Build one RESTORE command per DB ---------- */
+    UPDATE @plan
+    SET status = CASE WHEN @StopAt IS NULL THEN N'SKIPPED: no full backup from this server in msdb'
+                      ELSE N'SKIPPED: no full backup from this server finished before ' + CONVERT(nvarchar(19), @StopAt, 120) END
+    WHERE full_id IS NULL;
+
+    INSERT @chain (seq, step, backup_set_id, media_set_id, btype, finish, bulk)
+    SELECT p.seq, 1, bs.backup_set_id, bs.media_set_id, 'D', bs.backup_finish_date, ISNULL(bs.has_bulk_logged_data, 0)
+    FROM @plan AS p
+    JOIN msdb.dbo.backupset AS bs ON bs.backup_set_id = p.full_id;
+
+    IF @Mode IN ('LATEST', 'STOPAT')
+    BEGIN
+        /* Latest differential based on that full: its database_backup_lsn is the full's checkpoint_lsn. */
+        UPDATE p
+        SET diff_id = d.backup_set_id, diff_finish = d.backup_finish_date
+        FROM @plan AS p
+        CROSS APPLY (
+            SELECT TOP (1) bs.backup_set_id, bs.backup_finish_date
+            FROM msdb.dbo.backupset AS bs
+            WHERE bs.database_name = p.db
+              AND bs.type = 'I'
+              AND bs.server_name = @@SERVERNAME
+              AND bs.database_backup_lsn = p.full_ckpt
+              AND (@StopAt IS NULL OR bs.backup_finish_date &lt;= @StopAt)
+            ORDER BY bs.backup_finish_date DESC, bs.backup_set_id DESC
+        ) AS d
+        WHERE p.full_id IS NOT NULL;
+
+        INSERT @chain (seq, step, backup_set_id, media_set_id, btype, finish, bulk)
+        SELECT p.seq, 2, bs.backup_set_id, bs.media_set_id, 'I', bs.backup_finish_date, ISNULL(bs.has_bulk_logged_data, 0)
+        FROM @plan AS p
+        JOIN msdb.dbo.backupset AS bs ON bs.backup_set_id = p.diff_id;
+
+        /* Walk the log chain in LSN order from the last data backup. */
+        DECLARE @seq int, @db sysname, @baseLast numeric(25,0), @baseFinish datetime,
+                @step int, @nextId int, @nextMedia int, @nextLast numeric(25,0), @nextFinish datetime, @nextBulk bit,
+                @reached bit, @later int;
+
+        DECLARE dbc CURSOR LOCAL FAST_FORWARD FOR
+            SELECT p.seq, p.db FROM @plan AS p WHERE p.full_id IS NOT NULL ORDER BY p.seq;
+        OPEN dbc;
+        FETCH NEXT FROM dbc INTO @seq, @db;
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            SELECT @baseLast = bs.last_lsn, @baseFinish = bs.backup_finish_date, @step = c.step + 1
+            FROM @chain AS c
+            JOIN msdb.dbo.backupset AS bs ON bs.backup_set_id = c.backup_set_id
+            WHERE c.seq = @seq
+              AND c.step = (SELECT MAX(step) FROM @chain WHERE seq = @seq);
+
+            SET @reached = 0;
+
+            -- first log: covers the end of the data backup
+            SELECT TOP (1) @nextId = bs.backup_set_id, @nextMedia = bs.media_set_id, @nextLast = bs.last_lsn,
+                           @nextFinish = bs.backup_finish_date, @nextBulk = ISNULL(bs.has_bulk_logged_data, 0)
+            FROM msdb.dbo.backupset AS bs
+            WHERE bs.database_name = @db AND bs.type = 'L' AND bs.server_name = @@SERVERNAME AND bs.is_copy_only = 0
+              AND bs.first_lsn &lt;= @baseLast AND bs.last_lsn &gt; @baseLast
+            ORDER BY bs.backup_finish_date, bs.backup_set_id;
+            IF @@ROWCOUNT = 0 SET @nextId = NULL;
+
+            WHILE @nextId IS NOT NULL
+            BEGIN
+                INSERT @chain (seq, step, backup_set_id, media_set_id, btype, finish, bulk)
+                VALUES (@seq, @step, @nextId, @nextMedia, 'L', @nextFinish, @nextBulk);
+                SET @step += 1;
+                SET @baseLast = @nextLast;
+
+                IF @StopAt IS NOT NULL AND @nextFinish &gt;= @StopAt
+                BEGIN
+                    SET @reached = 1;
+                    BREAK;
+                END;
+
+                -- next log starts where this one ended
+                SELECT TOP (1) @nextId = bs.backup_set_id, @nextMedia = bs.media_set_id, @nextLast = bs.last_lsn,
+                               @nextFinish = bs.backup_finish_date, @nextBulk = ISNULL(bs.has_bulk_logged_data, 0)
+                FROM msdb.dbo.backupset AS bs
+                WHERE bs.database_name = @db AND bs.type = 'L' AND bs.server_name = @@SERVERNAME AND bs.is_copy_only = 0
+                  AND bs.first_lsn = @baseLast
+                ORDER BY bs.backup_finish_date, bs.backup_set_id;
+                IF @@ROWCOUNT = 0 SET @nextId = NULL;
+            END;
+
+            -- log backups of this database that the chain did not reach
+            SELECT @later = COUNT(*)
+            FROM msdb.dbo.backupset AS bs
+            WHERE bs.database_name = @db AND bs.type = 'L' AND bs.server_name = @@SERVERNAME AND bs.is_copy_only = 0
+              AND bs.first_lsn &gt; @baseLast;
+
+            UPDATE @plan
+            SET log_count = (SELECT COUNT(*) FROM @chain WHERE seq = @seq AND btype = 'L'),
+                status = CASE
+                    WHEN @Mode = 'STOPAT' AND @reached = 0 AND @later &gt; 0
+                        THEN N'SKIPPED: gap in the log backup chain before ' + CONVERT(nvarchar(19), @StopAt, 120)
+                    WHEN @Mode = 'STOPAT' AND @reached = 0
+                        THEN N'SKIPPED: no log backup reaches ' + CONVERT(nvarchar(19), @StopAt, 120) + N' yet (or the database has no log backups)'
+                    WHEN @Mode = 'LATEST' AND @later &gt; 0
+                        THEN N'SKIPPED: gap in the log backup chain; later log backups cannot be applied'
+                    ELSE NULL END,
+                note = CASE
+                    WHEN @Mode = 'LATEST' AND NOT EXISTS (SELECT 1 FROM @chain WHERE seq = @seq AND btype = 'L')
+                        THEN N'No log backups after the last full/differential (SIMPLE recovery?): restored to that backup'
+                    WHEN @Mode = 'STOPAT' AND EXISTS (SELECT 1 FROM @chain WHERE seq = @seq AND btype = 'L' AND bulk = 1
+                                                       AND step = (SELECT MAX(step) FROM @chain WHERE seq = @seq))
+                        THEN N'WARNING: the last log contains bulk-logged changes, so SQL Server cannot stop inside it; it will restore to the end of that log or fail'
+                    ELSE NULL END
+            WHERE seq = @seq;
+
+            FETCH NEXT FROM dbc INTO @seq, @db;
+        END;
+        CLOSE dbc;
+        DEALLOCATE dbc;
+    END;
+
+    -- Skipped databases get no restore at all
+    DELETE c FROM @chain AS c JOIN @plan AS p ON p.seq = c.seq WHERE p.status IS NOT NULL;
+
+    UPDATE p SET last_finish = c.finish
+    FROM @plan AS p
+    JOIN @chain AS c ON c.seq = p.seq AND c.step = (SELECT MAX(step) FROM @chain WHERE seq = p.seq);
+
+    /* ---------- 3. Backup files, with the path the TARGET will read ---------- */
+    DECLARE @files TABLE (seq int NOT NULL, step int NOT NULL, family int NOT NULL, device_type int NULL,
+                          src_path nvarchar(260) NOT NULL, path nvarchar(520) NOT NULL);
+
+    INSERT @files (seq, step, family, device_type, src_path, path)
+    SELECT c.seq, c.step, mf.family_sequence_number, mf.device_type, mf.physical_device_name,
+           CASE
+               WHEN mf.device_type = 9 THEN mf.physical_device_name                         -- URL: unchanged
+               WHEN @BackupFolder IS NOT NULL THEN @BackupFolder + N'\' + fn.name
+               WHEN @BackupPathFrom IS NOT NULL
+                    AND UPPER(LEFT(mf.physical_device_name, LEN(@BackupPathFrom))) = UPPER(@BackupPathFrom)
+                   THEN @BackupPathTo + SUBSTRING(mf.physical_device_name, LEN(@BackupPathFrom) + 1, 520)
+               ELSE mf.physical_device_name
+           END
+    FROM @chain AS c
+    JOIN msdb.dbo.backupmediafamily AS mf ON mf.media_set_id = c.media_set_id AND mf.mirror = 0
+    CROSS APPLY (SELECT CASE WHEN CHARINDEX(N'\', mf.physical_device_name) &gt; 0
+                             THEN RIGHT(mf.physical_device_name, CHARINDEX(N'\', REVERSE(mf.physical_device_name)) - 1)
+                             WHEN CHARINDEX(N'/', mf.physical_device_name) &gt; 0
+                             THEN RIGHT(mf.physical_device_name, CHARINDEX(N'/', REVERSE(mf.physical_device_name)) - 1)
+                             ELSE mf.physical_device_name END AS name) AS fn;
+
+    /* ---------- 4. Build the RESTORE commands per DB ---------- */
     DECLARE @steps TABLE (seq int PRIMARY KEY, db sysname NOT NULL, files int, cmd nvarchar(max));
 
-    INSERT @steps (seq, db, files, cmd)
-    SELECT p.seq, p.db, mv.files,
-           N'RESTORE DATABASE ' + QUOTENAME(p.db) + @crlf +
+    -- one RESTORE statement per backup in the chain
+    DECLARE @stmts TABLE (seq int NOT NULL, step int NOT NULL, stmt nvarchar(max) NOT NULL, PRIMARY KEY (seq, step));
+
+    INSERT @stmts (seq, step, stmt)
+    SELECT c.seq, c.step,
+           CASE WHEN c.btype = 'L' THEN N'RESTORE LOG ' ELSE N'RESTORE DATABASE ' END + QUOTENAME(p.db) + @crlf +
            N'FROM ' + dev.list + @crlf +
-           N'WITH RECOVERY, STATS = 10' +
-           CASE WHEN @WithReplace = 1 THEN N', REPLACE' ELSE N'' END + @crlf +
-           mv.list + N';' +
-           CASE WHEN @RunCheckDB = 1
-                THEN @crlf + N'DBCC CHECKDB (' + QUOTENAME(p.db) + N') WITH NO_INFOMSGS, ALL_ERRORMSGS;'
-                ELSE N'' END
-    FROM @plan AS p
+           N'WITH ' +
+           CASE WHEN @Mode = 'FULL' THEN N'RECOVERY'
+                WHEN c.btype = 'L' AND @Mode = 'STOPAT' THEN N'NORECOVERY, STOPAT = ''' + @stopTxt + N''''
+                ELSE N'NORECOVERY' END +
+           N', STATS = 10' +
+           CASE WHEN c.btype = 'D' AND @WithReplace = 1 THEN N', REPLACE' ELSE N'' END +
+           CASE WHEN c.btype = 'D' THEN @crlf + ISNULL(mv.list, N'') ELSE N'' END + N';'
+    FROM @chain AS c
+    JOIN @plan AS p ON p.seq = c.seq
     CROSS APPLY (
         SELECT STRING_AGG(CAST(
-                   CASE WHEN mf.device_type = 9 THEN N'URL = N''' ELSE N'DISK = N''' END +
-                   REPLACE(mf.physical_device_name, N'''', N'''''') + N''''
+                   CASE WHEN f.device_type = 9 THEN N'URL = N''' ELSE N'DISK = N''' END +
+                   REPLACE(f.path, N'''', N'''''') + N''''
                AS nvarchar(max)), N', ')
-               WITHIN GROUP (ORDER BY mf.family_sequence_number) AS list
-        FROM msdb.dbo.backupmediafamily AS mf
-        WHERE mf.media_set_id = p.media_set_id
-          AND mf.mirror = 0
+               WITHIN GROUP (ORDER BY f.family) AS list
+        FROM @files AS f
+        WHERE f.seq = c.seq AND f.step = c.step
     ) AS dev
-    CROSS APPLY (
-        SELECT COUNT(*) AS files,
-               STRING_AGG(CAST(
+    OUTER APPLY (
+        SELECT STRING_AGG(CAST(
                    N'   , MOVE N''' + REPLACE(bf.logical_name, N'''', N'''''') + N''' TO N''' +
                    REPLACE(
                        CASE
@@ -204,28 +445,76 @@ BEGIN
         CROSS APPLY (SELECT CASE WHEN CHARINDEX(N'\', bf.physical_name) &gt; 0
                                  THEN RIGHT(bf.physical_name, CHARINDEX(N'\', REVERSE(bf.physical_name)) - 1)
                                  ELSE bf.physical_name END AS name) AS fn
-        WHERE bf.backup_set_id = p.backup_set_id
+        WHERE bf.backup_set_id = c.backup_set_id
           AND bf.is_present = 1
-    ) AS mv
-    WHERE p.backup_set_id IS NOT NULL;
+          AND c.btype = 'D'
+    ) AS mv;
+
+    INSERT @steps (seq, db, files, cmd)
+    SELECT p.seq, p.db,
+           (SELECT COUNT(*) FROM msdb.dbo.backupfile AS bf WHERE bf.backup_set_id = p.full_id AND bf.is_present = 1),
+           N'BEGIN TRY' + @crlf +
+           (SELECT STRING_AGG(s.stmt, @crlf) WITHIN GROUP (ORDER BY s.step) FROM @stmts AS s WHERE s.seq = p.seq) +
+           CASE WHEN @Mode = 'FULL' THEN N''
+                ELSE @crlf + N'RESTORE DATABASE ' + QUOTENAME(p.db) + N' WITH RECOVERY;' END +
+           CASE WHEN @RunCheckDB = 1
+                THEN @crlf + N'DBCC CHECKDB (' + QUOTENAME(p.db) + N') WITH NO_INFOMSGS, ALL_ERRORMSGS;'
+                ELSE N'' END + @crlf +
+           N'END TRY' + @crlf +
+           N'BEGIN CATCH' + @crlf +
+           N'    THROW;   -- fail this step; the job moves on to the next database' + @crlf +
+           N'END CATCH;'
+    FROM @plan AS p
+    WHERE p.status IS NULL;
 
     IF NOT EXISTS (SELECT 1 FROM @steps)
     BEGIN
-        SELECT seq, db AS DatabaseName, N'SKIPPED: no full backup from this server in msdb' AS Status
+        SELECT seq, db AS DatabaseName, status AS Status
         FROM @plan ORDER BY seq;
-        RAISERROR(N'None of the listed databases has a full backup on this server. No job built.', 16, 1);
+        RAISERROR(N'None of the listed databases can be restored as asked. No job built. See the Status column.', 16, 1);
         RETURN;
     END;
 
-    /* ---------- 4. Build the Verify step ---------- */
+    /* ---------- 5. Check-files step and Verify step ---------- */
+    DECLARE @fileVals nvarchar(max) = (
+        SELECT STRING_AGG(CAST(N'(N''' + REPLACE(x.path, N'''', N'''''') + N''')' AS nvarchar(max)), N',' + @crlf + N'        ')
+        FROM (SELECT DISTINCT f.path FROM @files AS f
+              JOIN @plan AS p ON p.seq = f.seq
+              WHERE p.status IS NULL AND ISNULL(f.device_type, 2) &lt;&gt; 9) AS x);
+
+    DECLARE @check nvarchar(max) =
+N'DECLARE @f nvarchar(520), @bad nvarchar(max) = N'''', @sql nvarchar(max);
+DECLARE c CURSOR LOCAL FAST_FORWARD FOR SELECT p FROM (VALUES ' + ISNULL(@fileVals, N'(NULL)') + N'
+     ) AS v(p) WHERE p IS NOT NULL;
+OPEN c; FETCH NEXT FROM c INTO @f;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+    BEGIN TRY
+        SET @sql = N''RESTORE LABELONLY FROM DISK = N'''''' + REPLACE(@f, N'''''''', N'''''''''''') + N'''''''';
+        EXEC (@sql);   -- reads only the media header of each file
+    END TRY
+    BEGIN CATCH
+        SET @bad += @f + N'' ('' + ERROR_MESSAGE() + N'')'' + CHAR(13) + CHAR(10);
+    END CATCH;
+    FETCH NEXT FROM c INTO @f;
+END;
+CLOSE c; DEALLOCATE c;
+IF @bad &lt;&gt; N''''
+BEGIN
+    PRINT N''Backup files the SQL Server service cannot read:'' + CHAR(13) + CHAR(10) + @bad;
+    RAISERROR(N''One or more backup files are missing or unreadable. No database was restored. See the step output.'', 16, 1);
+END
+ELSE
+    PRINT N''All backup files found and readable.'';';
+
     DECLARE @vals nvarchar(max) = (
         SELECT STRING_AGG(CAST(
                    N'(N''' + REPLACE(p.db, N'''', N'''''') + N''', ''' +
-                   CONVERT(nvarchar(30), p.finish, 126) + N''')'
+                   CONVERT(nvarchar(30), p.last_finish, 126) + N''')'
                AS nvarchar(max)), N',' + @crlf + N'        ')
                WITHIN GROUP (ORDER BY p.seq)
         FROM @plan AS p
-        WHERE p.backup_set_id IS NOT NULL);
+        WHERE p.status IS NULL);
 
     DECLARE @verify nvarchar(max) =
 N'DECLARE @bad nvarchar(4000);
@@ -243,21 +532,31 @@ WHERE NOT EXISTS (
 IF @bad IS NOT NULL
     RAISERROR(N''Restore NOT confirmed for: %s'', 16, 1, @bad);
 ELSE
-    PRINT N''All databases restored from the expected backup and ONLINE.'';';
+    PRINT N''All databases restored from the expected backups and ONLINE.'';';
 
-    /* ---------- 5. Build the job script (single batch) ---------- */
+    /* ---------- 6. Build the job script (single batch) ---------- */
     DECLARE @j nvarchar(300) = REPLACE(@JobName, N'''', N'''''');
     DECLARE @dbCount int = (SELECT COUNT(*) FROM @steps);
+    DECLARE @what nvarchar(200) = CASE @Mode WHEN 'FULL'   THEN N'full backups'
+                                             WHEN 'LATEST' THEN N'full, differential and log backups (latest)'
+                                             ELSE N'backups, stopped at ' + CONVERT(nvarchar(19), @StopAt, 120) END;
 
     DECLARE @script nvarchar(max) =
         N'-- Job ' + @JobName + N' generated on ' + @@SERVERNAME + N' at ' +
-        CONVERT(nvarchar(19), SYSDATETIME(), 120) + @crlf +
+        CONVERT(nvarchar(19), SYSDATETIME(), 120) + N' by usp_GenerateRestoreJobs 1.1' + @crlf +
         N'IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = N''' + @j + N''')' + @crlf +
         N'    EXEC msdb.dbo.sp_delete_job @job_name = N''' + @j + N''';' + @crlf +
         N'EXEC msdb.dbo.sp_add_job @job_name = N''' + @j + N''', @enabled = 1, ' +
         N'@owner_login_name = N''' + REPLACE(@JobOwner, N'''', N'''''') + N''', ' +
         N'@description = N''Restore of ' + CAST(@dbCount AS nvarchar(10)) +
-        N' databases from ' + REPLACE(@@SERVERNAME, N'''', N'''''') + N' full backups'';' + @crlf;
+        N' databases from ' + REPLACE(@@SERVERNAME, N'''', N'''''') + N' ' + REPLACE(@what, N'''', N'''''') + N''';' + @crlf;
+
+    IF @fileVals IS NOT NULL
+        SET @script +=
+            N'EXEC msdb.dbo.sp_add_jobstep @job_name = N''' + @j + N''', ' +
+            N'@step_name = N''00 Check backup files'', @subsystem = N''TSQL'', @database_name = N''master'', ' +
+            N'@on_success_action = 3, @on_fail_action = 2, ' +
+            N'@command = N''' + REPLACE(@check, N'''', N'''''') + N''';' + @crlf;
 
     SELECT @script += STRING_AGG(CAST(
             N'EXEC msdb.dbo.sp_add_jobstep @job_name = N''' + @j + N''', ' +
@@ -276,7 +575,7 @@ ELSE
         N'@command = N''' + REPLACE(@verify, N'''', N'''''') + N''';' + @crlf +
         N'EXEC msdb.dbo.sp_add_jobserver @job_name = N''' + @j + N''', @server_name = N''(local)'';' + @crlf;
 
-    /* ---------- 6. Create on target, or hand back the script ---------- */
+    /* ---------- 7. Create on target, or hand back the script ---------- */
     DECLARE @result nvarchar(100) = N'Script only: run it on the target';
 
     IF @CreateJob = 1
@@ -286,17 +585,33 @@ ELSE
         SET @result = N'Job created on ' + @TargetLinkedServer;
     END;
 
-    /* ---------- 7. Summary ---------- */
+    /* ---------- 8. Summary ---------- */
     SELECT p.seq,
            p.db AS DatabaseName,
-           CASE WHEN p.backup_set_id IS NULL
-                THEN N'SKIPPED: no full backup from this server in msdb'
-                ELSE N'Step added' END AS Status,
-           p.finish AS BackupFinished,
-           s.files  AS FilesMoved
+           ISNULL(p.status, N'Step added') AS Status,
+           CASE WHEN p.status IS NOT NULL THEN NULL
+                WHEN @Mode = 'FULL'   THEN N'End of full backup ' + CONVERT(nvarchar(19), p.full_finish, 120)
+                WHEN @Mode = 'LATEST' THEN N'End of last backup ' + CONVERT(nvarchar(19), p.last_finish, 120)
+                ELSE CONVERT(nvarchar(19), @StopAt, 120) END AS RestoresTo,
+           p.full_finish AS FullFinished,
+           p.diff_finish AS DiffFinished,
+           CASE WHEN p.status IS NULL THEN p.log_count END AS LogBackups,
+           s.files AS FilesMoved,
+           p.note AS Note
     FROM @plan AS p
     LEFT JOIN @steps AS s ON s.seq = p.seq
     ORDER BY p.seq;
+
+    -- Every backup file the job will read, in restore order: copy these if you use @BackupFolder
+    SELECT p.db AS DatabaseName, f.step AS RestoreOrder,
+           CASE c.btype WHEN 'D' THEN N'Full' WHEN 'I' THEN N'Differential' ELSE N'Log' END AS BackupType,
+           c.finish AS BackupFinished, f.family AS Stripe,
+           f.src_path AS PathOnSource, f.path AS PathTargetReads
+    FROM @files AS f
+    JOIN @chain AS c ON c.seq = f.seq AND c.step = f.step
+    JOIN @plan  AS p ON p.seq = f.seq
+    WHERE p.status IS NULL
+    ORDER BY p.seq, f.step, f.family;
 
     SELECT @JobName AS JobName, @dbCount AS DatabasesInJob, @result AS Result,
            (SELECT @script AS [processing-instruction(JobScript)] FOR XML PATH(''), TYPE) AS JobScript_ClickToOpen;
@@ -305,29 +620,47 @@ GO
 
 /* ============================ USAGE ============================
 
--- Option A: create the jobs on the target directly (needs linked server with RPC Out)
+-- A. Latest full backup only (same as 1.0)
 EXEC dbo.usp_GenerateRestoreJobs
-     @JobName            = N'Restore_Group1_Core',
-     @DatabaseList       = N'SalesDb OrdersDb OrdersDb_Archive InventoryDb
-                             CustomerDb BillingDb',
+     @JobName      = N'Refresh_SalesDb',
+     @DatabaseList = N'SalesDb OrdersDb';
+
+-- B. As current as possible: full + differential + every log backup
+EXEC dbo.usp_GenerateRestoreJobs
+     @JobName      = N'Restore_Latest',
+     @DatabaseList = N'SalesDb OrdersDb',
+     @RestoreTo    = 'LATEST';
+
+-- C. Point in time (source server time, 24-hour clock)
+EXEC dbo.usp_GenerateRestoreJobs
+     @JobName      = N'Restore_Before_Bad_Change',
+     @DatabaseList = N'SalesDb',
+     @RestoreTo    = '2026-12-08 14:30';
+
+-- D. Backup files copied to one folder on the target
+EXEC dbo.usp_GenerateRestoreJobs
+     @JobName      = N'Restore_From_Copied_Files',
+     @DatabaseList = N'SalesDb OrdersDb',
+     @RestoreTo    = 'LATEST',
+     @BackupFolder = N'E:\Backups\';
+
+-- E. Backups recorded on a local drive, now on the NAS with the same subfolders
+EXEC dbo.usp_GenerateRestoreJobs
+     @JobName        = N'Restore_From_NAS',
+     @DatabaseList   = N'SalesDb',
+     @BackupPathFrom = N'D:\Bak',
+     @BackupPathTo   = N'\\NAS01\SQLBackups';
+
+-- F. Create the job directly on the target (linked server with RPC Out)
+EXEC dbo.usp_GenerateRestoreJobs
+     @JobName            = N'Restore_Group1',
+     @DatabaseList       = N'SalesDb OrdersDb',
+     @RestoreTo          = 'LATEST',
      @TargetLinkedServer = N'TARGET_SERVER',
      @CreateJob          = 1;
-
-EXEC dbo.usp_GenerateRestoreJobs
-     @JobName            = N'Restore_Group2_Reporting',
-     @DatabaseList       = N'ReportingDb ExportDb HangfireDb
-                             ReportServer ReportServerTempDB',
-     @TargetLinkedServer = N'TARGET_SERVER',
-     @CreateJob          = 1;
-
--- Option B: no linked server. Run without @CreateJob, click JobScript_ClickToOpen,
---           copy the script and run it on the target.
-EXEC dbo.usp_GenerateRestoreJobs
-     @JobName      = N'Restore_Group1_Core',
-     @DatabaseList = N'SalesDb OrdersDb ...';
 
 -- Then on the target:
--- EXEC msdb.dbo.sp_start_job @job_name = N'Restore_Group1_Core';
+-- EXEC msdb.dbo.sp_start_job @job_name = N'Restore_Group1';
 */
 </code>{% endraw %}</pre></details>
 </section>
@@ -337,89 +670,199 @@ EXEC dbo.usp_GenerateRestoreJobs
   <p>On the source, the procedure only reads <code>msdb</code> and builds a job. No data moves until someone starts that job on the target.</p>
   <ol>
     <li>Splits <code>@DatabaseList</code> into names, keeping your order.</li>
-    <li>For each name, finds the latest full backup in <code>msdb.dbo.backupset</code> taken on this server. Rows left by databases restored onto the source are ignored.</li>
-    <li>Collects every file of that backup from <code>msdb.dbo.backupmediafamily</code>, so a backup split into many files is restored from all of them.</li>
+    <li>For each name, finds the latest full backup in <code>msdb.dbo.backupset</code> taken on this server (with <code>@RestoreTo</code> set to a time: the latest full that finished before it). Rows left by databases restored onto the source are ignored.</li>
+    <li>With <code>@RestoreTo</code>, adds the latest differential based on that full, then every log backup in order. It follows the log sequence numbers from one log to the next, so a missing log is found now, not halfway through the restore. Copy-only log backups are not part of the chain and are skipped.</li>
+    <li>Collects every file of those backups from <code>msdb.dbo.backupmediafamily</code>, so a backup split into many files is restored from all of them. With <code>@BackupFolder</code> or <code>@BackupPathFrom</code> / <code>@BackupPathTo</code>, it changes each path to where the target will find the file.</li>
     <li>Reads the backup's own file list from <code>msdb.dbo.backupfile</code> and writes one <code>MOVE</code> per data and log file: to the source path, or to <code>@DataPath</code> / <code>@LogPath</code>.</li>
-    <li>Builds the job: one step per database, then a step named <code>99 Verify all restores</code>.</li>
+    <li>Builds the job: <code>00 Check backup files</code> (reads the header of every file and stops the job before any restore if one is missing or unreadable), one step per database, then <code>99 Verify all restores</code>.</li>
     <li>Creates the job on the target through the linked server (<code>@CreateJob = 1</code>), or returns the script for you to run there.</li>
   </ol>
-  <p>On the target, a failed step does not stop the job: it moves on to the next database. The Verify step then checks that each database was restored from the exact backup the job planned and is <code>ONLINE</code>. If any is not, the job fails and its message names those databases.</p>
+  <p>On the target, a failed step does not stop the job: it moves on to the next database. The Verify step then checks that each database was restored up to the last backup the job planned and is <code>ONLINE</code>. If any is not, the job fails and its message names those databases.</p>
 </section>
 
-<style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px}.prm p{margin:4px 0}.prm .map{color:var(--muted);font-size:15px}</style>
+<style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px;margin-top:40px;padding-top:10px;border-top:1px solid var(--line)}.prm p{margin:6px 0}.prm .map{color:var(--muted);font-size:15px}.prm .def{font-size:15px}.prm .def b{color:var(--ink)}.ptable td:first-child{white-space:nowrap}</style>
 <section id="parameters" class="prm">
   <h2>Parameters</h2>
-  <p>Only <code>@JobName</code> and <code>@DatabaseList</code> are required. Every other parameter has a safe default, so a call names only what it changes.</p>
+  <p>Only <code>@JobName</code> and <code>@DatabaseList</code> are required. Every other parameter has a default, so a call names only what it changes. Values are not case-sensitive (<code>'latest'</code> works as well as <code>'LATEST'</code>).</p>
+  <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+  <tr><td><a href="#JobName">@JobName</a></td><td>sysname</td><td>(required)</td><td>Name of the Agent job on the target</td></tr>
+  <tr><td><a href="#DatabaseList">@DatabaseList</a></td><td>nvarchar(max)</td><td>(required)</td><td>Databases to restore, in run order</td></tr>
+  <tr><td><a href="#RestoreTo">@RestoreTo</a></td><td>varchar(30)</td><td>NULL</td><td>Full only, latest, or a point in time</td></tr>
+  <tr><td><a href="#BackupFolder">@BackupFolder</a></td><td>nvarchar(260)</td><td>NULL</td><td>Folder on the target holding copied backup files</td></tr>
+  <tr><td><a href="#BackupPathFrom">@BackupPathFrom</a></td><td>nvarchar(260)</td><td>NULL</td><td>Path prefix to replace in recorded backup paths</td></tr>
+  <tr><td><a href="#BackupPathTo">@BackupPathTo</a></td><td>nvarchar(260)</td><td>NULL</td><td>Replacement path prefix</td></tr>
+  <tr><td><a href="#TargetLinkedServer">@TargetLinkedServer</a></td><td>sysname</td><td>NULL</td><td>Linked server to the target</td></tr>
+  <tr><td><a href="#CreateJob">@CreateJob</a></td><td>bit</td><td>0</td><td>Create the job now, or return the script</td></tr>
+  <tr><td><a href="#WithReplace">@WithReplace</a></td><td>bit</td><td>0</td><td>Overwrite existing databases</td></tr>
+  <tr><td><a href="#RunCheckDB">@RunCheckDB</a></td><td>bit</td><td>0</td><td>Integrity check after each restore</td></tr>
+  <tr><td><a href="#DataPath">@DataPath</a></td><td>nvarchar(260)</td><td>NULL</td><td>Folder for data files on the target</td></tr>
+  <tr><td><a href="#LogPath">@LogPath</a></td><td>nvarchar(260)</td><td>NULL</td><td>Folder for log files on the target</td></tr>
+  <tr><td><a href="#JobOwner">@JobOwner</a></td><td>sysname</td><td>sa</td><td>Owner of the Agent job</td></tr></tbody></table>
 
-  <h3>JobName</h3>
-  <p>Name of the SQL Server Agent job on the target. If a job with this name already exists there, it is deleted and created again.</p>
+  <h3 id="JobName">JobName</h3>
+  <p>Name of the SQL Server Agent job created on the target.</p>
   <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
-  <tr><td>Any job name</td><td>Required. Use one name per group, for example <code>Restore_Group1_Core</code>.</td></tr></tbody></table>
+  <tr><td>Any job name</td><td>Required. Use one name per group of databases, for example <code>Restore_Group1_Core</code>.</td></tr></tbody></table>
+  <p class="def">No default; required.</p>
+  <p class="map">If a job with this name already exists on the target, it is deleted and created again (<code>sp_delete_job</code>, then <code>sp_add_job</code>).</p>
 
-  <h3>DatabaseList</h3>
-  <p>The databases to restore, in the order the job should restore them. Separate names with spaces, commas or new lines, so a column pasted from Excel works as it is.</p>
+  <h3 id="DatabaseList">DatabaseList</h3>
+  <p>The databases to restore, in the order the job restores them.</p>
   <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
-  <tr><td><code>N'Db1 Db2 Db3'</code></td><td>Required. One job step per database, in this order.</td></tr></tbody></table>
-  <p class="map">A name with no full backup from this server is reported as <code>SKIPPED</code> and left out of the job. Names containing spaces or commas are not supported.</p>
+  <tr><td><code>N'SalesDb OrdersDb'</code></td><td>Names separated by spaces.</td></tr>
+  <tr><td><code>N'SalesDb, OrdersDb'</code></td><td>Names separated by commas.</td></tr>
+  <tr><td>Names on separate lines</td><td>A column pasted from Excel or a query result works as it is.</td></tr></tbody></table>
+  <p class="def">No default; required.</p>
+  <p class="map">One job step per database, numbered <code>01</code>, <code>02</code>, … in this order. A database that cannot be restored as asked is reported as <code>SKIPPED</code> with the reason (no full backup from this server, a gap in the log chain, no log backup reaching the time yet) and left out of the job. Names containing spaces or commas are not supported.</p>
 
-  <h3>TargetLinkedServer</h3>
+  <h3 id="RestoreTo">RestoreTo</h3>
+  <p>How far to bring each database: only the latest full backup, as current as the backups allow, or an exact moment.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>Latest full backup only, restored <code>WITH RECOVERY</code>. Differential and log backups are not used.</td></tr>
+  <tr><td><code>'LATEST'</code></td><td>Latest full backup, its latest differential, then every log backup in order. The database is as current as the last log backup.</td></tr>
+  <tr><td><code>'YYYY-MM-DD HH:MM'</code></td><td>Point in time, for example <code>'2026-12-08 14:30'</code>. Uses the latest full and differential finished before that time, then the logs up to it.</td></tr>
+  <tr><td><code>'YYYY-MM-DD HH:MM:SS'</code></td><td>Point in time with seconds, for example <code>'2026-12-08 14:29:45'</code>.</td></tr>
+  <tr><td><code>'HH:MM'</code> or <code>'HH:MM:SS'</code></td><td>Today at that time, for example <code>'14:30'</code>.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b> (full backup only, as in version 1.0).</p>
+  <p class="map">Times are the source server's local time on a 24-hour clock, the clock <code>msdb</code> records backup times in. Dates must be year-month-day: it is the only order SQL Server reads the same way on every language setting. Any other format, or a time in the future, is rejected before a job is built. With a time, every <code>RESTORE LOG</code> gets the same <code>STOPAT</code>, and the job ends with <code>RESTORE DATABASE … WITH RECOVERY</code>. Point in time needs the full or bulk-logged recovery model with log backups. A log backup that contains bulk-logged changes cannot be stopped inside; the summary's <code>Note</code> column warns when that applies. Copy-only log backups are not part of the log chain and are skipped.</p>
+<pre>{% raw %}<code>@RestoreTo = 'LATEST'
+@RestoreTo = '2026-12-08 14:30'
+@RestoreTo = '14:30'</code>{% endraw %}</pre>
+
+  <h3 id="BackupFolder">BackupFolder</h3>
+  <p>The folder on the target where you copied the backup files. Every file is read from this folder by its original file name.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>Read each file from the path recorded on the source.</td></tr>
+  <tr><td>Local folder, for example <code>N'E:\Backups\'</code></td><td>Read every file from this folder on the target.</td></tr>
+  <tr><td>Network folder, for example <code>N'\\NAS01\Restore\'</code></td><td>Read every file from this share.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">The trailing backslash is optional. Copy files without renaming them, all into this one folder. The second result set lists every file the job needs. Cannot be combined with <code>@BackupPathFrom</code> / <code>@BackupPathTo</code>.</p>
+<pre>{% raw %}<code>Recorded on source : \\NAS01\SQLBackups\SalesDb\SalesDb_FULL_20261207.bak
+@BackupFolder      : E:\Backups\
+Job reads          : E:\Backups\SalesDb_FULL_20261207.bak</code>{% endraw %}</pre>
+
+  <h3 id="BackupPathFrom">BackupPathFrom</h3>
+  <p>The start of the backup path as the source recorded it, to be replaced by <code>@BackupPathTo</code>. Use it when the files are somewhere else, with the same subfolders.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>No path change.</td></tr>
+  <tr><td>Path prefix, for example <code>N'D:\Bak'</code> or <code>N'Z:\SQLBackups'</code></td><td>Paths that start with this text are changed. Others are left as recorded.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">Must be given together with <code>@BackupPathTo</code>. The match ignores upper and lower case. Typical cases: backups written to a mapped drive letter that the target does not have, or to a local drive and then copied to the NAS.</p>
+
+  <h3 id="BackupPathTo">BackupPathTo</h3>
+  <p>The path that replaces <code>@BackupPathFrom</code>. The rest of the path, including subfolders, is kept.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>No path change.</td></tr>
+  <tr><td>Path, for example <code>N'\\NAS01\SQLBackups'</code></td><td>Replaces the matching start of each recorded path.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+<pre>{% raw %}<code>Recorded on source : D:\Bak\SalesDb\LOG\SalesDb_LOG_20261208_1415.trn
+@BackupPathFrom    : D:\Bak
+@BackupPathTo      : \\NAS01\SQLBackups
+Job reads          : \\NAS01\SQLBackups\SalesDb\LOG\SalesDb_LOG_20261208_1415.trn</code>{% endraw %}</pre>
+
+  <h3 id="TargetLinkedServer">TargetLinkedServer</h3>
   <p>The linked server on the source that points to the target. Used only with <code>@CreateJob = 1</code>.</p>
   <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
-  <tr><td>NULL</td><td>No linked server. This is the default.</td></tr>
-  <tr><td>Linked server name</td><td>The job is created on this server. RPC Out must be enabled.</td></tr></tbody></table>
+  <tr><td>NULL</td><td>No linked server.</td></tr>
+  <tr><td>Linked server name</td><td>The job is created on this server. RPC Out must be enabled, and the linked server login must be able to create Agent jobs there (sysadmin).</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">Runs the job script with <code>EXEC (…) AT [linked server]</code>.</p>
 
-  <h3>CreateJob</h3>
+  <h3 id="CreateJob">CreateJob</h3>
   <p>Create the job on the target now, or only return the script.</p>
   <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
-  <tr><td>0</td><td>Create nothing. Return the job script to run on the target by hand. This is the default.</td></tr>
+  <tr><td>0</td><td>Create nothing. Return the job script; click <code>JobScript_ClickToOpen</code> and run it on the target.</td></tr>
   <tr><td>1</td><td>Create the job on the target through <code>@TargetLinkedServer</code>.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+  <p class="map">Either way, the job is never scheduled or started. You start it.</p>
 
-  <h3>WithReplace</h3>
+  <h3 id="WithReplace">WithReplace</h3>
   <p>Allow a restore to overwrite a database of the same name on the target.</p>
   <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
-  <tr><td>0</td><td>Do not overwrite. That database's step fails and the job moves on. This is the default.</td></tr>
+  <tr><td>0</td><td>Do not overwrite. That database's step fails and the job moves on.</td></tr>
   <tr><td>1</td><td>Overwrite the existing database, without a prompt.</td></tr></tbody></table>
-  <p class="map">Uses the <code>REPLACE</code> option of the <code>RESTORE</code> command.</p>
+  <p class="def">The default is <b>0</b>.</p>
+  <p class="map">Adds <code>REPLACE</code> to the <code>RESTORE DATABASE</code> of the full backup.</p>
 
-  <h3>RunCheckDB</h3>
-  <p>Check each database's integrity right after it is restored.</p>
+  <h3 id="RunCheckDB">RunCheckDB</h3>
+  <p>Check each database's integrity right after it is restored and recovered.</p>
   <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
-  <tr><td>0</td><td>No check. This is the default.</td></tr>
+  <tr><td>0</td><td>No check.</td></tr>
   <tr><td>1</td><td>Run an integrity check after each restore. Adds time roughly in line with database size.</td></tr></tbody></table>
-  <p class="map">Uses <code>DBCC CHECKDB ... WITH NO_INFOMSGS, ALL_ERRORMSGS</code>.</p>
+  <p class="def">The default is <b>0</b>.</p>
+  <p class="map">Runs <code>DBCC CHECKDB (…) WITH NO_INFOMSGS, ALL_ERRORMSGS</code> in the same job step.</p>
 
-  <h3>DataPath</h3>
+  <h3 id="DataPath">DataPath</h3>
   <p>Where data files go on the target.</p>
   <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
-  <tr><td>NULL</td><td>Each data file goes to the same path it had on the source. This is the default.</td></tr>
+  <tr><td>NULL</td><td>Each data file goes to the same path it had on the source.</td></tr>
   <tr><td>Folder, for example <code>N'F:\SQLData'</code></td><td>Every data file goes to this folder, keeping its file name.</td></tr></tbody></table>
-  <p class="map">Sets the <code>MOVE</code> option of the <code>RESTORE</code> command for data, full-text and in-memory files.</p>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">Sets <code>MOVE</code> for data, full-text and in-memory files of the full backup.</p>
 
-  <h3>LogPath</h3>
+  <h3 id="LogPath">LogPath</h3>
   <p>Where log files go on the target.</p>
   <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
-  <tr><td>NULL</td><td>Each log file goes to the same path it had on the source. This is the default.</td></tr>
+  <tr><td>NULL</td><td>Each log file goes to the same path it had on the source.</td></tr>
   <tr><td>Folder, for example <code>N'G:\SQLLogs'</code></td><td>Every log file goes to this folder, keeping its file name.</td></tr></tbody></table>
-  <p class="map">Sets the <code>MOVE</code> option of the <code>RESTORE</code> command for log files.</p>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">Sets <code>MOVE</code> for log files of the full backup.</p>
 
-  <h3>JobOwner</h3>
+  <h3 id="JobOwner">JobOwner</h3>
   <p>Owner of the Agent job on the target.</p>
   <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
-  <tr><td><code>sa</code></td><td>This is the default.</td></tr>
-  <tr><td>Any login</td><td>Must exist on the target.</td></tr></tbody></table>
+  <tr><td><code>sa</code></td><td>The <code>sa</code> login.</td></tr>
+  <tr><td>Any login</td><td>Must exist on the target and be able to run restores.</td></tr></tbody></table>
+  <p class="def">The default is <b>sa</b>.</p>
+  <p class="map">Passed to <code>sp_add_job @owner_login_name</code>.</p>
 </section>
 
 <section id="examples">
   <h2>Examples</h2>
-  <p>Replace <code>TARGET_SERVER</code> with your linked server's name.</p>
+  <p>Run these on the <b>source</b> server. Replace <code>TARGET_SERVER</code> with your linked server's name.</p>
 
-  <h3>A. Generate the job script only, without a linked server</h3>
+  <h3>A. Latest full backup, script only</h3>
 <pre>{% raw %}<code>EXECUTE dbo.usp_GenerateRestoreJobs
 @JobName = N'Restore_Group1_Core',
 @DatabaseList = N'SalesDb OrdersDb'</code>{% endraw %}</pre>
-  <p>Click <code>JobScript_ClickToOpen</code> in the second result set, then run that script on the target.</p>
+  <p>Click <code>JobScript_ClickToOpen</code> in the last result set, then run that script on the target.</p>
 
-  <h3>B. Create a job on the target for a group of databases</h3>
+  <h3>B. As current as the backups allow</h3>
+<pre>{% raw %}<code>EXECUTE dbo.usp_GenerateRestoreJobs
+@JobName = N'Restore_Latest',
+@DatabaseList = N'SalesDb OrdersDb',
+@RestoreTo = 'LATEST'</code>{% endraw %}</pre>
+  <p>Full, differential and every log backup. For a migration cutover, stop the applications and take a final log backup first.</p>
+
+  <h3>C. Point in time, just before a bad change</h3>
+<pre>{% raw %}<code>EXECUTE dbo.usp_GenerateRestoreJobs
+@JobName = N'Restore_SalesDb_1430',
+@DatabaseList = N'SalesDb',
+@RestoreTo = '2026-12-08 14:30'</code>{% endraw %}</pre>
+
+  <h3>D. Point in time today</h3>
+<pre>{% raw %}<code>EXECUTE dbo.usp_GenerateRestoreJobs
+@JobName = N'Restore_SalesDb_Today',
+@DatabaseList = N'SalesDb',
+@RestoreTo = '09:15'</code>{% endraw %}</pre>
+
+  <h3>E. Backup files copied to one folder on the target</h3>
+<pre>{% raw %}<code>EXECUTE dbo.usp_GenerateRestoreJobs
+@JobName = N'Restore_From_Copied_Files',
+@DatabaseList = N'SalesDb OrdersDb',
+@RestoreTo = 'LATEST',
+@BackupFolder = N'E:\Backups\'</code>{% endraw %}</pre>
+  <p>Copy the files listed in the second result set into <code>E:\Backups\</code> first. No linked server needed.</p>
+
+  <h3>F. Backups recorded on a local or mapped drive, now on the NAS</h3>
+<pre>{% raw %}<code>EXECUTE dbo.usp_GenerateRestoreJobs
+@JobName = N'Restore_From_NAS',
+@DatabaseList = N'SalesDb',
+@RestoreTo = 'LATEST',
+@BackupPathFrom = N'Z:\SQLBackups',
+@BackupPathTo = N'\\NAS01\SQLBackups'</code>{% endraw %}</pre>
+
+  <h3>G. Create the job on the target for a group of databases</h3>
 <pre>{% raw %}<code>EXECUTE dbo.usp_GenerateRestoreJobs
 @JobName = N'Restore_Group1_Core',
 @DatabaseList = N'SalesDb OrdersDb OrdersDb_Archive InventoryDb
@@ -427,43 +870,64 @@ EXEC dbo.usp_GenerateRestoreJobs
 @TargetLinkedServer = N'TARGET_SERVER',
 @CreateJob = 1</code>{% endraw %}</pre>
 
-  <h3>C. Create a job and check integrity after each restore</h3>
+  <h3>H. Create the job and check integrity after each restore</h3>
 <pre>{% raw %}<code>EXECUTE dbo.usp_GenerateRestoreJobs
 @JobName = N'Restore_Group2_Reporting',
-@DatabaseList = N'ReportingDb ExportDb HangfireDb
-                  ReportServer ReportServerTempDB',
+@DatabaseList = N'ReportingDb ExportDb',
 @TargetLinkedServer = N'TARGET_SERVER',
 @CreateJob = 1,
 @RunCheckDB = 1</code>{% endraw %}</pre>
 
-  <h3>D. Restore to different drives on the target</h3>
+  <h3>I. Restore to different drives on the target</h3>
 <pre>{% raw %}<code>EXECUTE dbo.usp_GenerateRestoreJobs
 @JobName = N'Restore_Sales_NewDrives',
 @DatabaseList = N'SalesDb OrdersDb',
-@TargetLinkedServer = N'TARGET_SERVER',
-@CreateJob = 1,
 @DataPath = N'F:\SQLData',
 @LogPath = N'G:\SQLLogs'</code>{% endraw %}</pre>
 
-  <h3>E. Refresh a test server, overwriting the existing copies</h3>
+  <h3>J. Refresh a test server, overwriting the existing copies</h3>
 <pre>{% raw %}<code>EXECUTE dbo.usp_GenerateRestoreJobs
 @JobName = N'Refresh_Test_Sales',
 @DatabaseList = N'SalesDb OrdersDb',
+@RestoreTo = 'LATEST',
 @TargetLinkedServer = N'TEST_SERVER',
 @CreateJob = 1,
 @WithReplace = 1</code>{% endraw %}</pre>
   <p class="note"><b>Careful:</b> <code>@WithReplace = 1</code> overwrites databases on the target without a prompt. Use it only where that is intended.</p>
+
+  <h3>K. Everything together: copied files, point in time, new drives, checked</h3>
+<pre>{% raw %}<code>EXECUTE dbo.usp_GenerateRestoreJobs
+@JobName = N'Restore_SalesDb_Investigation',
+@DatabaseList = N'SalesDb',
+@RestoreTo = '2026-12-08 14:30',
+@BackupFolder = N'E:\Backups\',
+@DataPath = N'F:\SQLData',
+@LogPath = N'G:\SQLLogs',
+@RunCheckDB = 1</code>{% endraw %}</pre>
+</section>
+
+<section id="location">
+  <h2>Where the backup files must be</h2>
+  <p>The source records the path of every backup file in <code>msdb</code>. The job on the target opens each file at that path, or at the path you set with <code>@BackupFolder</code> or <code>@BackupPathFrom</code> / <code>@BackupPathTo</code>. Nothing is copied by the procedure.</p>
+  <table class="stack"><thead><tr><th>Source writes backups to</th><th>Path recorded in msdb</th><th>What to do</th></tr></thead><tbody>
+  <tr><td>NAS by network path</td><td><code>\\NAS01\SQLBackups\...</code></td><td>Nothing: grant the target read access</td></tr>
+  <tr><td>NAS through a mapped drive</td><td><code>Z:\SQLBackups\...</code></td><td><code>@BackupPathFrom = N'Z:\SQLBackups'</code>, <code>@BackupPathTo = N'\\NAS01\SQLBackups'</code></td></tr>
+  <tr><td>Local disk, copied to the NAS later</td><td><code>E:\Backups\...</code></td><td>The same path swap, pointing at the NAS folder</td></tr>
+  <tr><td>Local disk, files copied to the target</td><td><code>E:\Backups\...</code></td><td><code>@BackupFolder</code> = the folder on the target</td></tr></tbody></table>
+  <p>During a restore the target's <b>SQL Server service</b> opens the files, not SQL Agent. Grant that service account read access to the share and folder. If the service runs as a virtual account such as <code>NT Service\MSSQLSERVER</code>, grant the target's computer account (for example <code>DOMAIN\SQLPROD02$</code>). Test from the target before running the job:</p>
+<pre>{% raw %}<code>RESTORE LABELONLY FROM DISK = N'\\NAS01\SQLBackups\SalesDb_FULL.bak'</code>{% endraw %}</pre>
 </section>
 
 <section id="execution">
   <h2>Execution</h2>
-  <p>The procedure returns two result sets on the source.</p>
+  <p>The procedure returns three result sets on the source.</p>
   <table class="stack"><thead><tr><th>Result set</th><th>Columns</th><th>What to check</th></tr></thead><tbody>
-  <tr><td>1. Per database</td><td>seq, DatabaseName, Status, BackupFinished, FilesMoved</td><td>Every row says <code>Step added</code>. <code>SKIPPED</code> means no full backup from this server was found.</td></tr>
-  <tr><td>2. Job</td><td>JobName, DatabasesInJob, Result, JobScript_ClickToOpen</td><td>The job was created, or the script is ready to run on the target.</td></tr></tbody></table>
+  <tr><td>1. Per database</td><td>seq, DatabaseName, Status, RestoresTo, FullFinished, DiffFinished, LogBackups, FilesMoved, Note</td><td>Every row says <code>Step added</code> and <code>RestoresTo</code> is the moment you expect. <code>SKIPPED</code> gives the reason. <code>Note</code> flags bulk-logged logs or databases with no log backups.</td></tr>
+  <tr><td>2. Backup files</td><td>DatabaseName, RestoreOrder, BackupType, BackupFinished, Stripe, PathOnSource, PathTargetReads</td><td>Every file the job will read, in order. Copy these if you use <code>@BackupFolder</code>.</td></tr>
+  <tr><td>3. Job</td><td>JobName, DatabasesInJob, Result, JobScript_ClickToOpen</td><td>The job was created, or the script is ready to run on the target.</td></tr></tbody></table>
   <p>The job has no schedule. Start it on the target during the change window, one job after another:</p>
 <pre>{% raw %}<code>EXECUTE msdb.dbo.sp_start_job @job_name = N'Restore_Group1_Core'</code>{% endraw %}</pre>
-  <p>Its steps are named <code>01 &lt;database&gt;</code>, <code>02 &lt;database&gt;</code> and so on, then <code>99 Verify all restores</code>.</p>
+  <p>Its steps are <code>00 Check backup files</code>, then <code>01 &lt;database&gt;</code>, <code>02 &lt;database&gt;</code> and so on, then <code>99 Verify all restores</code>. If step 00 fails, no database is touched; its output lists each file that could not be read and why.</p>
   <table class="stack"><thead><tr><th>Job outcome</th><th>Meaning</th></tr></thead><tbody>
   <tr><td>Succeeded</td><td>Every database was restored from the expected backup and is online.</td></tr>
   <tr><td>Failed</td><td>The Verify step's message lists the databases that did not restore, for example <code>Restore NOT confirmed for: OrdersDb</code>. That database's own step in job history shows the error.</td></tr></tbody></table>
@@ -478,24 +942,26 @@ WHERE r.command LIKE N'RESTORE%'</code>{% endraw %}</pre>
   <h2>Requirements</h2>
   <table class="stack"><thead><tr><th>Where</th><th>Requirement</th><th>Why</th></tr></thead><tbody>
   <tr><td>Source</td><td>SQL Server 2017 or later</td><td>Uses <code>STRING_AGG</code> and <code>OPENJSON</code></td></tr>
-  <tr><td>Source</td><td>Full backups of these databases in <code>msdb</code>, taken on this server</td><td>Everything is built from this history</td></tr>
+  <tr><td>Source</td><td>Backups of these databases in <code>msdb</code>, taken on this server: full, plus differential and log backups for <code>@RestoreTo</code></td><td>Everything is built from this history</td></tr>
   <tr><td>Source</td><td>Rights to create the procedure and read <code>msdb</code></td><td>To install and run it</td></tr>
   <tr><td>Source, optional</td><td>Linked server to the target with RPC Out, mapped to a sysadmin login on the target</td><td>Only for <code>@CreateJob = 1</code></td></tr>
   <tr><td>Target</td><td>SQL Server 2017 or later, same version as the source or newer</td><td>A backup cannot be restored to an older version</td></tr>
   <tr><td>Target</td><td>SQL Server Agent running</td><td>The restores run as an Agent job</td></tr>
-  <tr><td>Target</td><td>Agent service account can read the backup share</td><td>The job reads the backup files directly</td></tr>
+  <tr><td>Target</td><td>SQL Server <b>service</b> account (or the computer account, for a virtual account) can read the backup files</td><td>The Database Engine opens the files during the restore. Microsoft: the account SQL Server runs under must have read access to the remote computer or network server.</td></tr>
   <tr><td>Target</td><td>Same folders as the source with enough free space, or <code>@DataPath</code> / <code>@LogPath</code></td><td>Files go to the source paths by default</td></tr>
   <tr><td>Target</td><td>No databases with the same names, unless <code>@WithReplace = 1</code></td><td>Prevents accidental overwrites</td></tr></tbody></table>
   <p>Logins, server roles, linked servers, credentials and existing Agent jobs are server-level objects. A database restore does not move them, so move them separately.</p>
-  <p>Only the latest full backup is restored, with <code>RECOVERY</code>. Differential and log backups taken after it are not applied, so take a fresh full backup at the start of the change window, after applications are stopped.</p>
+  <p>Without <code>@RestoreTo</code>, only the latest full backup is restored, with <code>RECOVERY</code>. For a migration cutover, either take a fresh full backup after applications are stopped, or use <code>@RestoreTo = 'LATEST'</code> after a final log backup.</p>
 </section>
 
 <section id="troubleshooting">
   <h2>Troubleshooting</h2>
   <table class="stack"><thead><tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr></thead><tbody>
   <tr><td>Linked server not found, or RPC Out is not enabled</td><td>Linked server missing, or RPC Out off</td><td><code>EXECUTE sp_serveroption N'TARGET_SERVER', 'rpc out', 'true'</code>, or use script-only mode</td></tr>
-  <tr><td>Database shows <code>SKIPPED</code></td><td>No full backup taken on this server in <code>msdb</code></td><td>Take a full backup on the source and run again</td></tr>
-  <tr><td>Cannot open backup device, access is denied</td><td>Target Agent service account cannot read the share</td><td>Grant it read access to the share</td></tr>
+  <tr><td>Database shows <code>SKIPPED</code></td><td>The Status column gives the reason: no full backup from this server, a gap in the log chain, or no log backup reaching the time yet</td><td>Take the missing backup (for a time, a log backup after that time) and run again</td></tr>
+  <tr><td>Step 00 fails: files missing or unreadable</td><td>Files not at the path the job uses, or no read permission</td><td>Check the step output, copy the files or fix the path parameters, and grant the SQL Server service account read access</td></tr>
+  <tr><td><code>@RestoreTo</code> is not valid</td><td>Date not in year-month-day order, or not a time</td><td>Use <code>'YYYY-MM-DD HH:MM'</code>, <code>'HH:MM'</code> or <code>'LATEST'</code></td></tr>
+  <tr><td>Cannot open backup device, access is denied (paraphrased)</td><td>The target's SQL Server service account cannot read the share</td><td>Grant it read access, or the computer account for a virtual account</td></tr>
   <tr><td>The database already exists</td><td>Same name on the target</td><td>Drop or rename it, or use <code>@WithReplace = 1</code></td></tr>
   <tr><td>Directory lookup for the file failed</td><td>Folder missing on the target</td><td>Create it, or use <code>@DataPath</code> / <code>@LogPath</code></td></tr>
   <tr><td>Not enough free space</td><td>Target drive too small</td><td>Free space, or point the paths at a larger drive</td></tr>
@@ -520,6 +986,7 @@ WHERE r.command LIKE N'RESTORE%'</code>{% endraw %}</pre>
 <section id="history">
   <h2>Version history</h2>
   <table class="stack"><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+  <tr><td>1.1</td><td>2026-12-08</td><td><code>@RestoreTo</code>: latest full only, as current as the logs allow (<code>'LATEST'</code>), or a point in time. Differential and log chain with gap check. <code>@BackupFolder</code> and <code>@BackupPathFrom</code> / <code>@BackupPathTo</code> for files in another place. File check step before any restore. List of files the job reads. Requirement corrected: the SQL Server service account, not Agent, needs read access. Not yet run on a live server: test on non-production first.</td></tr>
   <tr><td>1.0</td><td>2026-12-07</td><td>First version. One job per database group, multi-file backups, path override, optional REPLACE and CHECKDB, Verify step. Test on non-production servers before production use.</td></tr></tbody></table>
 </section>
 <script>{
