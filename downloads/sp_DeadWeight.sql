@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    sp_DeadWeight                                         Version 0.2 (preview)
+    sp_DeadWeight                                         Version 0.3 (preview)
     ===========================================================================
     Purpose : Finds the objects on a SQL Server instance that nothing appears
               to use (databases, tables, indexes, procedures and functions,
@@ -20,6 +20,21 @@
       Job history, catalog facts (disabled, orphaned) and Query Store survive
       restarts and are used where they apply.
 
+    Signals
+      A NOT ENOUGH EVIDENCE row still carries what the server does know. Each
+      fact that points towards "unused" is listed in Signals. Rows with at
+      least one signal are listed first, largest first, then the rest:
+        EMPTY                        table has no rows
+        BACKUP OR COPY NAME          name looks like _bak, _old, _copy, a date
+        STATS OLDER THAN WINDOW      statistics not updated since the cutoff
+        NOT REFERENCED IN THIS DB    tables and functions: no view, procedure
+                                     or function in the same database refers
+                                     to it (weak: applications are not seen)
+        WRITES BUT NO READS          index is maintained but never read
+        SAME LEADING KEY AS <index>  another index starts with the same column
+      Signals are hints for review, not proof. References from other
+      databases, applications and dynamic SQL cannot be seen.
+
     Parameters
       @Days          Lookback window in days (default 30)
       @ObjectTypes   NULL = everything, or a comma-separated list of
@@ -32,7 +47,9 @@
                      (semicolon-separated) through Database Mail. When NULL,
                      the HTML is returned as a single value instead.
       @MailProfile   HTML only: Database Mail profile; NULL = default profile
-      @TopRows       HTML only: rows shown per section (default 50)
+      @TopRows       SUMMARY: NOT ENOUGH EVIDENCE rows listed (UNUSED rows
+                     are always all listed). HTML: rows per section.
+                     Default 50; 0 = no limit.
       @SaveHistory   1 = save every candidate to dbo.DeadWeightHistory in the
                      database where this procedure is installed. NULL (default)
                      = 1 for HTML, 0 otherwise. Rows older than 400 days are
@@ -44,13 +61,18 @@
       2. Summary: one row per object type with counts and MB.
       3. Space: what frees disk, what frees space inside files, what is
          already empty.
+      4. By database: counts and MB per database, and how many NOT ENOUGH
+         EVIDENCE rows have at least one signal.
+      5. Candidates, by name: every UNUSED row, then the NOT ENOUGH EVIDENCE
+         rows with signals first, largest first (SUMMARY: the
+         first @TopRows of them; DETAIL: all). Columns include size, rows,
+         writes since restart, last seen, statistics date, create and
+         modify dates, evidence days, confidence, signals and reason.
+         LastSeen is the date of last use, or "before <date>" when the only
+         thing known is that it was not used since the server started.
       DETAIL adds:
-      4. Every candidate with size, last use, evidence days, verdict,
-         confidence and reason. LastSeen is the date of last use, or
-         "before <date>" when the only thing known is that it was not used
-         since the server started.
-      5. Free space inside the data and log files of each database.
-      6. Checks that could not run (only if any).
+      6. Free space inside the data and log files of each database.
+      Last: checks that could not run (only if any).
       HTML returns one report (or sends it) instead of result sets.
 
     Scheduling
@@ -80,9 +102,10 @@ BEGIN
 
     IF @Help = 1
     BEGIN
-        PRINT N'sp_DeadWeight 0.2  ·  https://vijayausali.github.io/tools/sp-deadweight/';
-        PRINT N'EXEC dbo.sp_DeadWeight;                                   -- summary, last 30 days';
-        PRINT N'EXEC dbo.sp_DeadWeight @Output = ''DETAIL'';                -- every candidate';
+        PRINT N'sp_DeadWeight 0.3  ·  https://vijayausali.github.io/tools/sp-deadweight/';
+        PRINT N'EXEC dbo.sp_DeadWeight;                                   -- summary and named candidates, last 30 days';
+        PRINT N'EXEC dbo.sp_DeadWeight @TopRows = 200;                      -- list more NOT ENOUGH EVIDENCE rows';
+        PRINT N'EXEC dbo.sp_DeadWeight @Output = ''DETAIL'';                -- every candidate, plus file space';
         PRINT N'EXEC dbo.sp_DeadWeight @Days = 90, @Output = ''DETAIL'';';
         PRINT N'EXEC dbo.sp_DeadWeight @ObjectTypes = N''JOBS,INDEXES'', @Output = ''DETAIL'';';
         PRINT N'EXEC dbo.sp_DeadWeight @DatabaseName = N''SalesDb'', @MinSizeMB = 100, @Output = ''DETAIL'';';
@@ -108,7 +131,8 @@ BEGIN
         RETURN;
     END;
 
-    SET @TopRows     = CASE WHEN ISNULL(@TopRows, 0) < 1 THEN 50 ELSE @TopRows END;
+    SET @TopRows     = CASE WHEN @TopRows IS NULL OR @TopRows < 0 THEN 50 ELSE @TopRows END;
+    DECLARE @TopN int = CASE WHEN @TopRows = 0 THEN 2147483647 ELSE @TopRows END;
     SET @SaveHistory = ISNULL(@SaveHistory, CASE WHEN @Output = 'HTML' THEN 1 ELSE 0 END);
     SET @EmailTo     = NULLIF(LTRIM(RTRIM(@EmailTo)), N'');
 
@@ -175,7 +199,14 @@ BEGIN
         EvidenceDays int            NULL,
         Verdict      varchar(20)    NULL,
         Confidence   varchar(10)    NULL,
-        Reason       nvarchar(1000) NULL
+        Reason       nvarchar(1000) NULL,
+        TableRows    bigint         NULL,
+        Writes       bigint         NULL,
+        StatsUpdated datetime       NULL,
+        CreateDate   datetime       NULL,
+        ModifyDate   datetime       NULL,
+        Signals      nvarchar(800)  NULL,
+        SignalCount  int            NOT NULL DEFAULT (0)
     );
     CREATE TABLE #FileSpace (DatabaseName sysname NOT NULL, DataSizeMB decimal(18,1) NULL, DataFreeMB decimal(18,1) NULL,
                              LogSizeMB decimal(18,1) NULL, LogFreeMB decimal(18,1) NULL);
@@ -279,14 +310,15 @@ BEGIN
         ),
         us AS
         (
-            SELECT u.object_id, MAX(x.last_activity) AS last_activity
+            SELECT u.object_id, MAX(x.last_activity) AS last_activity, SUM(u.user_updates) AS writes
             FROM sys.dm_db_index_usage_stats AS u
             CROSS APPLY (SELECT MAX(v) AS last_activity
                          FROM (VALUES (u.last_user_seek), (u.last_user_scan), (u.last_user_lookup), (u.last_user_update)) AS t(v)) AS x
             WHERE u.database_id = DB_ID()
             GROUP BY u.object_id
         )
-        INSERT #Found (ObjectType, DatabaseName, ObjectName, SizeMB, LastUsed, Reason)
+        INSERT #Found (ObjectType, DatabaseName, ObjectName, SizeMB, LastUsed, Reason,
+                       TableRows, Writes, StatsUpdated, CreateDate, ModifyDate, Signals, SignalCount)
         SELECT N''TABLE'', DB_NAME(), QUOTENAME(s.name) + N''.'' + QUOTENAME(t.name),
                ISNULL(sz.size_mb, 0), us.last_activity,
                CONCAT(
@@ -294,19 +326,31 @@ BEGIN
                         ELSE N''Last activity '' + CONVERT(nchar(10), us.last_activity, 120) + N''. '' END,
                    CASE WHEN us.last_activity IS NULL AND sd.stats_date IS NOT NULL
                         THEN N''Statistics last updated '' + CONVERT(nchar(10), sd.stats_date, 120) + N'', a hint of earlier activity and not proof of use. '' END,
-                   CASE WHEN ISNULL(sz.row_cnt, 0) = 0 THEN N''Empty table. '' END,
-                   CASE WHEN LOWER(t.name) LIKE N''%[_]bak%'' OR LOWER(t.name) LIKE N''%[_]bkp%'' OR LOWER(t.name) LIKE N''%backup%''
-                          OR LOWER(t.name) LIKE N''%[_]old%'' OR LOWER(t.name) LIKE N''%[_]tmp%'' OR LOWER(t.name) LIKE N''%[_]temp%''
-                          OR LOWER(t.name) LIKE N''%[_]copy%'' OR t.name LIKE N''%[12][0-9][0-9][0-9][01][0-9][0-3][0-9]%''
-                        THEN N''Name looks like a backup or temporary copy. '' END,
+                   CASE WHEN fl.is_empty = 1 THEN N''Empty table. '' END,
+                   CASE WHEN fl.looks_copy = 1 THEN N''Name looks like a backup or temporary copy. '' END,
                    CASE WHEN EXISTS (SELECT 1 FROM sys.foreign_keys AS fk WHERE fk.referenced_object_id = t.object_id AND fk.parent_object_id <> t.object_id)
-                        THEN N''Referenced by a foreign key from another table. '' END)
+                        THEN N''Referenced by a foreign key from another table. '' END),
+               ISNULL(sz.row_cnt, 0), ISNULL(us.writes, 0), sd.stats_date, t.create_date, t.modify_date,
+               CONCAT(CASE WHEN fl.is_empty = 1       THEN N''EMPTY; '' END,
+                      CASE WHEN fl.looks_copy = 1     THEN N''BACKUP OR COPY NAME; '' END,
+                      CASE WHEN fl.stats_old = 1      THEN N''STATS OLDER THAN WINDOW; '' END,
+                      CASE WHEN fl.not_referenced = 1 THEN N''NOT REFERENCED IN THIS DB; '' END),
+               fl.is_empty + fl.looks_copy + fl.stats_old + fl.not_referenced
         FROM sys.tables AS t
         JOIN sys.schemas AS s ON s.schema_id = t.schema_id
         LEFT JOIN sz ON sz.object_id = t.object_id
         LEFT JOIN us ON us.object_id = t.object_id
         OUTER APPLY (SELECT MAX(STATS_DATE(st.object_id, st.stats_id)) AS stats_date
                      FROM sys.stats AS st WHERE st.object_id = t.object_id) AS sd
+        CROSS APPLY (SELECT CASE WHEN ISNULL(sz.row_cnt, 0) = 0 THEN 1 ELSE 0 END AS is_empty,
+                            CASE WHEN LOWER(t.name) LIKE N''%[_]bak%'' OR LOWER(t.name) LIKE N''%[_]bkp%'' OR LOWER(t.name) LIKE N''%backup%''
+                                   OR LOWER(t.name) LIKE N''%[_]old%'' OR LOWER(t.name) LIKE N''%[_]tmp%'' OR LOWER(t.name) LIKE N''%[_]temp%''
+                                   OR LOWER(t.name) LIKE N''%[_]copy%'' OR t.name LIKE N''%[12][0-9][0-9][0-9][01][0-9][0-3][0-9]%''
+                                 THEN 1 ELSE 0 END AS looks_copy,
+                            CASE WHEN sd.stats_date < @Cutoff THEN 1 ELSE 0 END AS stats_old,
+                            CASE WHEN NOT EXISTS (SELECT 1 FROM sys.sql_expression_dependencies AS dep
+                                                  WHERE dep.referenced_id = t.object_id AND dep.referencing_id <> t.object_id)
+                                 THEN 1 ELSE 0 END AS not_referenced) AS fl
         WHERE t.is_ms_shipped = 0 AND t.is_memory_optimized = 0 AND t.is_external = 0 AND t.is_filetable = 0
           AND t.temporal_type <> 1 AND t.is_replicated = 0 AND t.is_tracked_by_cdc = 0
           AND t.create_date < @Cutoff
@@ -314,7 +358,8 @@ BEGIN
           AND ISNULL(sz.size_mb, 0) >= @MinSizeMB;';
 
     DECLARE @SqlIndexes nvarchar(max) = N'
-        INSERT #Found (ObjectType, DatabaseName, ParentName, ObjectName, SizeMB, LastUsed, Verdict, Confidence, Reason)
+        INSERT #Found (ObjectType, DatabaseName, ParentName, ObjectName, SizeMB, LastUsed, Verdict, Confidence, Reason,
+                       Writes, Signals, SignalCount)
         SELECT N''INDEX'', DB_NAME(), QUOTENAME(s.name) + N''.'' + QUOTENAME(t.name), i.name,
                ISNULL(sz.size_mb, 0), r.last_read,
                CASE WHEN i.is_disabled = 1 THEN ''UNUSED'' END,
@@ -324,7 +369,11 @@ BEGIN
                         WHEN r.last_read IS NULL THEN N''Never read since the last restart. ''
                         ELSE N''Last read '' + CONVERT(nchar(10), r.last_read, 120) + N''. '' END,
                    CASE WHEN i.is_disabled = 0 THEN N''Written to '' + CONVERT(nvarchar(20), ISNULL(u.user_updates, 0)) + N'' times in that period. '' END,
-                   CASE WHEN i.type = 6 THEN N''Nonclustered columnstore index. '' END)
+                   CASE WHEN i.type = 6 THEN N''Nonclustered columnstore index. '' END),
+               ISNULL(u.user_updates, 0),
+               CONCAT(CASE WHEN fl.writes_no_reads = 1 THEN N''WRITES BUT NO READS; '' END,
+                      CASE WHEN fl.has_twin = 1 THEN N''SAME LEADING KEY AS '' + QUOTENAME(tw.twin_name) + N''; '' END),
+               fl.writes_no_reads + fl.has_twin
         FROM sys.indexes AS i
         JOIN sys.tables AS t ON t.object_id = i.object_id
         JOIN sys.schemas AS s ON s.schema_id = t.schema_id
@@ -335,6 +384,19 @@ BEGIN
                ON u.database_id = DB_ID() AND u.object_id = i.object_id AND u.index_id = i.index_id
         OUTER APPLY (SELECT MAX(v) AS last_read
                      FROM (VALUES (u.last_user_seek), (u.last_user_scan), (u.last_user_lookup)) AS x(v)) AS r
+        OUTER APPLY (SELECT TOP (1) i2.name AS twin_name
+                     FROM sys.index_columns AS c1
+                     JOIN sys.index_columns AS c2
+                       ON c2.object_id = c1.object_id AND c2.column_id = c1.column_id AND c2.key_ordinal = 1
+                     JOIN sys.indexes AS i2
+                       ON i2.object_id = c2.object_id AND i2.index_id = c2.index_id
+                     WHERE c1.object_id = i.object_id AND c1.index_id = i.index_id AND c1.key_ordinal = 1
+                       AND c2.index_id <> i.index_id
+                       AND i2.type IN (1, 2) AND i2.is_disabled = 0 AND i2.is_hypothetical = 0
+                     ORDER BY i2.index_id) AS tw
+        CROSS APPLY (SELECT CASE WHEN i.is_disabled = 0 AND r.last_read IS NULL AND ISNULL(u.user_updates, 0) > 0
+                                 THEN 1 ELSE 0 END AS writes_no_reads,
+                            CASE WHEN i.is_disabled = 0 AND tw.twin_name IS NOT NULL THEN 1 ELSE 0 END AS has_twin) AS fl
         WHERE i.index_id > 1 AND i.type IN (2, 6)
           AND i.is_primary_key = 0 AND i.is_unique = 0 AND i.is_unique_constraint = 0 AND i.is_hypothetical = 0
           AND t.is_ms_shipped = 0 AND t.is_memory_optimized = 0
@@ -367,14 +429,20 @@ BEGIN
                   SELECT object_id, last_execution_time FROM sys.dm_exec_function_stats WHERE database_id = DB_ID()) AS z
             GROUP BY z.object_id
         )
-        INSERT #Found (ObjectType, DatabaseName, ObjectName, LastUsed, EvidenceDays, Reason)
+        INSERT #Found (ObjectType, DatabaseName, ObjectName, LastUsed, EvidenceDays, Reason,
+                       CreateDate, ModifyDate, Signals, SignalCount)
         SELECT CASE WHEN o.type = ''P'' THEN N''PROCEDURE'' ELSE N''FUNCTION'' END,
                DB_NAME(), QUOTENAME(s.name) + N''.'' + QUOTENAME(o.name),
                lu.last_used, ISNULL(@QsDays, -1),
                CONCAT(
                    CASE WHEN lu.last_used IS NULL THEN N''No execution found. '' ELSE N''Last executed '' + CONVERT(nchar(10), lu.last_used, 120) + N''. '' END,
                    CASE WHEN @QsDays IS NULL THEN N''Query Store is off, so only the plan cache was checked; that is weak evidence. ''
-                        ELSE N''Query Store covers '' + CONVERT(nvarchar(10), @QsDays) + N'' days. In AUTO capture mode rarely run code may be missed. '' END)
+                        ELSE N''Query Store covers '' + CONVERT(nvarchar(10), @QsDays) + N'' days. In AUTO capture mode rarely run code may be missed. '' END,
+                   CASE WHEN fl.in_job = 1 THEN N''Its name appears in an Agent job step, so it may run on a schedule. '' END),
+               o.create_date, o.modify_date,
+               CONCAT(CASE WHEN fl.looks_copy = 1     THEN N''BACKUP OR COPY NAME; '' END,
+                      CASE WHEN fl.not_referenced = 1 THEN N''NOT REFERENCED IN THIS DB; '' END),
+               fl.looks_copy + fl.not_referenced
         FROM sys.objects AS o
         JOIN sys.schemas AS s ON s.schema_id = o.schema_id
         LEFT JOIN q ON q.object_id = o.object_id
@@ -383,6 +451,18 @@ BEGIN
                                  WHEN c.last_exec IS NULL THEN q.last_exec
                                  WHEN q.last_exec > c.last_exec THEN q.last_exec
                                  ELSE c.last_exec END AS last_used) AS lu
+        CROSS APPLY (SELECT CASE WHEN LOWER(o.name) LIKE N''%[_]bak%'' OR LOWER(o.name) LIKE N''%[_]bkp%'' OR LOWER(o.name) LIKE N''%backup%''
+                                   OR LOWER(o.name) LIKE N''%[_]old%'' OR LOWER(o.name) LIKE N''%[_]tmp%'' OR LOWER(o.name) LIKE N''%[_]temp%''
+                                   OR LOWER(o.name) LIKE N''%[_]copy%'' OR o.name LIKE N''%[12][0-9][0-9][0-9][01][0-9][0-3][0-9]%''
+                                 THEN 1 ELSE 0 END AS looks_copy,
+                            /* Procedures are usually called by applications, so "not referenced" says little about them. */
+                            CASE WHEN o.type <> ''P''
+                                  AND NOT EXISTS (SELECT 1 FROM sys.sql_expression_dependencies AS dep
+                                                  WHERE dep.referenced_id = o.object_id AND dep.referencing_id <> o.object_id)
+                                 THEN 1 ELSE 0 END AS not_referenced,
+                            CASE WHEN EXISTS (SELECT 1 FROM msdb.dbo.sysjobsteps AS st
+                                              WHERE CHARINDEX(o.name COLLATE DATABASE_DEFAULT, st.command COLLATE DATABASE_DEFAULT) > 0)
+                                 THEN 1 ELSE 0 END AS in_job) AS fl
         WHERE o.type IN (''P'', ''FN'', ''TF'') AND o.is_ms_shipped = 0
           AND o.create_date < @Cutoff
           AND (lu.last_used IS NULL OR lu.last_used < @Cutoff);';
@@ -621,6 +701,10 @@ BEGIN
                         WHEN ObjectType = N'AGENT JOB' THEN N'never'
                         ELSE N'not recorded' END;
 
+    /* Signals are built as "A; B; ". Drop the trailing separator; LEN ignores the trailing space. */
+    UPDATE #Found
+    SET Signals = CASE WHEN LEN(Signals) > 1 THEN LEFT(Signals, LEN(Signals) - 1) END;
+
     UPDATE #Found
     SET Reason = CONCAT(Reason, N'Only ', ISNULL(CONVERT(nvarchar(10), EvidenceDays), N'0'),
                         N' days of evidence against the ', @Days, N' asked for. ')
@@ -677,7 +761,7 @@ BEGIN
        ------------------------------------------------------------------ */
     IF @Output = 'HTML'
     BEGIN
-        DECLARE @Html nvarchar(max), @Sec nvarchar(max), @Type nvarchar(20), @Label nvarchar(60), @Cnt int, @Subject nvarchar(255);
+        DECLARE @Html nvarchar(max), @Sec nvarchar(max), @Type nvarchar(20), @Label nvarchar(60), @Cnt int, @CntSig int, @Subject nvarchar(255);
         DECLARE @TableOpen nvarchar(300) = N'<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;border-color:#d0d7de;font-family:Segoe UI,Arial,sans-serif;font-size:13px;">';
         DECLARE @Th nvarchar(100) = N'<th align="left" bgcolor="#f0f3f6">';
         DECLARE @H2 nvarchar(200) = N'<h2 style="font-family:Segoe UI,Arial,sans-serif;font-size:17px;margin:24px 0 8px 0;">';
@@ -732,6 +816,39 @@ BEGIN
                    ELSE @TableOpen + N'<tr>' + @Th + N'Object type</th>' + @Th + N'Unused</th>' + @Th + N'Size</th>' + @Th + N'Not enough evidence</th></tr>'
                         + @Sec + N'</table>' END;
 
+        /* By database: where the unused and unproven space sits */
+        IF EXISTS (SELECT 1 FROM #Found WHERE DatabaseName IS NOT NULL)
+        BEGIN
+            SET @Sec = CONVERT(nvarchar(max), (
+                SELECT TOP (@TopN)
+                       td = d.DatabaseName, N'',
+                       [td/@align] = N'right', td = FORMAT(d.Unused, 'N0'), N'',
+                       [td/@align] = N'right', [td/@style] = N'white-space:nowrap;',
+                       td = CASE WHEN d.UnusedMB >= 1024 THEN FORMAT(d.UnusedMB / 1024.0, 'N1') + N' GB' ELSE FORMAT(d.UnusedMB, 'N0') + N' MB' END, N'',
+                       [td/@align] = N'right', td = FORMAT(d.Weak, 'N0'), N'',
+                       [td/@align] = N'right', [td/@style] = N'white-space:nowrap;',
+                       td = CASE WHEN d.WeakMB >= 1024 THEN FORMAT(d.WeakMB / 1024.0, 'N1') + N' GB' ELSE FORMAT(d.WeakMB, 'N0') + N' MB' END, N'',
+                       [td/@align] = N'right', td = FORMAT(d.WithSignals, 'N0')
+                FROM (SELECT f.DatabaseName,
+                             SUM(CASE WHEN f.Verdict = 'UNUSED' THEN 1 ELSE 0 END) AS Unused,
+                             SUM(CASE WHEN f.Verdict = 'UNUSED' THEN f.SizeMB ELSE 0 END) AS UnusedMB,
+                             SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' THEN 1 ELSE 0 END) AS Weak,
+                             SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' THEN f.SizeMB ELSE 0 END) AS WeakMB,
+                             SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' AND f.SignalCount > 0 THEN 1 ELSE 0 END) AS WithSignals,
+                             SUM(f.SizeMB) AS TotalMB,
+                             COUNT(*) AS Total
+                      FROM #Found AS f
+                      WHERE f.DatabaseName IS NOT NULL
+                      GROUP BY f.DatabaseName) AS d
+                ORDER BY d.TotalMB DESC, d.Total DESC, d.DatabaseName
+                FOR XML PATH('tr'), TYPE));
+
+            SET @Html += @H2 + N'By database</h2>'
+                + @TableOpen + N'<tr>' + @Th + N'Database</th>' + @Th + N'Unused</th>' + @Th + N'Unused size</th>'
+                + @Th + N'Not enough evidence</th>' + @Th + N'Not enough evidence size</th>' + @Th + N'With signals</th></tr>'
+                + ISNULL(@Sec, N'') + N'</table>';
+        END;
+
         /* One section per object type */
         DECLARE secs CURSOR LOCAL FAST_FORWARD FOR
             SELECT v.TypeKey, v.Label, v.ShowDb, v.ShowSize, v.ShowLast, v.ShowEvidence
@@ -757,7 +874,7 @@ BEGIN
             BEGIN
                 /* A NULL column is left out of the row, so each section shows only the columns that mean something for it. */
                 SET @Sec = CONVERT(nvarchar(max), (
-                    SELECT TOP (@TopRows)
+                    SELECT TOP (@TopN)
                            td = CASE WHEN @ShowDb = 1 THEN ISNULL(f.DatabaseName, N'') END, N'',
                            td = CASE WHEN f.ParentName IS NULL THEN f.ObjectName ELSE f.ParentName + N' : ' + f.ObjectName END, N'',
                            [td/@align] = CASE WHEN @ShowSize = 1 THEN N'right' END,
@@ -785,8 +902,8 @@ BEGIN
                     + @Th + N'Confidence</th>' + @Th + N'Reason</th></tr>';
 
                 SET @Html += @H2 + @Label + N' (' + FORMAT(@Cnt, 'N0') + N')</h2>'
-                    + CASE WHEN @Cnt > @TopRows
-                           THEN @P + N'Showing the largest ' + CONVERT(nvarchar(10), @TopRows) + N' of ' + FORMAT(@Cnt, 'N0')
+                    + CASE WHEN @Cnt > @TopN
+                           THEN @P + N'Showing the largest ' + CONVERT(nvarchar(10), @TopN) + N' of ' + FORMAT(@Cnt, 'N0')
                                 + CASE WHEN @SaveHistory = 1 THEN N'. The full list is in dbo.DeadWeightHistory.</p>'
                                        ELSE N'. Run with @Output = ''DETAIL'' for the full list.</p>' END
                            ELSE N'' END
@@ -795,33 +912,69 @@ BEGIN
 
             FETCH NEXT FROM secs INTO @Type, @Label, @ShowDb, @ShowSize, @ShowLast, @ShowEvidence;
         END;
-        CLOSE secs;
-        DEALLOCATE secs;
+        CLOSE secs;   /* reopened below for the NOT ENOUGH EVIDENCE sections */
 
-        /* Not enough evidence, kept apart from the unused list */
+        /* Not enough evidence, kept apart from the unused list: one section per type, rows with signals first, largest first. */
         IF @WeakCount > 0
         BEGIN
-            SET @Sec = CONVERT(nvarchar(max), (
-                SELECT TOP (@TopRows)
-                       td = f.ObjectType, N'',
-                       td = ISNULL(f.DatabaseName, N''), N'',
-                       td = CASE WHEN f.ParentName IS NULL THEN f.ObjectName ELSE f.ParentName + N' : ' + f.ObjectName END, N'',
-                       [td/@align] = N'right', [td/@style] = N'white-space:nowrap;',
-                       td = CASE WHEN f.ObjectType NOT IN (N'DATABASE', N'TABLE', N'INDEX') THEN N'-'
-                                 WHEN f.SizeMB >= 1024 THEN FORMAT(f.SizeMB / 1024.0, 'N1') + N' GB' ELSE FORMAT(f.SizeMB, 'N0') + N' MB' END, N'',
-                       [td/@align] = N'right', td = ISNULL(CONVERT(nvarchar(10), f.EvidenceDays), N'-'), N'',
-                       td = ISNULL(f.Reason, N'')
-                FROM #Found AS f
-                WHERE f.Verdict = 'NOT ENOUGH EVIDENCE'
-                ORDER BY f.SizeMB DESC, f.DatabaseName, f.ObjectName
-                FOR XML PATH('tr'), TYPE));
+            SET @Html += @H2 + N'Not enough evidence (' + FORMAT(@WeakCount, 'N0') + N')</h2>'
+                + @P + N'No use was seen, but the evidence is shorter than the window asked for. These are not confirmed unused. '
+                + N'Signals are other facts that point towards unused (an empty table, a backup-style name, statistics older than the window, '
+                + N'no reference from code in the same database, an index that is written but never read, or one that shares its leading key with another index). '
+                + N'Rows with signals are listed first, largest first. Signals are hints for review, not proof.</p>';
 
-            SET @Html += @H2 + N'Not enough evidence (' + CONVERT(nvarchar(10), @WeakCount) + N')</h2>'
-                + @P + N'No use was seen, but the evidence is shorter than the window asked for. These are not confirmed unused.'
-                + CASE WHEN @WeakCount > @TopRows THEN N' Showing the largest ' + CONVERT(nvarchar(10), @TopRows) + N'.' ELSE N'' END + N'</p>'
-                + @TableOpen + N'<tr>' + @Th + N'Type</th>' + @Th + N'Database</th>' + @Th + N'Object</th>' + @Th + N'Size</th>'
-                + @Th + N'Evidence days</th>' + @Th + N'Reason</th></tr>' + ISNULL(@Sec, N'') + N'</table>';
+            OPEN secs;
+            FETCH NEXT FROM secs INTO @Type, @Label, @ShowDb, @ShowSize, @ShowLast, @ShowEvidence;
+            WHILE @@FETCH_STATUS = 0
+            BEGIN
+                SET @Cnt = (SELECT COUNT(*) FROM #Found WHERE ObjectType = @Type AND Verdict = 'NOT ENOUGH EVIDENCE');
+
+                IF @Cnt > 0
+                BEGIN
+                    SET @CntSig = (SELECT COUNT(*) FROM #Found WHERE ObjectType = @Type AND Verdict = 'NOT ENOUGH EVIDENCE' AND SignalCount > 0);
+
+                    SET @Sec = CONVERT(nvarchar(max), (
+                        SELECT TOP (@TopN)
+                               td = CASE WHEN @ShowDb = 1 THEN ISNULL(f.DatabaseName, N'') END, N'',
+                               td = CASE WHEN f.ParentName IS NULL THEN f.ObjectName ELSE f.ParentName + N' : ' + f.ObjectName END, N'',
+                               [td/@align] = CASE WHEN @ShowSize = 1 THEN N'right' END,
+                               [td/@style] = CASE WHEN @ShowSize = 1 THEN N'white-space:nowrap;' END,
+                               td = CASE WHEN @ShowSize = 1
+                                         THEN CASE WHEN f.SizeMB >= 1024 THEN FORMAT(f.SizeMB / 1024.0, 'N1') + N' GB' ELSE FORMAT(f.SizeMB, 'N0') + N' MB' END END, N'',
+                               [td/@align] = CASE WHEN @Type = N'TABLE' THEN N'right' END,
+                               td = CASE WHEN @Type = N'TABLE' THEN FORMAT(ISNULL(f.TableRows, 0), 'N0') END, N'',
+                               [td/@style] = N'white-space:nowrap;',
+                               td = ISNULL(f.LastSeen, N''), N'',
+                               [td/@bgcolor] = CASE WHEN f.SignalCount > 0 THEN N'#fff3cd' END,
+                               td = ISNULL(f.Signals, N'-'), N'',
+                               td = ISNULL(f.Reason, N'')
+                        FROM #Found AS f
+                        WHERE f.ObjectType = @Type AND f.Verdict = 'NOT ENOUGH EVIDENCE'
+                        ORDER BY CASE WHEN f.SignalCount > 0 THEN 0 ELSE 1 END, f.SizeMB DESC, f.SignalCount DESC, f.DatabaseName, f.ObjectName
+                        FOR XML PATH('tr'), TYPE));
+
+                    SET @Head = N'<tr>'
+                        + CASE WHEN @ShowDb = 1 THEN @Th + N'Database</th>' ELSE N'' END
+                        + @Th + N'Object</th>'
+                        + CASE WHEN @ShowSize = 1 THEN @Th + N'Size</th>' ELSE N'' END
+                        + CASE WHEN @Type = N'TABLE' THEN @Th + N'Rows</th>' ELSE N'' END
+                        + @Th + N'Last used</th>' + @Th + N'Signals</th>' + @Th + N'Reason</th></tr>';
+
+                    SET @Html += N'<h3 style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;margin:18px 0 6px 0;">'
+                        + @Label + N' (' + FORMAT(@Cnt, 'N0') + N', ' + FORMAT(@CntSig, 'N0') + N' with signals)</h3>'
+                        + CASE WHEN @Cnt > @TopN
+                               THEN @P + N'Showing ' + FORMAT(@TopN, 'N0') + N' of ' + FORMAT(@Cnt, 'N0') + N', rows with signals first, largest first'
+                                    + CASE WHEN @SaveHistory = 1 THEN N'. The full list is in dbo.DeadWeightHistory.</p>'
+                                           ELSE N'. Run with @Output = ''DETAIL'' for the full list.</p>' END
+                               ELSE N'' END
+                        + @TableOpen + @Head + ISNULL(@Sec, N'') + N'</table>';
+                END;
+
+                FETCH NEXT FROM secs INTO @Type, @Label, @ShowDb, @ShowSize, @ShowLast, @ShowEvidence;
+            END;
+            CLOSE secs;
         END;
+        DEALLOCATE secs;
 
         /* Checks that could not run */
         IF EXISTS (SELECT 1 FROM #Errors)
@@ -839,7 +992,7 @@ BEGIN
         SET @Html += @P + N'<br>UNUSED means no use was seen and the evidence covers the whole window. Confidence: High, Medium or Low. '
             + N'Before removing anything: check for month-end and year-end work, disable or rename first, wait a full business cycle, then drop. '
             + N'Nothing on the server was changed by this report.</p>'
-            + @P + N'sp_DeadWeight 0.2 &middot; https://vijayausali.github.io/tools/sp-deadweight/</p></body></html>';
+            + @P + N'sp_DeadWeight 0.3 &middot; https://vijayausali.github.io/tools/sp-deadweight/</p></body></html>';
 
         IF @EmailTo IS NOT NULL
             EXEC msdb.dbo.sp_send_dbmail
@@ -897,17 +1050,49 @@ BEGIN
     ) AS x
     ORDER BY x.SortOrder;
 
+    /* By database: where the unused and unproven space sits. Server-level objects are grouped together. */
+    SELECT ISNULL(f.DatabaseName, N'(server level)') AS DatabaseName,
+           SUM(CASE WHEN f.Verdict = 'UNUSED' THEN 1 ELSE 0 END) AS Unused,
+           CONVERT(decimal(18,1), SUM(CASE WHEN f.Verdict = 'UNUSED' THEN f.SizeMB ELSE 0 END)) AS UnusedMB,
+           SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' THEN 1 ELSE 0 END) AS NotEnoughEvidence,
+           CONVERT(decimal(18,1), SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' THEN f.SizeMB ELSE 0 END)) AS NotEnoughEvidenceMB,
+           SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' AND f.SignalCount > 0 THEN 1 ELSE 0 END) AS WithSignals,
+           CONVERT(decimal(18,1), SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' AND f.SignalCount > 0 THEN f.SizeMB ELSE 0 END)) AS WithSignalsMB
+    FROM #Found AS f
+    GROUP BY f.DatabaseName
+    ORDER BY SUM(f.SizeMB) DESC, COUNT(*) DESC, f.DatabaseName;
+
+    /* Candidates by name. UNUSED rows are all listed; NOT ENOUGH EVIDENCE rows with signals come first, largest first. */
+    DECLARE @WeakTotal int = (SELECT COUNT(*) FROM #Found WHERE Verdict = 'NOT ENOUGH EVIDENCE');
+
+    ;WITH ranked AS
+    (
+        SELECT f.*,
+               ROW_NUMBER() OVER (PARTITION BY f.Verdict
+                                  ORDER BY CASE WHEN f.SignalCount > 0 THEN 0 ELSE 1 END, f.SizeMB DESC, f.SignalCount DESC,
+                                           f.DatabaseName, f.ObjectName) AS RankInVerdict
+        FROM #Found AS f
+    )
+    SELECT r.Verdict, r.ObjectType, r.DatabaseName, r.ParentName, r.ObjectName,
+           r.SizeMB, r.TableRows, r.Writes AS WritesSinceRestart, r.LastSeen, r.StatsUpdated,
+           r.CreateDate, r.ModifyDate, r.EvidenceDays, r.Confidence,
+           r.SignalCount, r.Signals, r.Reason, r.LastUsed
+    FROM ranked AS r
+    WHERE r.Verdict = 'UNUSED' OR @Output = 'DETAIL' OR r.RankInVerdict <= @TopN
+    ORDER BY CASE r.Verdict WHEN 'UNUSED' THEN 1 ELSE 2 END,
+             CASE WHEN r.Verdict = 'UNUSED'
+                  THEN CASE r.ObjectType WHEN N'DATABASE' THEN 1 WHEN N'TABLE' THEN 2 WHEN N'INDEX' THEN 3 WHEN N'PROCEDURE' THEN 4
+                                         WHEN N'FUNCTION' THEN 5 WHEN N'AGENT JOB' THEN 6 WHEN N'LOGIN' THEN 7
+                                         WHEN N'DATABASE USER' THEN 8 ELSE 9 END
+                  ELSE 0 END,
+             CASE WHEN r.SignalCount > 0 THEN 0 ELSE 1 END, r.SizeMB DESC, r.SignalCount DESC, r.DatabaseName, r.ObjectName;
+
+    IF @Output = 'SUMMARY' AND @WeakTotal > @TopN
+        PRINT N'Listed ' + FORMAT(@TopN, 'N0') + N' of ' + FORMAT(@WeakTotal, 'N0')
+            + N' NOT ENOUGH EVIDENCE rows (those with signals first, largest first). Use @TopRows = 0 or @Output = ''DETAIL'' for all.';
+
     IF @Output = 'DETAIL'
     BEGIN
-        SELECT f.ObjectType, f.DatabaseName, f.ParentName, f.ObjectName, f.SizeMB, f.LastUsed, f.LastSeen,
-               f.EvidenceDays, f.Verdict, f.Confidence, f.Reason
-        FROM #Found AS f
-        ORDER BY CASE f.Verdict WHEN 'UNUSED' THEN 1 ELSE 2 END,
-                 CASE f.ObjectType WHEN N'DATABASE' THEN 1 WHEN N'TABLE' THEN 2 WHEN N'INDEX' THEN 3 WHEN N'PROCEDURE' THEN 4
-                                   WHEN N'FUNCTION' THEN 5 WHEN N'AGENT JOB' THEN 6 WHEN N'LOGIN' THEN 7
-                                   WHEN N'DATABASE USER' THEN 8 ELSE 9 END,
-                 f.SizeMB DESC, f.DatabaseName, f.ObjectName;
-
         SELECT fs.DatabaseName, fs.DataSizeMB, fs.DataFreeMB, fs.LogSizeMB, fs.LogFreeMB
         FROM #FileSpace AS fs
         ORDER BY ISNULL(fs.DataFreeMB, 0) + ISNULL(fs.LogFreeMB, 0) DESC;
@@ -922,7 +1107,7 @@ GO
 
 /*
     ===========================================================================
-    sp_DeadWeight_Setup                                   Version 0.2 (preview)
+    sp_DeadWeight_Setup                                   Version 0.3 (preview)
     ===========================================================================
     Purpose : Creates the SQL Server Agent job that emails the sp_DeadWeight
               HTML report on a schedule.
