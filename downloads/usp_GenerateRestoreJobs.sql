@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    usp_GenerateRestoreJobs                                       Version 1.1
+    usp_GenerateRestoreJobs                                       Version 1.2
     ===========================================================================
     Purpose : Build a SQL Server Agent restore job on a target server from the
               source server's backup history, for a list of databases.
@@ -25,6 +25,19 @@
       @BackupPathFrom      Path prefix as recorded on the source, e.g. 'D:\Bak'
       @BackupPathTo        Replacement prefix, e.g. '\\NAS01\SQLBackups'. Keeps the
                            rest of the path (subfolders).            (default NULL)
+      @Recovery            State each database is left in            (default RECOVERY)
+                             'RECOVERY'    online and usable
+                             'NORECOVERY'  restoring: more log backups can be applied
+                             'STANDBY'     read-only between log restores; needs
+                                           @StandbyFolder for the undo files
+      @StandbyFolder       Folder on the target for STANDBY undo files (default NULL)
+      @ApplyLogsOnly       1 = follow-up job for databases already left in
+                           NORECOVERY or STANDBY: applies only the log backups
+                           newer than the last one restored there, then
+                           @Recovery. Uses @RestoreTo (NULL = 'LATEST').  (default 0)
+      @LogsSince           With @ApplyLogsOnly: first log backup to consider,
+                           'YYYY-MM-DD HH:MM'. NULL = since the latest full
+                           backup.                                    (default NULL)
       @TargetLinkedServer  Linked server to the target               (default NULL)
       @CreateJob           1 = create job on target, 0 = script only (default 0)
       @WithReplace         1 = overwrite existing databases          (default 0)
@@ -38,6 +51,8 @@
       1.1  2026-12-08  @RestoreTo (full + differential + logs, point in time),
                        @BackupFolder, @BackupPathFrom/@BackupPathTo, log chain
                        check, file check step, list of files to copy
+      1.2  2026-12-08  @Recovery (RECOVERY, NORECOVERY, STANDBY), @StandbyFolder,
+                       @ApplyLogsOnly and @LogsSince for a follow-up log job
 
     Install on the SOURCE server (any DBA utility database, e.g. master).
     One call = one SQL Agent restore job on the TARGET.
@@ -82,6 +97,10 @@ CREATE OR ALTER PROCEDURE dbo.usp_GenerateRestoreJobs
     @BackupFolder       nvarchar(260) = NULL,   -- folder on the target holding copied files
     @BackupPathFrom     nvarchar(260) = NULL,   -- prefix to replace in recorded paths
     @BackupPathTo       nvarchar(260) = NULL,   -- replacement prefix
+    @Recovery           varchar(10)   = 'RECOVERY', -- RECOVERY | NORECOVERY | STANDBY
+    @StandbyFolder      nvarchar(260) = NULL,   -- folder for STANDBY undo files on the target
+    @ApplyLogsOnly      bit           = 0,      -- 1 = only apply newer log backups (follow-up job)
+    @LogsSince          varchar(30)   = NULL,   -- with @ApplyLogsOnly: first log time to consider
     @TargetLinkedServer sysname       = NULL,
     @CreateJob          bit           = 0,      -- 1 = create job on target now
     @WithReplace        bit           = 0,      -- 1 = overwrite existing DBs on target
@@ -132,6 +151,28 @@ BEGIN
         RETURN;
     END;
 
+    SET @Recovery      = UPPER(LTRIM(RTRIM(ISNULL(@Recovery, 'RECOVERY'))));
+    SET @StandbyFolder = NULLIF(RTRIM(@StandbyFolder), N'');
+    IF RIGHT(@StandbyFolder, 1) = N'\' SET @StandbyFolder = LEFT(@StandbyFolder, LEN(@StandbyFolder) - 1);
+
+    IF @Recovery NOT IN ('RECOVERY', 'NORECOVERY', 'STANDBY')
+    BEGIN
+        RAISERROR(N'@Recovery must be RECOVERY, NORECOVERY or STANDBY.', 16, 1);
+        RETURN;
+    END;
+
+    IF @Recovery = 'STANDBY' AND @StandbyFolder IS NULL
+    BEGIN
+        RAISERROR(N'@Recovery = ''STANDBY'' needs @StandbyFolder, a folder on the target for the undo files.', 16, 1);
+        RETURN;
+    END;
+
+    IF @RunCheckDB = 1 AND @Recovery <> 'RECOVERY'
+    BEGIN
+        RAISERROR(N'@RunCheckDB = 1 needs @Recovery = ''RECOVERY'': DBCC CHECKDB cannot run on a database that is still restoring.', 16, 1);
+        RETURN;
+    END;
+
     /* ---------- 0b. Read @RestoreTo ---------- */
     DECLARE @Mode varchar(10) = 'FULL',     -- FULL | LATEST | STOPAT
             @StopAt datetime  = NULL,
@@ -165,6 +206,28 @@ BEGIN
         SET @Mode = 'STOPAT';
     END;
 
+    IF @ApplyLogsOnly = 1 AND @Mode = 'FULL'
+        SET @Mode = 'LATEST';                 -- follow-up job: NULL means as current as possible
+
+    DECLARE @Since datetime = NULL, @ls varchar(30) = LTRIM(RTRIM(ISNULL(@LogsSince, '')));
+    IF @ls <> ''
+    BEGIN
+        IF @ApplyLogsOnly = 0
+        BEGIN
+            RAISERROR(N'@LogsSince is only used with @ApplyLogsOnly = 1.', 16, 1);
+            RETURN;
+        END;
+        SET @Since = TRY_CONVERT(datetime,
+                        CASE WHEN @ls LIKE '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]' THEN @ls
+                             WHEN @ls LIKE '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]'           THEN @ls + ':00'
+                             WHEN @ls LIKE '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'                                 THEN @ls + ' 00:00:00' END, 120);
+        IF @Since IS NULL
+        BEGIN
+            RAISERROR(N'@LogsSince ''%s'' is not valid. Use ''YYYY-MM-DD HH:MM'' or ''YYYY-MM-DD''.', 16, 1, @LogsSince);
+            RETURN;
+        END;
+    END;
+
     DECLARE @stopTxt varchar(19) = CONVERT(varchar(19), @StopAt, 126);   -- yyyy-mm-ddThh:mi:ss, language-independent
 
     /* ---------- 1. Parse the database list, keep order ---------- */
@@ -196,8 +259,11 @@ BEGIN
     DECLARE @chain TABLE (
         seq int NOT NULL, step int NOT NULL, backup_set_id int NOT NULL, media_set_id int NOT NULL,
         btype char(1) NOT NULL, finish datetime NULL, bulk bit NOT NULL,
+        first_lsn numeric(25,0) NULL, last_lsn numeric(25,0) NULL,
         PRIMARY KEY (seq, step));
 
+    IF @ApplyLogsOnly = 0
+    BEGIN
     INSERT @plan (seq, db, full_id, full_finish, full_ckpt, full_last)
     SELECT d.seq, d.db, f.backup_set_id, f.backup_finish_date, f.checkpoint_lsn, f.last_lsn
     FROM @dbs AS d
@@ -326,6 +392,65 @@ BEGIN
         DEALLOCATE dbc;
     END;
 
+    END
+    ELSE
+    BEGIN
+        /* Follow-up job: only log backups. The job decides on the target which ones are new. */
+        INSERT @plan (seq, db, full_finish)
+        SELECT d.seq, d.db,
+               (SELECT MAX(bs.backup_finish_date) FROM msdb.dbo.backupset AS bs
+                WHERE bs.database_name = d.db AND bs.type = 'D' AND bs.server_name = @@SERVERNAME
+                  AND (@StopAt IS NULL OR bs.backup_finish_date <= @StopAt))
+        FROM @dbs AS d;
+
+        DECLARE @from datetime, @prevLast numeric(25,0), @gap bit, @n int;
+        DECLARE dbc2 CURSOR LOCAL FAST_FORWARD FOR SELECT p.seq, p.db, ISNULL(@Since, p.full_finish) FROM @plan AS p ORDER BY p.seq;
+        OPEN dbc2;
+        FETCH NEXT FROM dbc2 INTO @seq, @db, @from;
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            IF @from IS NULL
+                UPDATE @plan SET status = N'SKIPPED: no full backup from this server to start from; give @LogsSince' WHERE seq = @seq;
+            ELSE
+            BEGIN
+                INSERT @chain (seq, step, backup_set_id, media_set_id, btype, finish, bulk, first_lsn, last_lsn)
+                SELECT @seq, 2 + ROW_NUMBER() OVER (ORDER BY bs.first_lsn, bs.backup_finish_date, bs.backup_set_id),
+                       bs.backup_set_id, bs.media_set_id, 'L', bs.backup_finish_date, ISNULL(bs.has_bulk_logged_data, 0),
+                       bs.first_lsn, bs.last_lsn
+                FROM msdb.dbo.backupset AS bs
+                WHERE bs.database_name = @db AND bs.type = 'L' AND bs.server_name = @@SERVERNAME AND bs.is_copy_only = 0
+                  AND bs.backup_finish_date >= @from
+                  -- with a stop time: every log before it, plus the first one that reaches it
+                  AND (@StopAt IS NULL
+                       OR bs.backup_finish_date < @StopAt
+                       OR bs.backup_set_id = (SELECT TOP (1) b2.backup_set_id FROM msdb.dbo.backupset AS b2
+                                              WHERE b2.database_name = @db AND b2.type = 'L' AND b2.server_name = @@SERVERNAME
+                                                AND b2.is_copy_only = 0 AND b2.backup_finish_date >= @StopAt
+                                              ORDER BY b2.backup_finish_date, b2.backup_set_id));
+
+                -- the list must be one unbroken chain
+                SET @gap = CASE WHEN EXISTS (
+                    SELECT 1 FROM @chain AS a JOIN @chain AS b ON b.seq = a.seq AND b.step = a.step + 1
+                    WHERE a.seq = @seq AND b.first_lsn <> a.last_lsn) THEN 1 ELSE 0 END;
+                SET @n = (SELECT COUNT(*) FROM @chain WHERE seq = @seq);
+
+                UPDATE @plan
+                SET log_count = @n,
+                    status = CASE
+                        WHEN @n = 0 THEN N'SKIPPED: no log backups since ' + CONVERT(nvarchar(19), @from, 120)
+                        WHEN @gap = 1 THEN N'SKIPPED: gap in the log backup chain since ' + CONVERT(nvarchar(19), @from, 120)
+                        WHEN @StopAt IS NOT NULL AND NOT EXISTS (SELECT 1 FROM @chain WHERE seq = @seq AND finish >= @StopAt)
+                            THEN N'SKIPPED: no log backup reaches ' + CONVERT(nvarchar(19), @StopAt, 120) + N' yet'
+                        ELSE NULL END,
+                    note = N'Applies only logs newer than the last one restored on the target; logs listed from ' + CONVERT(nvarchar(19), @from, 120)
+                WHERE seq = @seq;
+            END;
+            FETCH NEXT FROM dbc2 INTO @seq, @db, @from;
+        END;
+        CLOSE dbc2;
+        DEALLOCATE dbc2;
+    END;
+
     -- Skipped databases get no restore at all
     DELETE c FROM @chain AS c JOIN @plan AS p ON p.seq = c.seq WHERE p.status IS NOT NULL;
 
@@ -361,19 +486,24 @@ BEGIN
     -- one RESTORE statement per backup in the chain
     DECLARE @stmts TABLE (seq int NOT NULL, step int NOT NULL, stmt nvarchar(max) NOT NULL, PRIMARY KEY (seq, step));
 
+    IF @ApplyLogsOnly = 0
+    BEGIN
     INSERT @stmts (seq, step, stmt)
     SELECT c.seq, c.step,
            CASE WHEN c.btype = 'L' THEN N'RESTORE LOG ' ELSE N'RESTORE DATABASE ' END + QUOTENAME(p.db) + @crlf +
            N'FROM ' + dev.list + @crlf +
            N'WITH ' +
-           CASE WHEN @Mode = 'FULL' THEN N'RECOVERY'
-                WHEN c.btype = 'L' AND @Mode = 'STOPAT' THEN N'NORECOVERY, STOPAT = ''' + @stopTxt + N''''
+           CASE WHEN c.step = lst.step AND @Recovery = 'STANDBY'
+                    THEN N'STANDBY = N''' + REPLACE(@StandbyFolder + N'\' + p.db + N'_undo.ldf', N'''', N'''''') + N''''
+                WHEN @Mode = 'FULL' AND @Recovery = 'RECOVERY' THEN N'RECOVERY'
                 ELSE N'NORECOVERY' END +
+           CASE WHEN c.btype = 'L' AND @Mode = 'STOPAT' THEN N', STOPAT = ''' + @stopTxt + N'''' ELSE N'' END +
            N', STATS = 10' +
            CASE WHEN c.btype = 'D' AND @WithReplace = 1 THEN N', REPLACE' ELSE N'' END +
            CASE WHEN c.btype = 'D' THEN @crlf + ISNULL(mv.list, N'') ELSE N'' END + N';'
     FROM @chain AS c
     JOIN @plan AS p ON p.seq = c.seq
+    CROSS APPLY (SELECT MAX(c2.step) AS step FROM @chain AS c2 WHERE c2.seq = c.seq) AS lst
     CROSS APPLY (
         SELECT STRING_AGG(CAST(
                    CASE WHEN f.device_type = 9 THEN N'URL = N''' ELSE N'DISK = N''' END +
@@ -410,8 +540,8 @@ BEGIN
            (SELECT COUNT(*) FROM msdb.dbo.backupfile AS bf WHERE bf.backup_set_id = p.full_id AND bf.is_present = 1),
            N'BEGIN TRY' + @crlf +
            (SELECT STRING_AGG(s.stmt, @crlf) WITHIN GROUP (ORDER BY s.step) FROM @stmts AS s WHERE s.seq = p.seq) +
-           CASE WHEN @Mode = 'FULL' THEN N''
-                ELSE @crlf + N'RESTORE DATABASE ' + QUOTENAME(p.db) + N' WITH RECOVERY;' END +
+           CASE WHEN @Mode <> 'FULL' AND @Recovery = 'RECOVERY'
+                THEN @crlf + N'RESTORE DATABASE ' + QUOTENAME(p.db) + N' WITH RECOVERY;' ELSE N'' END +
            CASE WHEN @RunCheckDB = 1
                 THEN @crlf + N'DBCC CHECKDB (' + QUOTENAME(p.db) + N') WITH NO_INFOMSGS, ALL_ERRORMSGS;'
                 ELSE N'' END + @crlf +
@@ -421,6 +551,76 @@ BEGIN
            N'END CATCH;'
     FROM @plan AS p
     WHERE p.status IS NULL;
+    END
+    ELSE
+    BEGIN
+        /* Follow-up job step: runs on the target, finds the last log restored there, applies only newer ones. */
+        INSERT @steps (seq, db, files, cmd)
+        SELECT p.seq, p.db, NULL,
+N'BEGIN TRY
+DECLARE @db sysname = N''' + REPLACE(p.db, N'''', N'''''') + N''', @last numeric(25,0), @applied int = 0,
+        @n int = 1, @max int, @f numeric(25,0), @l numeric(25,0), @cmd nvarchar(max), @msg nvarchar(2048);
+IF NOT EXISTS (SELECT 1 FROM sys.databases WHERE name = @db AND (state_desc = N''RESTORING'' OR is_in_standby = 1))
+    THROW 50001, N''The database is not in RESTORING or STANDBY state, so no log backup can be applied.'', 1;
+SELECT TOP (1) @last = bs.last_lsn
+FROM msdb.dbo.restorehistory AS rh
+JOIN msdb.dbo.backupset      AS bs ON bs.backup_set_id = rh.backup_set_id
+WHERE rh.destination_database_name = @db
+ORDER BY rh.restore_date DESC, rh.restore_history_id DESC;
+IF @last IS NULL
+    THROW 50002, N''No restore history for this database on this server.'', 1;
+DECLARE @logs TABLE (n int PRIMARY KEY, first_lsn numeric(25,0), last_lsn numeric(25,0), cmd nvarchar(max));
+INSERT @logs (n, first_lsn, last_lsn, cmd) VALUES
+' + lg.vals + N';
+SET @max = (SELECT MAX(n) FROM @logs);
+WHILE @n <= @max
+BEGIN
+    SELECT @f = first_lsn, @l = last_lsn, @cmd = cmd FROM @logs WHERE n = @n;
+    IF @l > @last
+    BEGIN
+        IF @f > @last
+            THROW 50003, N''Gap: the next log backup in the list starts after the last log restored here. Generate the job again with an earlier @LogsSince.'', 1;
+        EXEC (@cmd);
+        SET @last = @l;
+        SET @applied += 1;
+    END;
+    SET @n += 1;
+END;' +
+CASE WHEN @Recovery = 'RECOVERY' THEN @crlf + N'RESTORE DATABASE ' + QUOTENAME(p.db) + N' WITH RECOVERY;' ELSE N'' END + N'
+SET @msg = CONCAT(N''Log backups applied: '', @applied);
+PRINT @msg;
+END TRY
+BEGIN CATCH
+    THROW;   -- fail this step; the job moves on to the next database
+END CATCH;'
+        FROM @plan AS p
+        CROSS APPLY (
+            SELECT STRING_AGG(CAST(
+                       N'    (' + CAST(c.step - 2 AS nvarchar(10)) + N', ' +
+                       CONVERT(nvarchar(30), c.first_lsn) + N', ' + CONVERT(nvarchar(30), c.last_lsn) + N', N''' +
+                       REPLACE(
+                           N'RESTORE LOG ' + QUOTENAME(p.db) + N' FROM ' + dev.list + N' WITH ' +
+                           CASE WHEN c.step = lst.step AND @Recovery = 'STANDBY'
+                                THEN N'STANDBY = N''' + REPLACE(@StandbyFolder + N'\' + p.db + N'_undo.ldf', N'''', N'''''') + N''''
+                                ELSE N'NORECOVERY' END +
+                           CASE WHEN @Mode = 'STOPAT' THEN N', STOPAT = ''' + @stopTxt + N'''' ELSE N'' END +
+                           N', STATS = 10;', N'''', N'''''') + N''')'
+                   AS nvarchar(max)), N',' + @crlf) WITHIN GROUP (ORDER BY c.step) AS vals
+            FROM @chain AS c
+            CROSS APPLY (SELECT MAX(c2.step) AS step FROM @chain AS c2 WHERE c2.seq = c.seq) AS lst
+            CROSS APPLY (
+                SELECT STRING_AGG(CAST(
+                           CASE WHEN f.device_type = 9 THEN N'URL = N''' ELSE N'DISK = N''' END +
+                           REPLACE(f.path, N'''', N'''''') + N''''
+                       AS nvarchar(max)), N', ')
+                       WITHIN GROUP (ORDER BY f.family) AS list
+                FROM @files AS f
+                WHERE f.seq = c.seq AND f.step = c.step
+            ) AS dev
+            WHERE c.seq = p.seq
+        ) AS lg
+        WHERE p.status IS NULL;
+    END;
 
     IF NOT EXISTS (SELECT 1 FROM @steps)
     BEGIN
@@ -483,22 +683,27 @@ WHERE NOT EXISTS (
     JOIN sys.databases           AS d  ON d.name = rh.destination_database_name
     WHERE rh.destination_database_name = v.db
       AND bs.backup_finish_date = CONVERT(datetime, v.finish, 126)
-      AND d.state_desc = N''ONLINE'');
+      AND ' + CASE @Recovery WHEN 'RECOVERY'   THEN N'd.state_desc = N''ONLINE'' AND d.is_in_standby = 0'
+                             WHEN 'NORECOVERY' THEN N'd.state_desc = N''RESTORING'''
+                             ELSE N'd.is_in_standby = 1' END + N');
 IF @bad IS NOT NULL
     RAISERROR(N''Restore NOT confirmed for: %s'', 16, 1, @bad);
 ELSE
-    PRINT N''All databases restored from the expected backups and ONLINE.'';';
+    PRINT N''All databases restored from the expected backups and ' +
+          CASE @Recovery WHEN 'RECOVERY' THEN N'ONLINE' WHEN 'NORECOVERY' THEN N'left RESTORING' ELSE N'in STANDBY (read-only)' END + N'.'';';
 
     /* ---------- 6. Build the job script (single batch) ---------- */
     DECLARE @j nvarchar(300) = REPLACE(@JobName, N'''', N'''''');
     DECLARE @dbCount int = (SELECT COUNT(*) FROM @steps);
-    DECLARE @what nvarchar(200) = CASE @Mode WHEN 'FULL'   THEN N'full backups'
-                                             WHEN 'LATEST' THEN N'full, differential and log backups (latest)'
-                                             ELSE N'backups, stopped at ' + CONVERT(nvarchar(19), @StopAt, 120) END;
+    DECLARE @what nvarchar(200) = CASE WHEN @ApplyLogsOnly = 1 THEN N'log backups (follow-up, ' + LOWER(@Recovery) + N')'
+                                       WHEN @Mode = 'FULL'   THEN N'full backups'
+                                       WHEN @Mode = 'LATEST' THEN N'full, differential and log backups (latest)'
+                                       ELSE N'backups, stopped at ' + CONVERT(nvarchar(19), @StopAt, 120) END +
+                                  CASE WHEN @Recovery <> 'RECOVERY' THEN N', left ' + @Recovery ELSE N'' END;
 
     DECLARE @script nvarchar(max) =
         N'-- Job ' + @JobName + N' generated on ' + @@SERVERNAME + N' at ' +
-        CONVERT(nvarchar(19), SYSDATETIME(), 120) + N' by usp_GenerateRestoreJobs 1.1' + @crlf +
+        CONVERT(nvarchar(19), SYSDATETIME(), 120) + N' by usp_GenerateRestoreJobs 1.2' + @crlf +
         N'IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = N''' + @j + N''')' + @crlf +
         N'    EXEC msdb.dbo.sp_delete_job @job_name = N''' + @j + N''';' + @crlf +
         N'EXEC msdb.dbo.sp_add_job @job_name = N''' + @j + N''', @enabled = 1, ' +
@@ -547,7 +752,8 @@ ELSE
            CASE WHEN p.status IS NOT NULL THEN NULL
                 WHEN @Mode = 'FULL'   THEN N'End of full backup ' + CONVERT(nvarchar(19), p.full_finish, 120)
                 WHEN @Mode = 'LATEST' THEN N'End of last backup ' + CONVERT(nvarchar(19), p.last_finish, 120)
-                ELSE CONVERT(nvarchar(19), @StopAt, 120) END AS RestoresTo,
+                ELSE CONVERT(nvarchar(19), @StopAt, 120) END +
+           CASE WHEN p.status IS NULL THEN N' (' + @Recovery + N')' ELSE N'' END AS RestoresTo,
            p.full_finish AS FullFinished,
            p.diff_finish AS DiffFinished,
            CASE WHEN p.status IS NULL THEN p.log_count END AS LogBackups,
