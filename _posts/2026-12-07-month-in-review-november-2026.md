@@ -1,5 +1,6 @@
 ---
 layout: post
+series: news
 title: "Month in review: data platform news, November 7 to December 7, 2026"
 description: PostgreSQL 19 and a large security release, Azure HorizonDB GA at Ignite, agent-ready Aurora at re:Invent, and what each means for DBAs.
 level: All levels

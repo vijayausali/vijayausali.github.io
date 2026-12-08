@@ -1,5 +1,6 @@
 ---
 layout: post
+series: news
 title: "Tech today, December 8, 2026: AI cracks old cryptography, AI-assisted breaches, and agents that share memory"
 description: The news from December 7 and 8, 2026, and how it changes the job of people who run data. AI-found cryptography weaknesses, three large breaches, an AI agent data group, and a California bill to pause AI training.
 level: All levels
