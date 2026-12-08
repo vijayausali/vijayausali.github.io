@@ -23,15 +23,15 @@ Research each item fresh on the day: these notes are starting points, not verifi
 - [x] 2026-12-07 · SQL Server: Performance · Baselining a server
 - [x] 2026-12-07 · Architecture · Data modelling basics for DBAs
 - [x] 2026-12-07 · Architecture · Writing an architecture decision record
-- [ ] 2026-12-08 · Cloud · Migrating SQL Server to Azure SQL Managed Instance
-- [ ] 2026-12-09 · Cloud · Estimating and cutting cloud database cost
-- [ ] 2026-12-10 · Cloud · AWS RDS for SQL Server compared with Azure SQL
-- [ ] 2026-12-11 · Architecture · OLTP, warehouse, lakehouse: which workload belongs where
-- [ ] 2026-12-12 · Databases · PostgreSQL for SQL Server DBAs: backup and restore
-- [ ] 2026-12-13 · Databases · PostgreSQL for SQL Server DBAs: reading EXPLAIN
-- [ ] 2026-12-14 · Databases · MySQL essentials for a SQL Server DBA
-- [ ] 2026-12-15 · Career · From DBA to architect: what the interview actually asks
-- [ ] 2026-12-16 · Career · Which certifications are worth it in 2027
+- [x] 2026-12-07 · Cloud · Migrating SQL Server to Azure SQL Managed Instance
+- [x] 2026-12-07 · Cloud · Estimating and cutting cloud database cost
+- [x] 2026-12-07 · Cloud · AWS RDS for SQL Server compared with Azure SQL
+- [x] 2026-12-07 · Architecture · OLTP, warehouse, lakehouse: which workload belongs where
+- [x] 2026-12-07 · Databases · PostgreSQL for SQL Server DBAs: backup and restore
+- [x] 2026-12-07 · Databases · PostgreSQL for SQL Server DBAs: reading EXPLAIN
+- [x] 2026-12-07 · Databases · MySQL essentials for a SQL Server DBA
+- [x] 2026-12-07 · Career · From DBA to architect: what the interview actually asks
+- [x] 2026-12-07 · Career · Which certifications are worth it in 2027
 
 ## SQL Server tutorials (evergreen series, one a day)
 
