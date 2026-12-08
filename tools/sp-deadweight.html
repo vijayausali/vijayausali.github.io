@@ -6,13 +6,41 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 ---
 <h1>sp_DeadWeight</h1>
 <p class="lead"><b>What on this server is nobody using, and how much space would it give back?</b> <code>sp_DeadWeight</code> checks databases, tables, indexes, procedures and functions, Agent jobs, logins, database users and linked servers in one call, and shows the evidence behind every answer.</p>
-<blockquote><p><b>Preview (version 0.2).</b> This release has not yet been run on a live server. Try it on a non-production instance first and report problems.</p></blockquote>
+<blockquote><p><b>Preview (version 0.3).</b> This release has not yet been run on a live server. Try it on a non-production instance first and report problems.</p></blockquote>
 <p><a class="btn" href="{{ '/downloads/sp_DeadWeight.sql' | relative_url }}">Download sp_DeadWeight.sql</a></p>
 <p>Pure T-SQL and read-only. It never drops, disables, renames or shrinks anything. No xp_cmdshell. Every check is isolated, so one failing check never stops the rest. Requires SQL Server 2016 or later, or Azure SQL Managed Instance, and VIEW SERVER STATE with read access to msdb; sysadmin gives full coverage. Azure SQL Database is not supported.</p>
 
-<h2 id="quick-start">Quick start</h2>
+<h2 id="quick-start">How to use it</h2>
+<h3>Step 1. Install it</h3>
+<p>Download the script, open it in SSMS connected to the server, switch to your DBA or utility database (for example <code>DBAdmin</code>), and run it once. It creates <code>dbo.sp_DeadWeight</code> and <code>dbo.sp_DeadWeight_Setup</code> in that database. Avoid <code>master</code>: HTML runs save a history table next to the procedure.</p>
+<p>To check which version is installed:</p>
+<pre><code>EXECUTE dbo.sp_DeadWeight @Help = 1</code></pre>
+<p>The first line printed shows the version. If it is older than the one on this page, run the new script again; it replaces the old procedures.</p>
+
+<h3>Step 2. Run it in SSMS</h3>
 <pre><code>EXECUTE dbo.sp_DeadWeight</code></pre>
-<p>Install it once in <code>master</code> or your DBA database by running the script. With no parameters it looks back 30 days and returns the summary and the space report.</p>
+<p>This looks back 30 days and returns five grids: run information (read the uptime first), a summary by object type, the space report, a breakdown by database, and the candidates by name. Nothing is changed on the server.</p>
+
+<h3>Step 3. Pick the run you need</h3>
+<p>Choose one line. Each run produces one kind of output, so set <code>@Output</code> once at most.</p>
+<table><thead><tr><th>I want to...</th><th>Run this</th></tr></thead><tbody>
+<tr><td>See the summary and the named candidates in SSMS</td><td><code>EXECUTE dbo.sp_DeadWeight</code></td></tr>
+<tr><td>See every candidate, plus file free space, in SSMS</td><td><code>EXECUTE dbo.sp_DeadWeight @Output = 'DETAIL'</code></td></tr>
+<tr><td>See more of the "not enough evidence" list without everything</td><td><code>EXECUTE dbo.sp_DeadWeight @TopRows = 500</code></td></tr>
+<tr><td>Look at one database, big objects only</td><td><code>EXECUTE dbo.sp_DeadWeight @DatabaseName = N'SalesDb', @MinSizeMB = 100, @Output = 'DETAIL'</code></td></tr>
+<tr><td>Get the report by email</td><td><code>EXECUTE dbo.sp_DeadWeight @Output = 'HTML', @EmailTo = N'you@example.com', @MailProfile = N'DBA Mail'</code></td></tr>
+<tr><td>Get a longer email (more rows per section)</td><td>Add <code>@TopRows = 500</code> to the email line. <code>0</code> means every row, which can make the email too large to deliver.</td></tr>
+<tr><td>Get the email every week, automatically</td><td><code>EXECUTE dbo.sp_DeadWeight_Setup @EmailTo = N'you@example.com', @MailProfile = N'DBA Mail'</code> (see <a href="#job">Scheduling it as a job</a>)</td></tr>
+</tbody></table>
+
+<h3>Common mistakes</h3>
+<table><thead><tr><th>Message or symptom</th><th>Cause and fix</th></tr></thead><tbody>
+<tr><td>"Parameter '@Output' was supplied multiple times."</td><td>The call sets <code>@Output</code> twice, for example <code>'DETAIL'</code> and <code>'HTML'</code>. Keep one. For an email, use <code>'HTML'</code>.</td></tr>
+<tr><td>"@EmailTo is only used with @Output = 'HTML'."</td><td>Only the HTML report can be emailed. Set <code>@Output = 'HTML'</code>.</td></tr>
+<tr><td>"Could not find stored procedure 'dbo.sp_DeadWeight'"</td><td>You are in a different database from the one where you installed it. Switch database, or call it as <code>DBAdmin.dbo.sp_DeadWeight</code>.</td></tr>
+<tr><td>No "By database" grid, no Signals column, or <code>@TopRows = 0</code> still shows 50</td><td>An older version is installed. Check with <code>@Help = 1</code> and run the current script.</td></tr>
+<tr><td>Almost everything is "Not enough evidence"</td><td>The server restarted recently, so usage counters are short. Start with the rows that have <a href="#signals">signals</a>; they are listed first.</td></tr>
+</tbody></table>
 
 <h2 id="evidence">How it decides something is unused</h2>
 <p>SQL Server does not keep a history of when objects were used. Its usage counters start again at every restart. A tool that ignores this will call a table unused on a server that was patched last week. <code>sp_DeadWeight</code> shows the days of evidence behind every row and gives one of two verdicts:</p>
@@ -40,11 +68,23 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td>1. Run information</td><td>Server, window, when the server started, uptime in days, and a plain-language note on how much evidence there is.</td></tr>
 <tr><td>2. Summary</td><td>One row per object type: how many are unused and their MB, and how many lack evidence.</td></tr>
 <tr><td>3. Space</td><td>Four lines, kept separate: what frees disk when dropped, what frees space inside data files, and what is already empty in data and log files.</td></tr>
-<tr><td>4. Detail (DETAIL only)</td><td>Every candidate: type, database, parent, name, size, last used, evidence days, verdict, confidence, reason.</td></tr>
-<tr><td>5. File space (DETAIL only)</td><td>Size and free space of the data and log files of each database.</td></tr>
-<tr><td>6. Check errors</td><td>Only if a check could not run or a database was skipped.</td></tr>
+<tr><td>4. By database</td><td>For each database: how many objects are unused and their MB, how many lack evidence and their MB, and how many of those have at least one <a href="#signals">signal</a>.</td></tr>
+<tr><td>5. Candidates, by name</td><td>Every UNUSED object, then the NOT ENOUGH EVIDENCE objects: those with signals first, largest first. The default run lists the first 50 of these (<code>@TopRows</code>); DETAIL lists all. Columns: verdict, type, database, parent, name, size, rows, writes since restart, last seen, statistics date, create and modify dates, evidence days, confidence, signals, reason.</td></tr>
+<tr><td>6. File space (DETAIL only)</td><td>Size and free space of the data and log files of each database.</td></tr>
+<tr><td>Last. Check errors</td><td>Only if a check could not run or a database was skipped.</td></tr>
 </tbody></table>
-<p>In the detail, <code>LastSeen</code> is the date of last use when SQL Server has one. When it does not, it reads "before 2026-10-11": the object has not been used since the server started on that date, and the true last use is earlier and unknown. For tables in that position the reason also gives the date statistics were last updated, as a hint of earlier activity. It is a hint, not proof of use.</p>
+<p>In the candidates, <code>LastSeen</code> is the date of last use when SQL Server has one. When it does not, it reads "before 2026-10-11": the object has not been used since the server started on that date, and the true last use is earlier and unknown. For tables in that position the reason also gives the date statistics were last updated, as a hint of earlier activity. It is a hint, not proof of use.</p>
+<h3 id="signals">Signals: what is known when the evidence is short</h3>
+<p>After a recent restart most tables, indexes and procedures land in NOT ENOUGH EVIDENCE. Each of those rows still carries the facts the server does have. Each fact that points towards "unused" is listed in <code>Signals</code>:</p>
+<table><thead><tr><th>Signal</th><th>Applies to</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>EMPTY</td><td>Tables</td><td>The table has no rows.</td></tr>
+<tr><td>BACKUP OR COPY NAME</td><td>Tables, procedures, functions</td><td>The name looks like <code>_bak</code>, <code>_old</code>, <code>_copy</code>, <code>_tmp</code> or contains a date.</td></tr>
+<tr><td>STATS OLDER THAN WINDOW</td><td>Tables</td><td>No statistics on the table were updated since the start of the window.</td></tr>
+<tr><td>NOT REFERENCED IN THIS DB</td><td>Tables, functions</td><td>No view, procedure or function in the same database refers to it. Weak: applications, other databases and dynamic SQL are not seen. Not used for procedures, which applications usually call directly.</td></tr>
+<tr><td>WRITES BUT NO READS</td><td>Indexes</td><td>The index was maintained on writes but never read since the restart.</td></tr>
+<tr><td>SAME LEADING KEY AS [index]</td><td>Indexes</td><td>Another index on the table starts with the same column, so it may cover the same queries.</td></tr>
+</tbody></table>
+<p>Signals are hints for review, not proof, and they never turn a row into UNUSED. For procedures and functions whose name appears in an Agent job step, the reason says so, because they may run on a schedule.</p>
 <p>With <code>@Output = 'HTML'</code> the procedure builds one report instead of result sets. See <a href="#html">the HTML report</a>.</p>
 
 <h2 id="space">Reading the space report</h2>
@@ -62,17 +102,20 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td><code>@ObjectTypes</code></td><td>NULL</td><td>NULL checks everything. Or a comma-separated list of DATABASES, TABLES, INDEXES, CODE, JOBS, LOGINS, USERS, LINKEDSERVERS.</td></tr>
 <tr><td><code>@DatabaseName</code></td><td>NULL</td><td>NULL checks all user databases. Or one database name. With one database, the "no access anywhere" login check is skipped, because it needs every database.</td></tr>
 <tr><td><code>@MinSizeMB</code></td><td>0</td><td>Hide tables and indexes smaller than this.</td></tr>
-<tr><td><code>@Output</code></td><td>SUMMARY</td><td>SUMMARY returns result sets 1 to 3. DETAIL adds every candidate and the file space. HTML builds one report.</td></tr>
+<tr><td><code>@Output</code></td><td>SUMMARY</td><td>SUMMARY returns result sets 1 to 5, with the NOT ENOUGH EVIDENCE list capped at <code>@TopRows</code>. DETAIL lists every candidate and adds the file space. HTML builds one report.</td></tr>
 <tr><td><code>@EmailTo</code></td><td>NULL</td><td>HTML only. Addresses, separated by semicolons. The report is sent through Database Mail. When NULL, the HTML is returned as a single value.</td></tr>
 <tr><td><code>@MailProfile</code></td><td>NULL</td><td>HTML only. Database Mail profile. NULL uses the default profile.</td></tr>
-<tr><td><code>@TopRows</code></td><td>50</td><td>HTML only. Rows shown in each section, largest first.</td></tr>
+<tr><td><code>@TopRows</code></td><td>50</td><td>SUMMARY: how many NOT ENOUGH EVIDENCE rows to list (UNUSED rows are always all listed). HTML: rows shown in each section. 0 means no limit.</td></tr>
 <tr><td><code>@SaveHistory</code></td><td>NULL</td><td>1 saves every candidate to <code>dbo.DeadWeightHistory</code> in the database where the procedure is installed. NULL means 1 for HTML and 0 otherwise. Rows older than 400 days are removed.</td></tr>
 <tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
 </tbody></table>
 
 <h2 id="examples">Examples</h2>
-<h3>A. Summary for the last 30 days</h3>
+<h3>A. Summary and named candidates for the last 30 days</h3>
 <pre><code>EXECUTE dbo.sp_DeadWeight</code></pre>
+<h3>A2. List more of the NOT ENOUGH EVIDENCE rows</h3>
+<pre><code>EXECUTE dbo.sp_DeadWeight
+@TopRows = 500</code></pre>
 <h3>B. Every candidate, with reasons</h3>
 <pre><code>EXECUTE dbo.sp_DeadWeight
 @Output = 'DETAIL'</code></pre>
@@ -106,11 +149,12 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <li><b>Header:</b> server, run time, lookback, when the server started, uptime, and the evidence note.</li>
 <li><b>Headline numbers:</b> unused objects, what frees disk when dropped, what frees space inside data files, and what is already empty in data and log files.</li>
 <li><b>Summary</b> by object type.</li>
+<li><b>By database:</b> unused and unproven counts and sizes for each database.</li>
 <li><b>One section per object type,</b> largest first, with only the columns that mean something for that type. Confidence is coloured: green High, amber Medium, orange Low.</li>
-<li><b>Not enough evidence,</b> listed apart so nobody mistakes it for unused.</li>
+<li><b>Not enough evidence,</b> listed apart so nobody mistakes it for unused, with one section per object type. Rows with signals come first, largest first, and the signals cell is highlighted. Tables also show their row count.</li>
 <li><b>Checks that could not run,</b> if any.</li>
 </ol>
-<p>Mail programs cut off very long messages, so each section shows the largest 50 rows (change it with <code>@TopRows</code>) and says how many there are in total. The full list is saved to <code>dbo.DeadWeightHistory</code> on every HTML run. No file is written to disk, so xp_cmdshell stays off.</p>
+<p>Mail programs cut off very long messages, so each section shows 50 rows (change it with <code>@TopRows</code>, or 0 for no limit) and says how many there are in total. The full list is saved to <code>dbo.DeadWeightHistory</code> on every HTML run. No file is written to disk, so xp_cmdshell stays off.</p>
 <p>Install the procedure in a DBA or utility database, not <code>master</code>, so the history table lives there.</p>
 
 <h2 id="job">Scheduling it as a job</h2>
@@ -160,7 +204,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td>"Database Mail profile ... does not exist"</td><td>Check the name under Management, Database Mail. Leave <code>@MailProfile</code> out to use the default profile.</td></tr>
 <tr><td>The job succeeds but no email arrives</td><td>Look at <code>msdb.dbo.sysmail_event_log</code> and <code>msdb.dbo.sysmail_faileditems</code>. The usual causes are SMTP relay rules or a blocked address.</td></tr>
 <tr><td>The job fails with a permission error</td><td>The job owner must be able to run the procedure and send mail. Owning it as <code>sa</code> avoids this.</td></tr>
-<tr><td>Almost everything is "Not enough evidence"</td><td>The server restarted recently. Wait, or run with a smaller <code>@Days</code>.</td></tr>
+<tr><td>Almost everything is "Not enough evidence"</td><td>The server restarted recently. Start with the rows that have signals, which the report lists first. Or wait, or run with a smaller <code>@Days</code>.</td></tr>
 <tr><td>The email is cut off</td><td>Lower <code>@TopRows</code>. The full list is in <code>dbo.DeadWeightHistory</code>.</td></tr>
 <tr><td>"A job named ... already exists"</td><td>Run the setup again with <code>@Replace = 1</code>.</td></tr>
 </tbody></table>
@@ -188,7 +232,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <ul>
 <li>An optional daily collector, so verdicts hold across restarts and logins and linked servers can be judged on real use.</li>
 <li>A staged script: disable or rename first, drop later, with the undo for each step.</li>
-<li>Duplicate and overlapping indexes, which are dead weight even when they are read.</li>
+<li>Full duplicate and overlapping index analysis (0.3 only flags a shared leading key).</li>
 </ul>
 
 <h2 id="credits">Related work</h2>
@@ -196,6 +240,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 
 <h2 id="history">Version history</h2>
 <table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.3</td><td>2026-12-07</td><td>The default run lists candidates by name, plus a breakdown by database. NOT ENOUGH EVIDENCE rows carry signals (empty, backup-style name, old statistics, not referenced, written but never read, shared leading key), rows, writes, statistics, create and modify dates, and are listed with signals first, largest first. HTML report adds a by-database section and per-type NOT ENOUGH EVIDENCE sections. <code>@TopRows = 0</code> means no limit.</td></tr>
 <tr><td>0.2</td><td>2026-12-07</td><td>HTML report with email, history table, <code>sp_DeadWeight_Setup</code> to create the Agent job, a readable last-seen value, and a statistics-date hint for tables.</td></tr>
 <tr><td>0.1</td><td>2026-12-07</td><td>First preview: on-demand summary, detail and space report.</td></tr>
 </tbody></table>
