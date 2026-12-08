@@ -6,22 +6,26 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 ---
 <h1>sp_DeadWeight</h1>
 <p class="lead"><b>What on this server is nobody using, and how much space would it give back?</b> <code>sp_DeadWeight</code> checks databases, tables, indexes, procedures and functions, Agent jobs, logins, database users and linked servers in one call, and shows the evidence behind every answer.</p>
-<blockquote><p><b>Preview (version 0.3).</b> This release has not yet been run on a live server. Try it on a non-production instance first and report problems.</p></blockquote>
+<blockquote><p><b>Preview (version 0.4).</b> This release has not yet been run on a live server. Try it on a non-production instance first and report problems.</p></blockquote>
 <p><a class="btn" href="{{ '/downloads/sp_DeadWeight.sql' | relative_url }}">Download sp_DeadWeight.sql</a></p>
 <p>Pure T-SQL and read-only. It never drops, disables, renames or shrinks anything. No xp_cmdshell. Every check is isolated, so one failing check never stops the rest. Requires SQL Server 2016 or later, or Azure SQL Managed Instance, and VIEW SERVER STATE with read access to msdb; sysadmin gives full coverage. Azure SQL Database is not supported.</p>
 
 <h2 id="quick-start">How to use it</h2>
 <h3>Step 1. Install it</h3>
-<p>Download the script, open it in SSMS connected to the server, switch to your DBA or utility database (for example <code>DBAdmin</code>), and run it once. It creates <code>dbo.sp_DeadWeight</code> and <code>dbo.sp_DeadWeight_Setup</code> in that database. Avoid <code>master</code>: HTML runs save a history table next to the procedure.</p>
+<p>Download the script, open it in SSMS connected to the server, switch to your DBA or utility database (for example <code>DBAdmin</code>), and run it once. It creates <code>dbo.sp_DeadWeight</code>, <code>dbo.sp_DeadWeight_Setup</code>, <code>dbo.sp_DeadWeight_Collect</code> and <code>dbo.sp_DeadWeight_CollectSetup</code> in that database. Avoid <code>master</code>: HTML runs save a history table next to the procedure.</p>
 <p>To check which version is installed:</p>
 <pre><code>EXECUTE dbo.sp_DeadWeight @Help = 1</code></pre>
 <p>The first line printed shows the version. If it is older than the one on this page, run the new script again; it replaces the old procedures.</p>
 
-<h3>Step 2. Run it in SSMS</h3>
+<h3>Step 2. Start the nightly collector (once per server)</h3>
+<pre><code>EXECUTE dbo.sp_DeadWeight_CollectSetup</code></pre>
+<p>SQL Server forgets which objects were used every time it restarts. This creates an Agent job that saves that usage to a table every night at 23:00 and takes the first snapshot straight away. From then on, evidence builds up across restarts. See <a href="#collector">Keeping evidence across restarts</a>.</p>
+
+<h3>Step 3. Run it in SSMS</h3>
 <pre><code>EXECUTE dbo.sp_DeadWeight</code></pre>
 <p>This looks back 30 days and returns five grids: run information (read the uptime first), a summary by object type, the space report, a breakdown by database, and the candidates by name. Nothing is changed on the server.</p>
 
-<h3>Step 3. Pick the run you need</h3>
+<h3>Step 4. Pick the run you need</h3>
 <p>Choose one line. Each run produces one kind of output, so set <code>@Output</code> once at most.</p>
 <table><thead><tr><th>I want to...</th><th>Run this</th></tr></thead><tbody>
 <tr><td>See the summary and the named candidates in SSMS</td><td><code>EXECUTE dbo.sp_DeadWeight</code></td></tr>
@@ -30,6 +34,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td>Look at one database, big objects only</td><td><code>EXECUTE dbo.sp_DeadWeight @DatabaseName = N'SalesDb', @MinSizeMB = 100, @Output = 'DETAIL'</code></td></tr>
 <tr><td>Get the report by email</td><td><code>EXECUTE dbo.sp_DeadWeight @Output = 'HTML', @EmailTo = N'you@example.com', @MailProfile = N'DBA Mail'</code></td></tr>
 <tr><td>Get a longer email (more rows per section)</td><td>Add <code>@TopRows = 500</code> to the email line. <code>0</code> means every row, which can make the email too large to deliver.</td></tr>
+<tr><td>Keep usage across restarts (servers that restart often)</td><td><code>EXECUTE dbo.sp_DeadWeight_CollectSetup</code>, or with a time: <code>@RunTime = '21:00'</code></td></tr>
 <tr><td>Get the email every week, automatically</td><td><code>EXECUTE dbo.sp_DeadWeight_Setup @EmailTo = N'you@example.com', @MailProfile = N'DBA Mail'</code> (see <a href="#job">Scheduling it as a job</a>)</td></tr>
 </tbody></table>
 
@@ -39,8 +44,39 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td>"@EmailTo is only used with @Output = 'HTML'."</td><td>Only the HTML report can be emailed. Set <code>@Output = 'HTML'</code>.</td></tr>
 <tr><td>"Could not find stored procedure 'dbo.sp_DeadWeight'"</td><td>You are in a different database from the one where you installed it. Switch database, or call it as <code>DBAdmin.dbo.sp_DeadWeight</code>.</td></tr>
 <tr><td>No "By database" grid, no Signals column, or <code>@TopRows = 0</code> still shows 50</td><td>An older version is installed. Check with <code>@Help = 1</code> and run the current script.</td></tr>
-<tr><td>Almost everything is "Not enough evidence"</td><td>The server restarted recently, so usage counters are short. Start with the rows that have <a href="#signals">signals</a>; they are listed first.</td></tr>
+<tr><td>Almost everything is "Not enough evidence"</td><td>The server restarted recently, so usage counters are short. Start the <a href="#collector">nightly collector</a>; after as many nights as your window (30 by default) the verdicts are firm. Meanwhile, start with the rows that have <a href="#signals">signals</a>.</td></tr>
 </tbody></table>
+
+<h2 id="collector">Keeping evidence across restarts</h2>
+<p>SQL Server keeps its usage counters in memory only. A restart clears them, so a server that restarts every week never has more than a week of evidence. The collector fixes this by saving the counters to a table every night.</p>
+<h3>Set it up</h3>
+<pre><code>EXECUTE dbo.sp_DeadWeight_CollectSetup
+@RunTime = '23:00',
+@OperatorName = N'DBA Team'</code></pre>
+<p>Run it as sysadmin in the database where you installed the script. It creates the Agent job <i>sp_DeadWeight collector</i>, scheduled daily, and runs the first collection at once. Choose a time before your usual restart or patching window, so the last day before a restart is saved.</p>
+<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>@RunTime</code></td><td>23:00</td><td>Daily start time, 24-hour HH:MM.</td></tr>
+<tr><td><code>@JobName</code></td><td>sp_DeadWeight collector</td><td>Name of the job.</td></tr>
+<tr><td><code>@OperatorName</code></td><td>NULL</td><td>Agent operator to email if the job fails.</td></tr>
+<tr><td><code>@Replace</code></td><td>0</td><td>1 replaces an existing job of the same name.</td></tr>
+<tr><td><code>@CollectNow</code></td><td>1</td><td>1 runs the first collection immediately.</td></tr>
+</tbody></table>
+<h3>What it saves</h3>
+<p>Two tables in the same database, created on the first run:</p>
+<table><thead><tr><th>Table</th><th>Contents</th></tr></thead><tbody>
+<tr><td><code>dbo.DeadWeightUsage</code></td><td>One row per object seen in use: type, database, name, the latest use, and when it was first and last collected. Tables (latest read or write), indexes (latest read), procedures and functions (latest execution in the plan cache), databases (latest read or write), and logins (connected at the moment of collection).</td></tr>
+<tr><td><code>dbo.DeadWeightCollectorRuns</code></td><td>One row per night: when it ran, when the server last started, how many objects were seen, and any errors.</td></tr>
+</tbody></table>
+<p>Only the latest use is kept for each object, so the table stays about as large as the number of objects in use. Rows older than 400 days are removed. The collector changes nothing else.</p>
+<h3>How sp_DeadWeight uses it</h3>
+<p>When these tables exist, <code>sp_DeadWeight</code> counts evidence from the first collection instead of the last restart. Anything the collector saw in use inside the window is left out of the report. The run information shows <code>EvidenceSince</code>, the number of collections, and the evidence note states how many restarts there were and the longest stretch before a restart that was not captured. Set <code>@UseCollector = 0</code> to ignore the history.</p>
+<p>After as many nights as your window (30 by default), tables, indexes and databases get firm UNUSED verdicts even on a server that restarts every week.</p>
+<h3>What it cannot see</h3>
+<ul>
+<li>Activity between the last collection and a restart. With a nightly job that is at most one day per restart; schedule it just before your restart window to shrink it. To capture everything, run <code>EXECUTE dbo.sp_DeadWeight_Collect</code> as the first step of planned restarts.</li>
+<li>Procedures that run and leave the plan cache between collections. Query Store, when it is on, covers this.</li>
+<li>Logins that connect and disconnect between collections. The login check is a nightly sample, not a log. Members of a Windows group show up under their own name, not the group's.</li>
+</ul>
 
 <h2 id="evidence">How it decides something is unused</h2>
 <p>SQL Server does not keep a history of when objects were used. Its usage counters start again at every restart. A tool that ignores this will call a table unused on a server that was patched last week. <code>sp_DeadWeight</code> shows the days of evidence behind every row and gives one of two verdicts:</p>
@@ -65,7 +101,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 
 <h2 id="results">What it returns</h2>
 <table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
-<tr><td>1. Run information</td><td>Server, window, when the server started, uptime in days, and a plain-language note on how much evidence there is.</td></tr>
+<tr><td>1. Run information</td><td>Server, window, when the server started, uptime in days, where the evidence starts (<code>EvidenceSince</code>), collector runs and the last one, and a plain-language note on how much evidence there is.</td></tr>
 <tr><td>2. Summary</td><td>One row per object type: how many are unused and their MB, and how many lack evidence.</td></tr>
 <tr><td>3. Space</td><td>Four lines, kept separate: what frees disk when dropped, what frees space inside data files, and what is already empty in data and log files.</td></tr>
 <tr><td>4. By database</td><td>For each database: how many objects are unused and their MB, how many lack evidence and their MB, and how many of those have at least one <a href="#signals">signal</a>.</td></tr>
@@ -107,6 +143,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td><code>@MailProfile</code></td><td>NULL</td><td>HTML only. Database Mail profile. NULL uses the default profile.</td></tr>
 <tr><td><code>@TopRows</code></td><td>50</td><td>SUMMARY: how many NOT ENOUGH EVIDENCE rows to list (UNUSED rows are always all listed). HTML: rows shown in each section. 0 means no limit.</td></tr>
 <tr><td><code>@SaveHistory</code></td><td>NULL</td><td>1 saves every candidate to <code>dbo.DeadWeightHistory</code> in the database where the procedure is installed. NULL means 1 for HTML and 0 otherwise. Rows older than 400 days are removed.</td></tr>
+<tr><td><code>@UseCollector</code></td><td>1</td><td>1 uses the <a href="#collector">collector history</a> when it exists. 0 uses only the live counters.</td></tr>
 <tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
 </tbody></table>
 
@@ -219,7 +256,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 
 <h2 id="limits">Limits</h2>
 <ul>
-<li>Usage counters reset at restart, and for a database when it is taken offline, detached or closed by AUTO_CLOSE.</li>
+<li>Usage counters reset at restart, and for a database when it is taken offline, detached or closed by AUTO_CLOSE. The <a href="#collector">collector</a> carries them across restarts, except for the time between the last collection and the restart.</li>
 <li>A newly created index has no reads yet. SQL Server does not record when an index was created, so check before dropping a recent one.</li>
 <li>Without Query Store, procedure and function results rest on the plan cache, which forgets. They are marked NOT ENOUGH EVIDENCE.</li>
 <li>Views and inline functions are not checked: SQL Server does not attribute executions to them.</li>
@@ -230,7 +267,6 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 
 <h2 id="roadmap">Coming next</h2>
 <ul>
-<li>An optional daily collector, so verdicts hold across restarts and logins and linked servers can be judged on real use.</li>
 <li>A staged script: disable or rename first, drop later, with the undo for each step.</li>
 <li>Full duplicate and overlapping index analysis (0.3 only flags a shared leading key).</li>
 </ul>
@@ -240,6 +276,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 
 <h2 id="history">Version history</h2>
 <table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.4</td><td>2026-12-08</td><td>Nightly collector: <code>sp_DeadWeight_Collect</code> saves usage to <code>dbo.DeadWeightUsage</code>, and <code>sp_DeadWeight_CollectSetup</code> creates the Agent job. <code>sp_DeadWeight</code> counts evidence from the first collection, so servers that restart often still get firm verdicts. New <code>@UseCollector</code> parameter and evidence columns in the run information.</td></tr>
 <tr><td>0.3</td><td>2026-12-07</td><td>The default run lists candidates by name, plus a breakdown by database. NOT ENOUGH EVIDENCE rows carry signals (empty, backup-style name, old statistics, not referenced, written but never read, shared leading key), rows, writes, statistics, create and modify dates, and are listed with signals first, largest first. HTML report adds a by-database section and per-type NOT ENOUGH EVIDENCE sections. <code>@TopRows = 0</code> means no limit.</td></tr>
 <tr><td>0.2</td><td>2026-12-07</td><td>HTML report with email, history table, <code>sp_DeadWeight_Setup</code> to create the Agent job, a readable last-seen value, and a statistics-date hint for tables.</td></tr>
 <tr><td>0.1</td><td>2026-12-07</td><td>First preview: on-demand summary, detail and space report.</td></tr>
