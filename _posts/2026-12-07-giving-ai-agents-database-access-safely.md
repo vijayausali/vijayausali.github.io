@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-11-04 09:00:00 -0500
+date: 2026-11-05 09:00:00 -0600
 permalink: /tutorials/2026/12/07/giving-ai-agents-database-access-safely/
 title: "Giving AI agents database access safely through MCP"
 description: What the Model Context Protocol is, the two ways an agent can reach SQL Server (raw SQL or defined operations), and a layered setup with a dedicated login, read-only role, row limits and auditing, with the T-SQL.

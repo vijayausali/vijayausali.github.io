@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-09-23 09:00:00 -0500
+date: 2026-07-13 09:00:00 -0600
 permalink: /tutorials/2026/12/07/choosing-an-ha-dr-design/
 title: "Choosing a high availability and disaster recovery design for SQL Server"
 description: Start from recovery targets, not features. A comparison of backups, log shipping, failover cluster instances and availability groups by data loss, downtime, cost and effort, with three worked designs.

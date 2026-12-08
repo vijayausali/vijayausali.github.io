@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-07-24 09:00:00 -0500
+date: 2026-02-23 09:00:00 -0600
 permalink: /tutorials/2026/12/07/dbcc-checkdb-and-handling-corruption/
 title: "DBCC CHECKDB and what to do when it finds corruption"
 description: How to run integrity checks on a schedule that fits your database size, how to read the result, and the safe order of options when corruption appears (index rebuild, page restore, full restore, and repair only as a last resort).

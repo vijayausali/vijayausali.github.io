@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-07-31 09:00:00 -0500
+date: 2026-03-09 09:00:00 -0600
 permalink: /tutorials/2026/12/07/wait-statistics-explained/
 title: "SQL Server wait statistics explained"
 description: Read sys.dm_os_wait_stats, filter out harmless waits, and map the most common wait types to the bottleneck behind them.

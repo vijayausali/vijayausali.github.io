@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-10-14 09:00:00 -0500
+date: 2026-08-20 09:00:00 -0600
 permalink: /tutorials/2026/12/07/transparent-data-encryption-step-by-step/
 title: "Transparent Data Encryption step by step: enable, monitor, restore, rotate"
 description: The full working life of TDE on SQL Server (turning it on, watching the encryption scan, restoring an encrypted database on another server, rotating the certificate, and turning it off), with the errors you will meet.
