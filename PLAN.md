@@ -56,3 +56,20 @@ Research each item fresh on the day: these notes are starting points, not verifi
 - [x] 2026-12-07 · SQL Server: Everyday DBA · Blocking and deadlocks
 - [x] 2026-12-07 · SQL Server: Everyday DBA · SQL Agent jobs and alerts
 - [x] 2026-12-07 · SQL Server: Everyday DBA · Migrating logins and jobs between servers
+
+## Batch of December 8 (written together on request)
+
+- [x] 2026-12-08 · Security · Post-quantum readiness for DBAs: inventory every place your database uses encryption
+- [x] 2026-12-08 · AI · RAG over your own data with pgvector and SQL Server 2025 vectors
+- [x] 2026-12-08 · Security · What a 273-million-customer breach teaches about protecting customer tables
+- [x] 2026-12-08 · NoSQL · Cosmos DB, MongoDB Atlas or DynamoDB for a SQL Server DBA
+- [x] 2026-12-08 · Cloud · Google Cloud for SQL Server and PostgreSQL DBAs: Cloud SQL, AlloyDB and Spanner
+- [x] 2026-12-08 · NoSQL · Redis for DBAs
+- [x] 2026-12-08 · DevOps · dbatools for everyday DBA work
+- [x] 2026-12-08 · DevOps · CI/CD for databases with GitHub Actions and SqlPackage
+- [x] 2026-12-08 · DevOps · Terraform for Azure SQL and Amazon RDS
+- [x] 2026-12-08 · DevOps · Monitoring SQL Server and PostgreSQL with Prometheus and Grafana
+- [x] 2026-12-08 · Data engineering · Spark and Databricks basics for a DBA
+- [x] 2026-12-08 · Data engineering · dbt for DBAs
+- [x] 2026-12-08 · Databases · Oracle essentials for a SQL Server DBA
+- [x] 2026-12-08 · Architecture · Capacity planning for database servers
