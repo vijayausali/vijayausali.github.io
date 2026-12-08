@@ -10,9 +10,37 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <p><a class="btn" href="{{ '/downloads/sp_DeadWeight.sql' | relative_url }}">Download sp_DeadWeight.sql</a></p>
 <p>Pure T-SQL and read-only. It never drops, disables, renames or shrinks anything. No xp_cmdshell. Every check is isolated, so one failing check never stops the rest. Requires SQL Server 2016 or later, or Azure SQL Managed Instance, and VIEW SERVER STATE with read access to msdb; sysadmin gives full coverage. Azure SQL Database is not supported.</p>
 
-<h2 id="quick-start">Quick start</h2>
+<h2 id="quick-start">How to use it</h2>
+<h3>Step 1. Install it</h3>
+<p>Download the script, open it in SSMS connected to the server, switch to your DBA or utility database (for example <code>DBAdmin</code>), and run it once. It creates <code>dbo.sp_DeadWeight</code> and <code>dbo.sp_DeadWeight_Setup</code> in that database. Avoid <code>master</code>: HTML runs save a history table next to the procedure.</p>
+<p>To check which version is installed:</p>
+<pre><code>EXECUTE dbo.sp_DeadWeight @Help = 1</code></pre>
+<p>The first line printed shows the version. If it is older than the one on this page, run the new script again; it replaces the old procedures.</p>
+
+<h3>Step 2. Run it in SSMS</h3>
 <pre><code>EXECUTE dbo.sp_DeadWeight</code></pre>
-<p>Install it once in <code>master</code> or your DBA database by running the script. With no parameters it looks back 30 days and returns the summary, the space report, a breakdown by database, and the candidates by name.</p>
+<p>This looks back 30 days and returns five grids: run information (read the uptime first), a summary by object type, the space report, a breakdown by database, and the candidates by name. Nothing is changed on the server.</p>
+
+<h3>Step 3. Pick the run you need</h3>
+<p>Choose one line. Each run produces one kind of output, so set <code>@Output</code> once at most.</p>
+<table><thead><tr><th>I want to...</th><th>Run this</th></tr></thead><tbody>
+<tr><td>See the summary and the named candidates in SSMS</td><td><code>EXECUTE dbo.sp_DeadWeight</code></td></tr>
+<tr><td>See every candidate, plus file free space, in SSMS</td><td><code>EXECUTE dbo.sp_DeadWeight @Output = 'DETAIL'</code></td></tr>
+<tr><td>See more of the "not enough evidence" list without everything</td><td><code>EXECUTE dbo.sp_DeadWeight @TopRows = 500</code></td></tr>
+<tr><td>Look at one database, big objects only</td><td><code>EXECUTE dbo.sp_DeadWeight @DatabaseName = N'SalesDb', @MinSizeMB = 100, @Output = 'DETAIL'</code></td></tr>
+<tr><td>Get the report by email</td><td><code>EXECUTE dbo.sp_DeadWeight @Output = 'HTML', @EmailTo = N'you@example.com', @MailProfile = N'DBA Mail'</code></td></tr>
+<tr><td>Get a longer email (more rows per section)</td><td>Add <code>@TopRows = 500</code> to the email line. <code>0</code> means every row, which can make the email too large to deliver.</td></tr>
+<tr><td>Get the email every week, automatically</td><td><code>EXECUTE dbo.sp_DeadWeight_Setup @EmailTo = N'you@example.com', @MailProfile = N'DBA Mail'</code> (see <a href="#job">Scheduling it as a job</a>)</td></tr>
+</tbody></table>
+
+<h3>Common mistakes</h3>
+<table><thead><tr><th>Message or symptom</th><th>Cause and fix</th></tr></thead><tbody>
+<tr><td>"Parameter '@Output' was supplied multiple times."</td><td>The call sets <code>@Output</code> twice, for example <code>'DETAIL'</code> and <code>'HTML'</code>. Keep one. For an email, use <code>'HTML'</code>.</td></tr>
+<tr><td>"@EmailTo is only used with @Output = 'HTML'."</td><td>Only the HTML report can be emailed. Set <code>@Output = 'HTML'</code>.</td></tr>
+<tr><td>"Could not find stored procedure 'dbo.sp_DeadWeight'"</td><td>You are in a different database from the one where you installed it. Switch database, or call it as <code>DBAdmin.dbo.sp_DeadWeight</code>.</td></tr>
+<tr><td>No "By database" grid, no Signals column, or <code>@TopRows = 0</code> still shows 50</td><td>An older version is installed. Check with <code>@Help = 1</code> and run the current script.</td></tr>
+<tr><td>Almost everything is "Not enough evidence"</td><td>The server restarted recently, so usage counters are short. Start with the rows that have <a href="#signals">signals</a>; they are listed first.</td></tr>
+</tbody></table>
 
 <h2 id="evidence">How it decides something is unused</h2>
 <p>SQL Server does not keep a history of when objects were used. Its usage counters start again at every restart. A tool that ignores this will call a table unused on a server that was patched last week. <code>sp_DeadWeight</code> shows the days of evidence behind every row and gives one of two verdicts:</p>
