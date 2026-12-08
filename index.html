@@ -10,6 +10,7 @@ description: Databases, cloud, data engineering and AI tutorials and free script
 <h2>Featured</h2>
 <ul class="cards featured">
   <li><span class="tag">Flagship tool</span><a href="{{ '/tools/sp-vitals/' | relative_url }}">sp_Vitals</a><p>Take a SQL Server's vital signs in one call: prioritized findings with the evidence and the fix. Preview.</p></li>
+  <li><span class="tag">New tool</span><a href="{{ '/tools/sp-deadweight/' | relative_url }}">sp_DeadWeight</a><p>What on this server is nobody using, and how much space would it give back? Databases, tables, indexes, code, jobs, logins and linked servers in one report, with the evidence behind each. Preview.</p></li>
 {% assign featured = site.posts | where: "featured", true | sort: "featured_order" %}
 {% for post in featured limit:5 %}
   <li><span class="tag">{{ post.level | default: "Tutorial" }}</span><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.description }}</p></li>
@@ -27,6 +28,7 @@ description: Databases, cloud, data engineering and AI tutorials and free script
 <h2>Tools</h2>
 <ul class="cards">
   <li><a href="{{ '/tools/sp-vitals/' | relative_url }}">sp_Vitals</a><p>Take a SQL Server's vital signs in one call: prioritized findings with the evidence and the fix. Preview.</p></li>
+  <li><a href="{{ '/tools/sp-deadweight/' | relative_url }}">sp_DeadWeight</a><p>What on this server is nobody using, and how much space would it give back? Databases, tables, indexes, code, jobs, logins and linked servers in one report, with the evidence behind each. Preview.</p></li>
   <li><a href="{{ '/tools/sp-restoreready/' | relative_url }}">sp_RestoreReady</a><p>Could you restore every database right now, to what point, and how long would it take? Checks backup chains for breaks. Preview.</p></li>
   <li><a href="{{ '/tools/sp-jobpulse/' | relative_url }}">sp_JobPulse</a><p>Which Agent jobs are failing, flaky, running long or slower than usual? Compares each job with its own history. Preview.</p></li>
   <li><a href="{{ '/tools/sp-whohasaccess/' | relative_url }}">sp_WhoHasAccess</a><p>Who can do what on this server? High-privilege logins, weak login settings, orphaned users and guest access, audit-ready. Preview.</p></li>
