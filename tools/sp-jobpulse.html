@@ -20,14 +20,50 @@ description: Which Agent jobs are failing, flaky, running long or slower than us
 <tr><td>2. Failed steps</td><td>Up to 50 failed steps in the window, newest first, with the error message.</td></tr>
 </tbody></table>
 
-<h2 id="parameters">Parameters</h2>
-<p>Every parameter is optional.</p>
-<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>@DaysBack</code></td><td>14</td><td>Days of job history to compare against.</td></tr>
-<tr><td><code>@LongRunFactor</code></td><td>2.0</td><td>A run counts as long when it takes this many times the job&#x27;s average successful duration.</td></tr>
-<tr><td><code>@OnlyProblems</code></td><td>0</td><td>1 hides jobs that have no flags.</td></tr>
-<tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
-</tbody></table>
+<style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px;margin-top:40px;padding-top:10px;border-top:1px solid var(--line)}.prm p{margin:6px 0}.prm .map{color:var(--muted);font-size:15px}.prm .def{font-size:15px}.prm .def b{color:var(--ink)}.ptable td:first-child{white-space:nowrap}</style>
+<section id="parameters" class="prm">
+  <h2>Parameters</h2>
+  <p>Every parameter is optional, so a call names only what it changes. A value that is out of range is not an error: the default is used instead.</p>
+  <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+  <tr><td><a href="#DaysBack">@DaysBack</a></td><td>int</td><td>14</td><td>Days of job history to look at</td></tr>
+  <tr><td><a href="#LongRunFactor">@LongRunFactor</a></td><td>decimal(4,1)</td><td>2.0</td><td>How much slower than average counts as long or slow</td></tr>
+  <tr><td><a href="#OnlyProblems">@OnlyProblems</a></td><td>bit</td><td>0</td><td>Show every job, or only jobs with a flag</td></tr>
+  <tr><td><a href="#Help">@Help</a></td><td>bit</td><td>0</td><td>Print usage and exit</td></tr></tbody></table>
+
+  <h3 id="DaysBack">DaysBack</h3>
+  <p>How many days of Agent job history to read. Each job is compared with its own runs in this window.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>Same as 14.</td></tr>
+  <tr><td>0 or a negative number</td><td>Same as 14.</td></tr>
+  <tr><td>1 or more, for example <code>7</code> or <code>30</code></td><td>History from this many days ago up to now.</td></tr></tbody></table>
+  <p class="def">The default is <b>14</b>.</p>
+  <p class="map">The window starts at midnight of the day <code>@DaysBack</code> days before today, so <code>@DaysBack = 1</code> covers yesterday and today. It sets which runs count for the last outcome, the average successful duration, <code>RunsInWindow</code>, <code>FailuresInWindow</code>, the <code>FLAKY</code> and <code>NEVER RUN</code> flags, and the failed steps in the second result set. There is no upper limit, but the procedure can only see the history that <code>msdb.dbo.sysjobhistory</code> still holds.</p>
+
+  <h3 id="LongRunFactor">LongRunFactor</h3>
+  <p>How many times longer than the job's average successful run a run must take before it is flagged.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>Same as 2.0.</td></tr>
+  <tr><td>Less than 1.1, for example <code>1</code> or <code>0</code></td><td>Same as 2.0.</td></tr>
+  <tr><td>1.1 or more, for example <code>1.5</code>, <code>3</code></td><td>A run is long when it takes more than this many times the average.</td></tr></tbody></table>
+  <p class="def">The default is <b>2.0</b>.</p>
+  <p class="map">The data type holds one decimal place and values up to 999.9. The average is taken over the successful runs in the <a href="#DaysBack"><code>@DaysBack</code></a> window. It drives two flags. <code>RUNNING LONG</code>: the job is running now, has run for more than 5 minutes, and for more than this factor times its average. <code>SLOWER THAN USUAL</code>: the last run succeeded, took more than 60 seconds, and took more than this factor times the average. A job with no successful run in the window has no average and gets neither flag. A lower value flags more jobs; a higher value flags fewer.</p>
+
+  <h3 id="OnlyProblems">OnlyProblems</h3>
+  <p>Show every job, or only the jobs that have at least one flag.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>0</td><td>Every Agent job, worst first. Jobs with no flags have an empty <code>Flags</code> column.</td></tr>
+  <tr><td>1</td><td>Only jobs whose <code>Flags</code> column is not empty.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+  <p class="map">Every flag counts, including <code>DISABLED</code> and <code>NO FAILURE NOTIFICATION</code>, so those jobs still appear with <code>1</code>. It filters the first result set only. The failed steps in the second result set are not affected.</p>
+
+  <h3 id="Help">Help</h3>
+  <p>Print a short usage message instead of running the checks.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>0</td><td>Run the checks.</td></tr>
+  <tr><td>1</td><td>Print the version, the page link and three example calls to the Messages tab, then exit. No result sets are returned.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+  <p class="map">With <code>1</code> the other parameters are ignored and nothing is read from msdb.</p>
+</section>
 
 <h2 id="reference">Flags</h2>
 <table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>
@@ -42,16 +78,42 @@ description: Which Agent jobs are failing, flaky, running long or slower than us
 <tr><td>NEVER RUN</td><td>Enabled, with no run in the window.</td></tr>
 </tbody></table>
 
-<h2 id="examples">Examples</h2>
-<h3>A. Every job, worst first</h3>
-<pre><code>EXECUTE dbo.sp_JobPulse</code></pre>
-<h3>B. Only jobs with a problem</h3>
-<pre><code>EXECUTE dbo.sp_JobPulse
-@OnlyProblems = 1</code></pre>
-<h3>C. A longer window and a looser long-run rule</h3>
-<pre><code>EXECUTE dbo.sp_JobPulse
+<section id="examples">
+  <h2>Examples</h2>
+
+  <h3>A. Every job, worst first</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_JobPulse</code>{% endraw %}</pre>
+
+  <h3>B. Only jobs with a problem</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_JobPulse
+@OnlyProblems = 1</code>{% endraw %}</pre>
+
+  <h3>C. A longer window and a looser long-run rule</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_JobPulse
 @DaysBack = 30,
-@LongRunFactor = 3</code></pre>
+@LongRunFactor = 3</code>{% endraw %}</pre>
+
+  <h3>D. Last week only, problems only</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_JobPulse
+@DaysBack = 7,
+@OnlyProblems = 1</code>{% endraw %}</pre>
+  <p>Useful on a Monday morning: older failures that have since been fixed drop out of the window.</p>
+
+  <h3>E. A stricter rule for long and slow runs</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_JobPulse
+@LongRunFactor = 1.5</code>{% endraw %}</pre>
+  <p>Flags runs that take more than one and a half times the average. Values below 1.1 fall back to 2.0.</p>
+
+  <h3>F. A month of history, every setting named</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_JobPulse
+@DaysBack = 30,
+@LongRunFactor = 2.5,
+@OnlyProblems = 1</code>{% endraw %}</pre>
+
+  <h3>G. Print usage</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_JobPulse
+@Help = 1</code>{% endraw %}</pre>
+</section>
 
 <h2 id="limits">Limits</h2>
 <p>The comparison is only as deep as the job history msdb keeps. If history is purged aggressively, raise the Agent history limits.</p>

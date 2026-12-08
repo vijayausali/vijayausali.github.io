@@ -33,6 +33,14 @@ Research each item fresh on the day: these notes are starting points, not verifi
 - [x] 2026-12-07 · Career · From DBA to architect: what the interview actually asks
 - [x] 2026-12-07 · Career · Which certifications are worth it in 2027
 
+- [ ] 2026-12-09 · Cloud · Azure SQL Database Hyperscale: when it fits, limits, and how to move a database to it
+- [ ] 2026-12-10 · Data engineering · Change data capture into Kafka with Debezium for SQL Server and PostgreSQL
+- [ ] 2026-12-11 · AI · Text-to-SQL assistants on production data: guardrails a DBA should insist on
+- [ ] 2026-12-12 · Cloud · Aurora PostgreSQL vs Azure Database for PostgreSQL Flexible Server for a migration
+- [ ] 2026-12-13 · Security · Ledger tables in SQL Server: tamper evidence explained, with T-SQL
+- [ ] 2026-12-14 · Databases · MongoDB backup and restore for a SQL Server DBA (mongodump, snapshots, point in time)
+- [ ] 2026-12-15 · Architecture · Multi-region database design: active-passive vs active-active, and what each costs
+
 ## SQL Server tutorials (evergreen series, one a day)
 
 - [x] 2026-12-08 · SQL Server: Performance · Reading an execution plan (written early, 2026-12-07)
@@ -56,6 +64,14 @@ Research each item fresh on the day: these notes are starting points, not verifi
 - [x] 2026-12-07 · SQL Server: Everyday DBA · Blocking and deadlocks
 - [x] 2026-12-07 · SQL Server: Everyday DBA · SQL Agent jobs and alerts
 - [x] 2026-12-07 · SQL Server: Everyday DBA · Migrating logins and jobs between servers
+
+- [ ] 2026-12-09 · SQL Server: Upgrade · SQL Server 2025 upgrade checklist: compatibility level, Query Store, rollback
+- [ ] 2026-12-10 · SQL Server: High availability · Readable secondaries and read-only routing in availability groups
+- [ ] 2026-12-11 · SQL Server: Performance · Resource Governor for noisy workloads
+- [ ] 2026-12-12 · SQL Server: Everyday DBA · Database snapshots for safe changes and quick rollback
+- [ ] 2026-12-13 · SQL Server: Troubleshooting · Extended Events for everyday troubleshooting
+- [ ] 2026-12-14 · SQL Server: High availability · Contained availability groups: logins and jobs that fail over too
+- [ ] 2026-12-15 · SQL Server: Maintenance · Accelerated Database Recovery: faster rollback and recovery
 
 ## Batch of December 8 (written together on request)
 

@@ -20,14 +20,47 @@ description: Could you restore every database right now, to what point, and how 
 <tr><td>2. Restore sequence</td><td>Only with @DatabaseName: the backups to restore in order, with their files and whether to use NORECOVERY or RECOVERY.</td></tr>
 </tbody></table>
 
-<h2 id="parameters">Parameters</h2>
-<p>Every parameter is optional.</p>
-<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>@DatabaseName</code></td><td>NULL</td><td>NULL checks every database. A name also returns that database&#x27;s restore sequence.</td></tr>
-<tr><td><code>@RpoMinutes</code></td><td>60</td><td>Allowed data loss, in minutes, for FULL and BULK_LOGGED databases.</td></tr>
-<tr><td><code>@SimpleRpoHours</code></td><td>24</td><td>Allowed data loss, in hours, for SIMPLE and system databases.</td></tr>
-<tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
-</tbody></table>
+<style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px;margin-top:40px;padding-top:10px;border-top:1px solid var(--line)}.prm p{margin:6px 0}.prm .map{color:var(--muted);font-size:15px}.prm .def{font-size:15px}.prm .def b{color:var(--ink)}.ptable td:first-child{white-space:nowrap}</style>
+<section id="parameters" class="prm">
+  <h2>Parameters</h2>
+  <p>Every parameter is optional, so a call names only what it changes.</p>
+  <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+  <tr><td><a href="#DatabaseName">@DatabaseName</a></td><td>sysname</td><td>NULL</td><td>Every database, or one database with its restore sequence</td></tr>
+  <tr><td><a href="#RpoMinutes">@RpoMinutes</a></td><td>int</td><td>60</td><td>Allowed data loss for FULL and BULK_LOGGED databases</td></tr>
+  <tr><td><a href="#SimpleRpoHours">@SimpleRpoHours</a></td><td>int</td><td>24</td><td>Allowed data loss for SIMPLE and system databases</td></tr>
+  <tr><td><a href="#Help">@Help</a></td><td>bit</td><td>0</td><td>Print usage and exit</td></tr></tbody></table>
+
+  <h3 id="DatabaseName">DatabaseName</h3>
+  <p>The database to check. Naming one also returns the backups to restore for it, in order.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>Check every database on the instance. Returns result set 1 only.</td></tr>
+  <tr><td>Database name, for example <code>N'SalesDb'</code></td><td>Check this database only. Returns its row in result set 1, and result set 2: the restore sequence.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">A name that does not exist on the instance stops the procedure with the error <code>Database SalesDb was not found.</code> tempdb and database snapshots are never checked. The restore sequence lists the latest full backup, the latest differential based on it, then each log backup up to the first break in the chain. Every step is <code>NORECOVERY</code> except the last, which is <code>RECOVERY</code>. Each step shows its start and finish time, size in MB and backup files.</p>
+
+  <h3 id="RpoMinutes">RpoMinutes</h3>
+  <p>How much data loss, in minutes, is allowed for databases in the FULL or BULK_LOGGED recovery model.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>Number of minutes, 1 or more</td><td>A database whose data-loss exposure is larger than this is <code>EXPOSED</code>, for example <code>15</code> if you take log backups every 15 minutes.</td></tr>
+  <tr><td>NULL, 0 or less</td><td>Treated as 60.</td></tr></tbody></table>
+  <p class="def">The default is <b>60</b>.</p>
+  <p class="map">Data-loss exposure is the number of minutes from the point the database can be recovered to (the last usable log backup, else the last differential, else the last full) until now. The limit in use is shown in the <code>AllowedMinutes</code> column. master, model and msdb are measured against <code>@SimpleRpoHours</code> instead, whatever their recovery model. A database with no full backup, a full backup written to NUL, or a broken log chain gets that status instead of <code>EXPOSED</code>.</p>
+
+  <h3 id="SimpleRpoHours">SimpleRpoHours</h3>
+  <p>How much data loss, in hours, is allowed for databases in the SIMPLE recovery model and for master, model and msdb.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>Number of hours, 1 or more</td><td>A database whose last full or differential backup is older than this is <code>EXPOSED</code>, for example <code>12</code> for backups twice a day.</td></tr>
+  <tr><td>NULL, 0 or less</td><td>Treated as 24.</td></tr></tbody></table>
+  <p class="def">The default is <b>24</b>.</p>
+  <p class="map">These databases are not checked for log backups, so their exposure runs from the last differential, or the last full backup if there is none. The <code>AllowedMinutes</code> column shows the limit in minutes (hours × 60).</p>
+
+  <h3 id="Help">Help</h3>
+  <p>Print short usage notes instead of checking anything.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>0</td><td>Run the check.</td></tr>
+  <tr><td>1</td><td>Print example calls and exit. Nothing is checked.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+</section>
 
 <h2 id="reference">Status values</h2>
 <table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>
@@ -38,16 +71,40 @@ description: Could you restore every database right now, to what point, and how 
 <tr><td>READY</td><td>Restorable within the allowed data loss.</td></tr>
 </tbody></table>
 
-<h2 id="examples">Examples</h2>
-<h3>A. Check every database</h3>
-<pre><code>EXECUTE dbo.sp_RestoreReady</code></pre>
-<h3>B. One database, with its restore sequence</h3>
-<pre><code>EXECUTE dbo.sp_RestoreReady
-@DatabaseName = N&#x27;SalesDb&#x27;</code></pre>
-<h3>C. A stricter data-loss limit</h3>
-<pre><code>EXECUTE dbo.sp_RestoreReady
+<section id="examples">
+  <h2>Examples</h2>
+  <p>Run these on the server whose backups you want to check, in the database where you installed <code>sp_RestoreReady</code>.</p>
+
+  <h3>A. Check every database</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_RestoreReady</code>{% endraw %}</pre>
+
+  <h3>B. One database, with its restore sequence</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_RestoreReady
+@DatabaseName = N'SalesDb'</code>{% endraw %}</pre>
+
+  <h3>C. A stricter data-loss limit</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_RestoreReady
 @RpoMinutes = 15,
-@SimpleRpoHours = 12</code></pre>
+@SimpleRpoHours = 12</code>{% endraw %}</pre>
+
+  <h3>D. Log backups every 15 minutes, default limit for SIMPLE databases</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_RestoreReady
+@RpoMinutes = 15</code>{% endraw %}</pre>
+
+  <h3>E. Weekly full backups for SIMPLE databases</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_RestoreReady
+@SimpleRpoHours = 168</code>{% endraw %}</pre>
+  <p>SIMPLE databases and master, model and msdb are <code>EXPOSED</code> only when their last full or differential backup is more than 7 days old.</p>
+
+  <h3>F. One database against a 5-minute limit</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_RestoreReady
+@DatabaseName = N'OrdersDb',
+@RpoMinutes = 5</code>{% endraw %}</pre>
+
+  <h3>G. Print usage</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_RestoreReady
+@Help = 1</code>{% endraw %}</pre>
+</section>
 
 <h2 id="limits">Limits</h2>
 <p>The rough restore time is the time the backups took to write, which is usually the same order of magnitude as a restore. Availability group databases may be backed up on another replica, whose history is not on this server.</p>

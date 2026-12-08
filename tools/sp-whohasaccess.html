@@ -21,12 +21,30 @@ description: Who can do what on this server? High-privilege logins, weak login s
 <tr><td>3. Database role members</td><td>Every member of every database role, per database.</td></tr>
 </tbody></table>
 
-<h2 id="parameters">Parameters</h2>
-<p>Every parameter is optional.</p>
-<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>@DatabaseName</code></td><td>NULL</td><td>NULL checks every accessible database. A name limits the database checks to that one.</td></tr>
-<tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
-</tbody></table>
+<style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px;margin-top:40px;padding-top:10px;border-top:1px solid var(--line)}.prm p{margin:6px 0}.prm .map{color:var(--muted);font-size:15px}.prm .def{font-size:15px}.prm .def b{color:var(--ink)}.ptable td:first-child{white-space:nowrap}</style>
+<section id="parameters" class="prm">
+  <h2>Parameters</h2>
+  <p>Every parameter is optional, so a call names only what it changes.</p>
+  <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+  <tr><td><a href="#DatabaseName">@DatabaseName</a></td><td>sysname</td><td>NULL</td><td>Check every database, or one</td></tr>
+  <tr><td><a href="#Help">@Help</a></td><td>bit</td><td>0</td><td>Print usage and exit</td></tr></tbody></table>
+
+  <h3 id="DatabaseName">DatabaseName</h3>
+  <p>Which databases get the database-level checks: orphaned users, guest access, db_owner members and database role members.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>Every database that is online and that you can access.</td></tr>
+  <tr><td>A database name, for example <code>N'SalesDb'</code></td><td>Only that database. It must exist on the instance.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">The server-level checks (weak passwords, server roles, CONTROL SERVER, password policy, sa, BUILTIN\Administrators) and the server role members in the second result set always run, whatever this is set to. A name that does not exist stops the procedure with <code>Database &lt;name&gt; was not found.</code> A database that exists but is not online, or that you cannot access, is skipped with no row in the results. A database where the checks raise an error is listed as <code>Database could not be read</code>. The guest check runs only on user databases, not on master, tempdb, model or msdb.</p>
+
+  <h3 id="Help">Help</h3>
+  <p>Print a short usage message instead of running the checks.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>0</td><td>Run the checks.</td></tr>
+  <tr><td>1</td><td>Print the version, the page link and two example calls to the Messages tab, then exit. No result sets are returned.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+  <p class="map">With <code>1</code>, <code>@DatabaseName</code> is ignored and nothing is checked.</p>
+</section>
 
 <h2 id="reference">What it checks</h2>
 <table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>
@@ -40,12 +58,32 @@ description: Who can do what on this server? High-privilege logins, weak login s
 <tr><td>db_owner</td><td>Members of db_owner in each database.</td></tr>
 </tbody></table>
 
-<h2 id="examples">Examples</h2>
-<h3>A. Server and every database</h3>
-<pre><code>EXECUTE dbo.sp_WhoHasAccess</code></pre>
-<h3>B. Server and one database</h3>
-<pre><code>EXECUTE dbo.sp_WhoHasAccess
-@DatabaseName = N&#x27;SalesDb&#x27;</code></pre>
+<section id="examples">
+  <h2>Examples</h2>
+
+  <h3>A. Server and every database</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_WhoHasAccess</code>{% endraw %}</pre>
+
+  <h3>B. Server and one database</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_WhoHasAccess
+@DatabaseName = N'SalesDb'</code>{% endraw %}</pre>
+
+  <h3>C. Server and a system database</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_WhoHasAccess
+@DatabaseName = N'msdb'</code>{% endraw %}</pre>
+  <p>Lists the role members and db_owner members of msdb. The guest check is skipped for system databases.</p>
+
+  <h3>D. Database name with a space</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_WhoHasAccess
+@DatabaseName = N'Sales Archive'</code>{% endraw %}</pre>
+  <p>Pass the name as it is, without square brackets.</p>
+
+  <h3>E. Print usage</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_WhoHasAccess
+@Help = 1</code>{% endraw %}</pre>
+</section>
+
+<p>New to logins, server roles or Agent proxies? Read <a href="{{ '/guides/sql-server-logins/' | relative_url }}">SQL Server logins and SQL Agent security: the complete guide</a> to understand each finding.</p>
 
 <h2 id="limits">Limits</h2>
 <p>Windows group membership is managed outside SQL Server, so the people inside a group are not listed.</p>

@@ -54,13 +54,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 @RunTime = '23:00',
 @OperatorName = N'DBA Team'</code></pre>
 <p>Run it as sysadmin in the database where you installed the script. It creates the Agent job <i>sp_DeadWeight collector</i>, scheduled daily, and runs the first collection at once. Choose a time before your usual restart or patching window, so the last day before a restart is saved.</p>
-<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>@RunTime</code></td><td>23:00</td><td>Daily start time, 24-hour HH:MM.</td></tr>
-<tr><td><code>@JobName</code></td><td>sp_DeadWeight collector</td><td>Name of the job.</td></tr>
-<tr><td><code>@OperatorName</code></td><td>NULL</td><td>Agent operator to email if the job fails.</td></tr>
-<tr><td><code>@Replace</code></td><td>0</td><td>1 replaces an existing job of the same name.</td></tr>
-<tr><td><code>@CollectNow</code></td><td>1</td><td>1 runs the first collection immediately.</td></tr>
-</tbody></table>
+<p>Every parameter, with its values and default, is in the reference: <a href="#ref-CollectSetup">sp_DeadWeight_CollectSetup parameters</a> and <a href="#ref-Collect">sp_DeadWeight_Collect parameters</a>.</p>
 <h3>What it saves</h3>
 <p>Two tables in the same database, created on the first run:</p>
 <table><thead><tr><th>Table</th><th>Contents</th></tr></thead><tbody>
@@ -131,54 +125,401 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <li><b>Already empty.</b> Free space in data and log files today. Some of it is room for growth and should stay.</li>
 </ul>
 
-<h2 id="parameters">Parameters</h2>
-<p>Every parameter is optional.</p>
-<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>@Days</code></td><td>30</td><td>Lookback window in days.</td></tr>
-<tr><td><code>@ObjectTypes</code></td><td>NULL</td><td>NULL checks everything. Or a comma-separated list of DATABASES, TABLES, INDEXES, CODE, JOBS, LOGINS, USERS, LINKEDSERVERS.</td></tr>
-<tr><td><code>@DatabaseName</code></td><td>NULL</td><td>NULL checks all user databases. Or one database name. With one database, the "no access anywhere" login check is skipped, because it needs every database.</td></tr>
-<tr><td><code>@MinSizeMB</code></td><td>0</td><td>Hide tables and indexes smaller than this.</td></tr>
-<tr><td><code>@Output</code></td><td>SUMMARY</td><td>SUMMARY returns result sets 1 to 5, with the NOT ENOUGH EVIDENCE list capped at <code>@TopRows</code>. DETAIL lists every candidate and adds the file space. HTML builds one report.</td></tr>
-<tr><td><code>@EmailTo</code></td><td>NULL</td><td>HTML only. Addresses, separated by semicolons. The report is sent through Database Mail. When NULL, the HTML is returned as a single value.</td></tr>
-<tr><td><code>@MailProfile</code></td><td>NULL</td><td>HTML only. Database Mail profile. NULL uses the default profile.</td></tr>
-<tr><td><code>@TopRows</code></td><td>50</td><td>SUMMARY: how many NOT ENOUGH EVIDENCE rows to list (UNUSED rows are always all listed). HTML: rows shown in each section. 0 means no limit.</td></tr>
-<tr><td><code>@SaveHistory</code></td><td>NULL</td><td>1 saves every candidate to <code>dbo.DeadWeightHistory</code> in the database where the procedure is installed. NULL means 1 for HTML and 0 otherwise. Rows older than 400 days are removed.</td></tr>
-<tr><td><code>@UseCollector</code></td><td>1</td><td>1 uses the <a href="#collector">collector history</a> when it exists. 0 uses only the live counters.</td></tr>
-<tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
-</tbody></table>
+<style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px;margin-top:40px;padding-top:10px;border-top:1px solid var(--line)}.prm p{margin:6px 0}.prm .map{color:var(--muted);font-size:15px}.prm .def{font-size:15px}.prm .def b{color:var(--ink)}.ptable td:first-child{white-space:nowrap}.prm h3.proc{font-size:22px;margin-top:56px;border-top:2px solid var(--ink)}</style>
+<section id="parameters" class="prm">
+  <h2>Parameters</h2>
+  <p>The script installs four procedures. Each has its own reference below:</p>
+  <ul>
+  <li><a href="#ref-sp_DeadWeight">dbo.sp_DeadWeight</a>: the report. Every parameter is optional.</li>
+  <li><a href="#ref-Setup">dbo.sp_DeadWeight_Setup</a>: creates the Agent job that emails the report. Only <code>@EmailTo</code> is required.</li>
+  <li><a href="#ref-Collect">dbo.sp_DeadWeight_Collect</a>: saves usage counters to a table, once per call.</li>
+  <li><a href="#ref-CollectSetup">dbo.sp_DeadWeight_CollectSetup</a>: creates the nightly Agent job for the collector. Every parameter is optional.</li>
+  </ul>
+  <p>Text options such as <code>'DETAIL'</code>, <code>'jobs,indexes'</code>, <code>'monthly'</code> or <code>'friday'</code> are not case-sensitive, and spaces around them are ignored.</p>
 
-<h2 id="examples">Examples</h2>
-<h3>A. Summary and named candidates for the last 30 days</h3>
-<pre><code>EXECUTE dbo.sp_DeadWeight</code></pre>
-<h3>A2. List more of the NOT ENOUGH EVIDENCE rows</h3>
-<pre><code>EXECUTE dbo.sp_DeadWeight
-@TopRows = 500</code></pre>
-<h3>B. Every candidate, with reasons</h3>
-<pre><code>EXECUTE dbo.sp_DeadWeight
-@Output = 'DETAIL'</code></pre>
-<h3>C. A 90-day window</h3>
-<pre><code>EXECUTE dbo.sp_DeadWeight
+  <h3 class="proc" id="ref-sp_DeadWeight">dbo.sp_DeadWeight</h3>
+  <p>Finds unused objects and reports them as result sets, or as one HTML report. It changes nothing on the server, apart from the optional history table.</p>
+  <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+  <tr><td><a href="#Days">@Days</a></td><td>int</td><td>30</td><td>Lookback window in days</td></tr>
+  <tr><td><a href="#ObjectTypes">@ObjectTypes</a></td><td>nvarchar(200)</td><td>NULL</td><td>Which kinds of object to check</td></tr>
+  <tr><td><a href="#DatabaseName">@DatabaseName</a></td><td>sysname</td><td>NULL</td><td>All user databases, or one</td></tr>
+  <tr><td><a href="#MinSizeMB">@MinSizeMB</a></td><td>int</td><td>0</td><td>Hide small tables and indexes</td></tr>
+  <tr><td><a href="#Output">@Output</a></td><td>varchar(10)</td><td>SUMMARY</td><td>Result sets, every candidate, or one HTML report</td></tr>
+  <tr><td><a href="#EmailTo">@EmailTo</a></td><td>nvarchar(max)</td><td>NULL</td><td>Email the HTML report to these addresses</td></tr>
+  <tr><td><a href="#MailProfile">@MailProfile</a></td><td>sysname</td><td>NULL</td><td>Database Mail profile for the email</td></tr>
+  <tr><td><a href="#TopRows">@TopRows</a></td><td>int</td><td>50</td><td>How many rows a list or section shows</td></tr>
+  <tr><td><a href="#SaveHistory">@SaveHistory</a></td><td>bit</td><td>NULL</td><td>Save every candidate to <code>dbo.DeadWeightHistory</code></td></tr>
+  <tr><td><a href="#UseCollector">@UseCollector</a></td><td>bit</td><td>1</td><td>Use the nightly collector's history</td></tr>
+  <tr><td><a href="#Help">@Help</a></td><td>bit</td><td>0</td><td>Print usage and exit</td></tr></tbody></table>
+
+  <h3 id="Days">Days</h3>
+  <p>The lookback window. An object is listed when no use was seen in this many days.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>Same as 30.</td></tr>
+  <tr><td>0 or a negative number</td><td>Same as 30.</td></tr>
+  <tr><td>1 or more, for example <code>90</code></td><td>Look back this many days from now.</td></tr></tbody></table>
+  <p class="def">The default is <b>30</b>.</p>
+  <p class="map">The start of the window is shown as <code>UnusedSince</code> in the run information. Tables, indexes, procedures, functions, Agent jobs and online databases created after it are not listed, nor linked servers modified after it, so a new table is never called unused. A row with no recorded use is UNUSED only when its evidence covers the whole window; otherwise it is NOT ENOUGH EVIDENCE (see <a href="#evidence">How it decides</a>). A longer window catches month-end and quarter-end work, but needs a longer uptime or more <a href="#collector">collector</a> history. For databases, tables and indexes, High confidence needs at least 30 days of evidence, whatever the window.</p>
+
+  <h3 id="ObjectTypes">ObjectTypes</h3>
+  <p>Which kinds of object to check.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL or empty</td><td>Check everything.</td></tr>
+  <tr><td><code>DATABASES</code></td><td>User databases with no reads or writes in the window, offline databases and old snapshots.</td></tr>
+  <tr><td><code>TABLES</code></td><td>Tables with no reads or writes in the window.</td></tr>
+  <tr><td><code>INDEXES</code></td><td>Nonclustered and nonclustered columnstore indexes not read in the window, and disabled ones. Primary keys and unique indexes are never listed.</td></tr>
+  <tr><td><code>CODE</code></td><td>Stored procedures, scalar functions and table-valued functions with no execution in the window.</td></tr>
+  <tr><td><code>JOBS</code></td><td>Agent jobs with no run in the window.</td></tr>
+  <tr><td><code>LOGINS</code></td><td>Disabled logins, Windows logins whose account no longer exists, and logins with no access anywhere.</td></tr>
+  <tr><td><code>USERS</code></td><td>Orphaned SQL database users: no login has their SID.</td></tr>
+  <tr><td><code>LINKEDSERVERS</code></td><td>Linked servers not referenced by any view, procedure, function, synonym or job step.</td></tr>
+  <tr><td>A comma-separated list, for example <code>N'JOBS,INDEXES'</code></td><td>Check only these.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b> (everything).</p>
+  <p class="map">Spaces in the list are ignored. A value that is not in the table above is ignored, as long as at least one value is recognised; if none is, the call stops with "@ObjectTypes has no recognised value". Tables, indexes and code are not checked inside a database that is itself listed as unused: it is reported once, as a database. Free file space (the space report, and DETAIL's file grid) is measured for every scanned database, whatever this is set to. See <a href="#checks">What it checks</a> for the full rules.</p>
+
+  <h3 id="DatabaseName">DatabaseName</h3>
+  <p>Limit the database-level checks to one database.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>Every user database. Tables, indexes, code and users are checked in each one that is online, is not a snapshot, and is not a secondary replica.</td></tr>
+  <tr><td>Database name, for example <code>N'SalesDb'</code></td><td>Only this database: its database row, tables, indexes, code, users and file space.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">A name that does not exist stops the call with "Database ... does not exist". System databases (<code>master</code>, <code>model</code>, <code>msdb</code>, <code>tempdb</code>) are never checked. Agent jobs, logins and linked servers are server-level and are still checked. With one database, the login check "no access anywhere" is skipped, because it needs every database; disabled logins and missing Windows accounts are still reported. Linked server rows note that not every database was scanned.</p>
+
+  <h3 id="MinSizeMB">MinSizeMB</h3>
+  <p>Hide tables and indexes smaller than this many MB.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>Same as 0.</td></tr>
+  <tr><td>0 or a negative number</td><td>No size limit.</td></tr>
+  <tr><td>1 or more, for example <code>100</code></td><td>Only tables and indexes of at least this size are listed.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+  <p class="map">Applies to tables (reserved space) and indexes (used space) only. Databases, code, jobs, logins, users and linked servers are listed whatever their size.</p>
+
+  <h3 id="Output">Output</h3>
+  <p>What the call returns.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td><code>'SUMMARY'</code></td><td>Result sets 1 to 5: run information, summary, space, by database, and candidates by name. Every UNUSED row is listed; NOT ENOUGH EVIDENCE rows are capped at <code>@TopRows</code>.</td></tr>
+  <tr><td><code>'DETAIL'</code></td><td>The same, but every candidate is listed, and a sixth result set shows the size and free space of each database's data and log files.</td></tr>
+  <tr><td><code>'HTML'</code></td><td>One HTML report instead of result sets. It is emailed when <code>@EmailTo</code> is set, or returned as one value in a column named <code>Html</code>.</td></tr>
+  <tr><td>NULL</td><td>Same as <code>'SUMMARY'</code>.</td></tr></tbody></table>
+  <p class="def">The default is <b>SUMMARY</b>.</p>
+  <p class="map">Any other value stops the call with "@Output must be SUMMARY, DETAIL or HTML". Set it once per call; SQL Server rejects a parameter given twice. When SUMMARY leaves rows out, a message says how many were listed. A grid of checks that could not run is added at the end when there are any. See <a href="#results">What it returns</a> and <a href="#html">The HTML report</a>.</p>
+
+  <h3 id="EmailTo">EmailTo</h3>
+  <p>Send the HTML report by Database Mail.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL or empty</td><td>No email. With <code>@Output = 'HTML'</code> the report is returned as a value.</td></tr>
+  <tr><td>One address, for example <code>N'dba-team@example.com'</code></td><td>Send the report to this address.</td></tr>
+  <tr><td>Several addresses separated by semicolons</td><td>Send to all of them, for example <code>N'dba-team@example.com;ops@example.com'</code>.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">Needs <code>@Output = 'HTML'</code>; with any other output the call stops with "@EmailTo is only used with @Output = 'HTML'". Database Mail must be enabled, or the call stops. The report is sent with <code>msdb.dbo.sp_send_dbmail</code> as an HTML body. The subject names the server, the number of unused objects and the GB in unused databases, tables and indexes.</p>
+
+  <h3 id="MailProfile">MailProfile</h3>
+  <p>The Database Mail profile used to send the report.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>Use the default profile, as <code>sp_send_dbmail</code> chooses it.</td></tr>
+  <tr><td>Profile name, for example <code>N'DBA Mail'</code></td><td>Send through this profile.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">Used only when <code>@EmailTo</code> is set; otherwise it is ignored. A profile that does not exist stops the call with "Database Mail profile ... does not exist".</p>
+
+  <h3 id="TopRows">TopRows</h3>
+  <p>How many rows a list or a report section shows.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL or a negative number</td><td>Same as 50.</td></tr>
+  <tr><td><code>0</code></td><td>No limit: every row.</td></tr>
+  <tr><td>1 or more, for example <code>500</code></td><td>Show at most this many rows.</td></tr></tbody></table>
+  <p class="def">The default is <b>50</b>.</p>
+  <p class="map">SUMMARY: limits the NOT ENOUGH EVIDENCE rows in the candidates grid, those with signals first, largest first. UNUSED rows are always all listed. DETAIL: not used, every row is listed. HTML: limits every section (by database, each object type, each NOT ENOUGH EVIDENCE section), and each cut section says how many rows there are in total. <code>0</code> in an email can make the message too large to deliver; the full list is in <code>dbo.DeadWeightHistory</code> when history is saved.</p>
+
+  <h3 id="SaveHistory">SaveHistory</h3>
+  <p>Save every candidate of this run to a table.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>1 when <code>@Output = 'HTML'</code>, 0 otherwise.</td></tr>
+  <tr><td>0</td><td>Save nothing.</td></tr>
+  <tr><td>1</td><td>Save every candidate, UNUSED and NOT ENOUGH EVIDENCE, whatever <code>@TopRows</code> is.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">Rows go to <code>dbo.DeadWeightHistory</code> in the database where the procedure is installed. The table is created on first use. Each row holds the run time, server, lookback, uptime, object type, database, parent, name, size, last use, evidence days, verdict, confidence and reason. Rows older than 400 days are removed on each save. If the save fails, the error is listed under checks that could not run and the report still comes back.</p>
+
+  <h3 id="UseCollector">UseCollector</h3>
+  <p>Use the usage history saved by <a href="#ref-Collect">sp_DeadWeight_Collect</a>.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>1</td><td>Use the history when <code>dbo.DeadWeightUsage</code> and <code>dbo.DeadWeightCollectorRuns</code> exist in this database and hold runs for this server.</td></tr>
+  <tr><td>0</td><td>Ignore the history. Use only the live counters since the last restart.</td></tr></tbody></table>
+  <p class="def">The default is <b>1</b>.</p>
+  <p class="map">With history, evidence starts at the server start time of the first collection instead of the last restart (<code>EvidenceSince</code> in the run information). Anything the collector saw in use inside the window is left out, and when the history holds a later last use than the live counters, it is used for <code>LastSeen</code>. Catalog facts such as an offline database, a disabled index or an orphaned user are kept. When there is no history, 1 behaves like 0. NULL also behaves like 0. See <a href="#collector">Keeping evidence across restarts</a>.</p>
+
+  <h3 id="Help">Help</h3>
+  <p>Print the version and example calls, then stop.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>0</td><td>Run the report.</td></tr>
+  <tr><td>1</td><td>Print usage to the Messages tab and exit. Nothing is checked.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+  <p class="map">The first line printed is the version, for example <code>sp_DeadWeight 0.4</code>. Other parameters are ignored.</p>
+
+  <h3 class="proc" id="ref-Setup">dbo.sp_DeadWeight_Setup</h3>
+  <p>Creates one SQL Server Agent job that runs <code>sp_DeadWeight</code> with <code>@Output = 'HTML'</code> and emails the report on a schedule. Run it as sysadmin, in the database where <code>sp_DeadWeight</code> is installed.</p>
+  <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+  <tr><td><a href="#Setup-EmailTo">@EmailTo</a></td><td>nvarchar(max)</td><td>(required)</td><td>Who gets the report</td></tr>
+  <tr><td><a href="#Setup-MailProfile">@MailProfile</a></td><td>sysname</td><td>NULL</td><td>Database Mail profile</td></tr>
+  <tr><td><a href="#Setup-Days">@Days</a></td><td>int</td><td>30</td><td>Lookback window passed to the report</td></tr>
+  <tr><td><a href="#Setup-Schedule">@Schedule</a></td><td>varchar(10)</td><td>WEEKLY</td><td>Weekly or monthly</td></tr>
+  <tr><td><a href="#Setup-RunDay">@RunDay</a></td><td>varchar(10)</td><td>MONDAY</td><td>Day of the week for WEEKLY</td></tr>
+  <tr><td><a href="#Setup-RunTime">@RunTime</a></td><td>varchar(5)</td><td>07:00</td><td>Start time</td></tr>
+  <tr><td><a href="#Setup-JobName">@JobName</a></td><td>sysname</td><td>sp_DeadWeight report</td><td>Name of the Agent job</td></tr>
+  <tr><td><a href="#Setup-OperatorName">@OperatorName</a></td><td>sysname</td><td>NULL</td><td>Operator emailed when the job fails</td></tr>
+  <tr><td><a href="#Setup-Replace">@Replace</a></td><td>bit</td><td>0</td><td>Replace a job of the same name</td></tr></tbody></table>
+  <p class="map">The call stops with a message, and creates nothing, when: the caller is not sysadmin; <code>dbo.sp_DeadWeight</code> is not in the current database; Database Mail is not enabled; or any check below fails. The job is owned by the <code>sa</code> login (found by its SID, so a renamed <code>sa</code> works), runs one T-SQL step in the current database, and is enabled. The call prints the job name, the step it runs, and an <code>sp_start_job</code> command to test it.</p>
+
+  <h3 id="Setup-EmailTo">EmailTo</h3>
+  <p>Who receives the report.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>One address, for example <code>N'dba-team@example.com'</code></td><td>Send the report to this address.</td></tr>
+  <tr><td>Several addresses separated by semicolons</td><td>Send to all of them.</td></tr></tbody></table>
+  <p class="def">No default; required. NULL or an empty string stops the call with "@EmailTo is required".</p>
+  <p class="map">Written into the job step as <code>@EmailTo</code> of <code>sp_DeadWeight</code>.</p>
+
+  <h3 id="Setup-MailProfile">MailProfile</h3>
+  <p>The Database Mail profile the job sends through.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>The job step leaves <code>@MailProfile</code> out, so the default profile is used.</td></tr>
+  <tr><td>Profile name, for example <code>N'DBA Mail'</code></td><td>Written into the job step.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">A profile that does not exist stops the call with "Database Mail profile ... does not exist".</p>
+
+  <h3 id="Setup-Days">Days</h3>
+  <p>The lookback window the job passes to <code>sp_DeadWeight</code>.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL, 0 or a negative number</td><td>Same as 30.</td></tr>
+  <tr><td>1 or more, for example <code>90</code></td><td>Written into the job step as <code>@Days</code>.</td></tr></tbody></table>
+  <p class="def">The default is <b>30</b>.</p>
+  <p class="map">See <a href="#Days">@Days</a> of <code>sp_DeadWeight</code>. The job step sets only <code>@Days</code>, <code>@Output = 'HTML'</code>, <code>@EmailTo</code> and, when given, <code>@MailProfile</code>; everything else uses the report's defaults, so each section shows 50 rows and history is saved.</p>
+
+  <h3 id="Setup-Schedule">Schedule</h3>
+  <p>How often the job runs.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td><code>'WEEKLY'</code></td><td>Once a week, on <code>@RunDay</code>.</td></tr>
+  <tr><td><code>'MONTHLY'</code></td><td>On the 1st day of every month. <code>@RunDay</code> is not used.</td></tr>
+  <tr><td>NULL</td><td>Same as <code>'WEEKLY'</code>.</td></tr></tbody></table>
+  <p class="def">The default is <b>WEEKLY</b>.</p>
+  <p class="map">Any other value stops the call with "@Schedule must be WEEKLY or MONTHLY". The schedule is named after the job, as <code>&lt;job name&gt; schedule</code>.</p>
+
+  <h3 id="Setup-RunDay">RunDay</h3>
+  <p>The day of the week a WEEKLY job runs.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td><code>'SUNDAY'</code></td><td>Every Sunday.</td></tr>
+  <tr><td><code>'MONDAY'</code></td><td>Every Monday.</td></tr>
+  <tr><td><code>'TUESDAY'</code></td><td>Every Tuesday.</td></tr>
+  <tr><td><code>'WEDNESDAY'</code></td><td>Every Wednesday.</td></tr>
+  <tr><td><code>'THURSDAY'</code></td><td>Every Thursday.</td></tr>
+  <tr><td><code>'FRIDAY'</code></td><td>Every Friday.</td></tr>
+  <tr><td><code>'SATURDAY'</code></td><td>Every Saturday.</td></tr>
+  <tr><td>NULL</td><td>Same as <code>'MONDAY'</code>.</td></tr></tbody></table>
+  <p class="def">The default is <b>MONDAY</b>.</p>
+  <p class="map">Full day names only. With <code>@Schedule = 'WEEKLY'</code>, any other value stops the call with "@RunDay must be a day name, SUNDAY to SATURDAY". With <code>'MONTHLY'</code> it is ignored.</p>
+
+  <h3 id="Setup-RunTime">RunTime</h3>
+  <p>The time of day the job starts, in the server's local time.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td><code>'HH:MM'</code>, 24-hour, for example <code>'07:00'</code> or <code>'18:30'</code></td><td>Start at this time.</td></tr></tbody></table>
+  <p class="def">The default is <b>07:00</b>.</p>
+  <p class="map">The parameter holds five characters, so give hours and minutes only. A value SQL Server cannot read as a time stops the call with "@RunTime must be a time such as 07:00".</p>
+
+  <h3 id="Setup-JobName">JobName</h3>
+  <p>The name of the Agent job.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td><code>N'sp_DeadWeight report'</code></td><td>The default name.</td></tr>
+  <tr><td>Any job name, for example <code>N'DBA - Dead weight monthly'</code></td><td>Use this name. Lets you keep a weekly and a monthly job side by side.</td></tr></tbody></table>
+  <p class="def">The default is <b>sp_DeadWeight report</b>.</p>
+  <p class="map">If a job with this name exists, the call stops unless <code>@Replace = 1</code>.</p>
+
+  <h3 id="Setup-OperatorName">OperatorName</h3>
+  <p>The Agent operator emailed when the job fails.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>No failure notification.</td></tr>
+  <tr><td>Operator name, for example <code>N'DBA Team'</code></td><td>Email this operator when the job fails.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">The operator must already exist in SQL Server Agent, or the call stops with "Agent operator ... does not exist". Sets the job's email notification to "when the job fails".</p>
+
+  <h3 id="Setup-Replace">Replace</h3>
+  <p>What to do when a job named <code>@JobName</code> already exists.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>0</td><td>Stop with "A job named ... already exists. Use @Replace = 1 to replace it." Nothing is changed.</td></tr>
+  <tr><td>1</td><td>Delete the existing job, with its history, and create it again.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+  <p class="map">Uses <code>msdb.dbo.sp_delete_job</code>. Use it to change the schedule, time or recipients of an existing job.</p>
+
+  <h3 class="proc" id="ref-Collect">dbo.sp_DeadWeight_Collect</h3>
+  <p>Saves the current usage counters to <code>dbo.DeadWeightUsage</code> and logs the run in <code>dbo.DeadWeightCollectorRuns</code>. The nightly job calls it; you can also call it by hand, for example just before a planned restart. See <a href="#collector">Keeping evidence across restarts</a>.</p>
+  <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+  <tr><td><a href="#Collect-Help">@Help</a></td><td>bit</td><td>0</td><td>Print usage and exit</td></tr></tbody></table>
+  <p class="map">Each run creates the two tables if they are missing, saves the latest use of every database, table, index, procedure and function seen in use, and the logins connected at that moment, then removes rows older than 400 days. It prints how many objects it saved. A check that fails in one database is logged in <code>ErrorText</code> and the rest go on; if the save itself fails, the error is raised so the job step fails.</p>
+
+  <h3 id="Collect-Help">Help</h3>
+  <p>Print the version and example calls, then stop.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>0</td><td>Collect now.</td></tr>
+  <tr><td>1</td><td>Print usage and exit. Nothing is saved.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+
+  <h3 class="proc" id="ref-CollectSetup">dbo.sp_DeadWeight_CollectSetup</h3>
+  <p>Creates the Agent job that runs <code>sp_DeadWeight_Collect</code> every day, and by default runs the first collection at once. Run it as sysadmin, in the database where the script is installed.</p>
+  <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+  <tr><td><a href="#CollectSetup-RunTime">@RunTime</a></td><td>varchar(5)</td><td>23:00</td><td>Daily start time</td></tr>
+  <tr><td><a href="#CollectSetup-JobName">@JobName</a></td><td>sysname</td><td>sp_DeadWeight collector</td><td>Name of the Agent job</td></tr>
+  <tr><td><a href="#CollectSetup-OperatorName">@OperatorName</a></td><td>sysname</td><td>NULL</td><td>Operator emailed when the job fails</td></tr>
+  <tr><td><a href="#CollectSetup-Replace">@Replace</a></td><td>bit</td><td>0</td><td>Replace a job of the same name</td></tr>
+  <tr><td><a href="#CollectSetup-CollectNow">@CollectNow</a></td><td>bit</td><td>1</td><td>Run the first collection now</td></tr></tbody></table>
+  <p class="map">The call stops with a message, and creates nothing, when the caller is not sysadmin, <code>dbo.sp_DeadWeight_Collect</code> is not in the current database, or a check below fails. The job is owned by the <code>sa</code> login, runs one T-SQL step (<code>EXEC dbo.sp_DeadWeight_Collect;</code>) in the current database, and has a daily schedule named <code>&lt;job name&gt; schedule</code>. The call prints the job name, time and database.</p>
+
+  <h3 id="CollectSetup-RunTime">RunTime</h3>
+  <p>The time of day the collector runs, in the server's local time.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td><code>'HH:MM'</code>, 24-hour, for example <code>'23:00'</code> or <code>'21:00'</code></td><td>Run every day at this time.</td></tr></tbody></table>
+  <p class="def">The default is <b>23:00</b>.</p>
+  <p class="map">Pick a time shortly before your usual restart or patching window: activity between the last collection and a restart is lost. The parameter holds five characters, so give hours and minutes only. A value SQL Server cannot read as a time stops the call with "@RunTime must be a time such as 23:00".</p>
+
+  <h3 id="CollectSetup-JobName">JobName</h3>
+  <p>The name of the Agent job.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td><code>N'sp_DeadWeight collector'</code></td><td>The default name.</td></tr>
+  <tr><td>Any job name, for example <code>N'DBA - Dead weight collector'</code></td><td>Use this name, for example to match your job naming rules.</td></tr></tbody></table>
+  <p class="def">The default is <b>sp_DeadWeight collector</b>.</p>
+  <p class="map">If a job with this name exists, the call stops unless <code>@Replace = 1</code>.</p>
+
+  <h3 id="CollectSetup-OperatorName">OperatorName</h3>
+  <p>The Agent operator emailed when the job fails.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>No failure notification.</td></tr>
+  <tr><td>Operator name, for example <code>N'DBA Team'</code></td><td>Email this operator when the job fails.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">The operator must already exist, or the call stops with "Agent operator ... does not exist". A failed save makes the job step fail, so this is how you hear about it.</p>
+
+  <h3 id="CollectSetup-Replace">Replace</h3>
+  <p>What to do when a job named <code>@JobName</code> already exists.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>0</td><td>Stop with "A job named ... already exists. Use @Replace = 1 to replace it." Nothing is changed.</td></tr>
+  <tr><td>1</td><td>Delete the existing job, with its history, and create it again.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+  <p class="map">Only the job is replaced. The saved usage in <code>dbo.DeadWeightUsage</code> and <code>dbo.DeadWeightCollectorRuns</code> is kept.</p>
+
+  <h3 id="CollectSetup-CollectNow">CollectNow</h3>
+  <p>Run the first collection as part of the setup call.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>1</td><td>Run <code>sp_DeadWeight_Collect</code> once, straight after creating the job. Evidence then reaches back to the last restart.</td></tr>
+  <tr><td>0</td><td>Create the job only. The first collection happens at <code>@RunTime</code>.</td></tr></tbody></table>
+  <p class="def">The default is <b>1</b>.</p>
+  <p class="map">The first collection runs in your session, before the call returns.</p>
+</section>
+
+<section id="examples">
+  <h2>Examples</h2>
+  <p>Run these in the database where you installed the script. Each parameter of the four procedures appears at least once.</p>
+
+  <h3>A. Summary and named candidates for the last 30 days</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight</code>{% endraw %}</pre>
+
+  <h3>B. List more of the NOT ENOUGH EVIDENCE rows</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
+@TopRows = 500</code>{% endraw %}</pre>
+
+  <h3>C. Every candidate, with reasons</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
+@Output = 'DETAIL'</code>{% endraw %}</pre>
+
+  <h3>D. A 90-day window</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
 @Days = 90,
-@Output = 'DETAIL'</code></pre>
-<h3>D. Only jobs and indexes</h3>
-<pre><code>EXECUTE dbo.sp_DeadWeight
+@Output = 'DETAIL'</code>{% endraw %}</pre>
+
+  <h3>E. Only jobs and indexes</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
 @ObjectTypes = N'JOBS,INDEXES',
-@Output = 'DETAIL'</code></pre>
-<h3>E. One database, large objects only</h3>
-<pre><code>EXECUTE dbo.sp_DeadWeight
+@Output = 'DETAIL'</code>{% endraw %}</pre>
+
+  <h3>F. One database, large objects only</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
 @DatabaseName = N'SalesDb',
 @MinSizeMB = 100,
-@Output = 'DETAIL'</code></pre>
+@Output = 'DETAIL'</code>{% endraw %}</pre>
 
-<h3>F. Email the HTML report</h3>
-<pre><code>EXECUTE dbo.sp_DeadWeight
+  <h3>G. Email the HTML report</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
 @Output = 'HTML',
 @EmailTo = N'dba-team@example.com',
-@MailProfile = N'DBA Mail'</code></pre>
-<h3>G. Get the HTML without sending it</h3>
-<pre><code>EXECUTE dbo.sp_DeadWeight
-@Output = 'HTML'</code></pre>
-<p>Copy the value into a file ending in <code>.html</code> and open it in a browser.</p>
+@MailProfile = N'DBA Mail'</code>{% endraw %}</pre>
+
+  <h3>H. Get the HTML without sending it</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
+@Output = 'HTML'</code>{% endraw %}</pre>
+  <p>Copy the value into a file ending in <code>.html</code> and open it in a browser.</p>
+
+  <h3>I. A longer email: 200 rows per section</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
+@Output = 'HTML',
+@EmailTo = N'dba-team@example.com;ops@example.com',
+@MailProfile = N'DBA Mail',
+@TopRows = 200</code>{% endraw %}</pre>
+
+  <h3>J. Keep a record of a DETAIL run</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
+@Output = 'DETAIL',
+@SaveHistory = 1</code>{% endraw %}</pre>
+  <p>Every candidate is saved to <code>dbo.DeadWeightHistory</code>, so you can compare runs later.</p>
+
+  <h3>K. HTML report without saving history</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
+@Output = 'HTML',
+@SaveHistory = 0</code>{% endraw %}</pre>
+
+  <h3>L. Live counters only, ignoring the collector</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
+@UseCollector = 0</code>{% endraw %}</pre>
+  <p>Useful to compare with a normal run and see what the collector history adds.</p>
+
+  <h3>M. Check the installed version</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
+@Help = 1</code>{% endraw %}</pre>
+
+  <h3>N. Start the nightly collector with the defaults</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight_CollectSetup</code>{% endraw %}</pre>
+  <p>Creates <i>sp_DeadWeight collector</i>, daily at 23:00, and saves the first snapshot now.</p>
+
+  <h3>O. Collector at 21:00, own job name, alert on failure</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight_CollectSetup
+@RunTime = '21:00',
+@JobName = N'DBA - Dead weight collector',
+@OperatorName = N'DBA Team',
+@Replace = 1,
+@CollectNow = 0</code>{% endraw %}</pre>
+  <p>Replaces a job of that name if there is one, and waits for 21:00 for the first collection.</p>
+
+  <h3>P. Save usage now, before a planned restart</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight_Collect</code>{% endraw %}</pre>
+  <p>Add it as the first step of your patching or restart routine, so the last hours before the restart are kept.</p>
+
+  <h3>Q. Collector help</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight_Collect
+@Help = 1</code>{% endraw %}</pre>
+
+  <h3>R. Weekly email job, Monday 07:00</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight_Setup
+@EmailTo = N'dba-team@example.com',
+@MailProfile = N'DBA Mail',
+@Days = 30,
+@Schedule = 'WEEKLY',
+@RunDay = 'MONDAY',
+@RunTime = '07:00',
+@OperatorName = N'DBA Team'</code>{% endraw %}</pre>
+
+  <h3>S. Monthly email job with a 90-day window, replacing an old one</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight_Setup
+@EmailTo = N'dba-team@example.com',
+@Days = 90,
+@Schedule = 'MONTHLY',
+@RunTime = '06:30',
+@JobName = N'DBA - Dead weight monthly',
+@Replace = 1</code>{% endraw %}</pre>
+  <p>Runs on the 1st of each month through the default mail profile. A longer window catches quarter-end work.</p>
+</section>
 
 <h2 id="html">The HTML report</h2>
 <p>One email with everything in it:</p>
@@ -211,17 +552,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 @RunTime = '07:00',
 @OperatorName = N'DBA Team'</code></pre>
 <p>This creates one Agent job, owned by <code>sa</code>, that runs the report and emails it. It prints the job step and a command to test it straight away.</p>
-<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>@EmailTo</code></td><td>(required)</td><td>Addresses, separated by semicolons.</td></tr>
-<tr><td><code>@MailProfile</code></td><td>NULL</td><td>Database Mail profile. NULL uses the default profile.</td></tr>
-<tr><td><code>@Days</code></td><td>30</td><td>Lookback window passed to <code>sp_DeadWeight</code>.</td></tr>
-<tr><td><code>@Schedule</code></td><td>WEEKLY</td><td>WEEKLY, or MONTHLY for the 1st of each month.</td></tr>
-<tr><td><code>@RunDay</code></td><td>MONDAY</td><td>WEEKLY only. SUNDAY to SATURDAY.</td></tr>
-<tr><td><code>@RunTime</code></td><td>07:00</td><td>Start time, 24-hour HH:MM.</td></tr>
-<tr><td><code>@JobName</code></td><td>sp_DeadWeight report</td><td>Name of the job.</td></tr>
-<tr><td><code>@OperatorName</code></td><td>NULL</td><td>Agent operator to email if the job fails.</td></tr>
-<tr><td><code>@Replace</code></td><td>0</td><td>1 replaces an existing job of the same name.</td></tr>
-</tbody></table>
+<p>Every parameter, with its values and default, is in the reference: <a href="#ref-Setup">sp_DeadWeight_Setup parameters</a>.</p>
 <h3>The manual way</h3>
 <ol>
 <li>In SQL Server Agent, create a new job. Set the owner to <code>sa</code>.</li>

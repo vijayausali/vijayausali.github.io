@@ -21,11 +21,21 @@ description: What must you move, and what will break, when you migrate this inst
 <tr><td>3. References</td><td>Cross-database and linked-server references found in procedures, views and functions.</td></tr>
 </tbody></table>
 
-<h2 id="parameters">Parameters</h2>
-<p>Every parameter is optional.</p>
-<table><thead><tr><th>Parameter</th><th>Default</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>@Help</code></td><td>0</td><td>1 prints usage and exits.</td></tr>
-</tbody></table>
+<style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px;margin-top:40px;padding-top:10px;border-top:1px solid var(--line)}.prm p{margin:6px 0}.prm .map{color:var(--muted);font-size:15px}.prm .def{font-size:15px}.prm .def b{color:var(--ink)}.ptable td:first-child{white-space:nowrap}</style>
+<section id="parameters" class="prm">
+  <h2>Parameters</h2>
+  <p>The procedure has one parameter, and it is optional. A plain <code>EXECUTE dbo.sp_MigrationReady</code> runs the full inventory.</p>
+  <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+  <tr><td><a href="#Help">@Help</a></td><td>bit</td><td>0</td><td>Print usage and exit, or run the inventory</td></tr></tbody></table>
+
+  <h3 id="Help">Help</h3>
+  <p>Print a short usage note instead of running the inventory.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>0</td><td>Run the inventory and return the three result sets.</td></tr>
+  <tr><td>1</td><td>Print the version, the page link and a sample call, then exit. Nothing is checked and no result sets are returned.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+  <p class="map">The usage note is printed to the Messages tab. With <code>@Help = 1</code> the procedure returns before the version check, so it also works on servers the inventory does not support. With 0, the procedure stops with an error on versions before SQL Server 2016 and on Azure SQL Database.</p>
+</section>
 
 <h2 id="reference">What it inventories</h2>
 <table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>
@@ -39,9 +49,27 @@ description: What must you move, and what will break, when you migrate this inst
 <tr><td>Dependencies</td><td>Code that references other databases or linked servers.</td></tr>
 </tbody></table>
 
-<h2 id="examples">Examples</h2>
-<h3>A. Run on the source before a migration</h3>
-<pre><code>EXECUTE dbo.sp_MigrationReady</code></pre>
+<section id="examples">
+  <h2>Examples</h2>
+  <p>Run these on the <b>source</b> server, the one you are moving away from.</p>
+
+  <h3>A. Run on the source before a migration</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_MigrationReady</code>{% endraw %}</pre>
+  <p>Work through result set 1 from the top: Priority 1 items will break if missed.</p>
+
+  <h3>B. The same, with the parameter written out</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_MigrationReady
+@Help = 0</code>{% endraw %}</pre>
+
+  <h3>C. Show the usage note</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_MigrationReady
+@Help = 1</code>{% endraw %}</pre>
+  <p>Prints the version and a sample call to the Messages tab, then exits.</p>
+
+  <h3>D. Installed in a DBA database, run from anywhere</h3>
+<pre>{% raw %}<code>EXECUTE DBA.dbo.sp_MigrationReady</code>{% endraw %}</pre>
+  <p>Replace <code>DBA</code> with the database you installed it in.</p>
+</section>
 
 <h2 id="limits">Limits</h2>
 <p>Dependencies are read from sys.sql_expression_dependencies, which does not see dynamic SQL or references made from applications.</p>
