@@ -1,0 +1,19 @@
+---
+layout: default
+title: News
+permalink: /news/
+description: Tech and data platform news for DBAs, data engineers and architects, with what each story means for your work. Every claim linked to its source.
+---
+<h1>News</h1>
+<p class="lead">What is happening in databases, cloud, AI and security, and what it means for people who run data. Every claim links to its source. For the weekly brief with a job-market section and a common-issue fix, see <a href="{{ '/what-changed/' | relative_url }}">What Changed?</a>.</p>
+{% assign news = site.posts | where: "series", "news" %}
+{% if news.size > 0 %}
+<ul class="list">
+{% for post in news %}
+  <li><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }}{% if post.versions %} · {{ post.versions }}{% endif %} · {{ post.description }}</p></li>
+{% endfor %}
+</ul>
+{% else %}
+<p>No news posts yet.</p>
+{% endif %}
+{% include subscribe.html %}

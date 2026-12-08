@@ -93,6 +93,10 @@ tags: [what-changed, ai, security, job-market, ...]
 - 500 to 800 words, not counting code. No employer names, real server names or anything from Vijay's workplace.
 - The issue lists itself on `/what-changed/` and the home page automatically. Do not add `featured: true`.
 
+## News
+
+News roundups (daily "Tech today" posts, monthly reviews) go on `/news/` and the home page's "Latest news", not under Tutorials. Add `series: news` to their front matter, with `level: All levels` and `versions: News roundup, <Month D, YYYY>`. Same sourcing rules as What Changed?: every claim links to a page fetched that day, and stories that cannot be checked against a readable source are left out. Do not add them to `start-here.html`.
+
 ## Start here page
 
 `start-here.html` groups tutorials into six stages. When a new tutorial is published, add it to the matching stage's "Read" list and remove it from that stage's "Coming soon" line, in the same pull request.
