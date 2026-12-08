@@ -5,23 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {% seo %}
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 {% feed_meta %}
 <link rel="alternate" type="application/atom+xml" title="What Changed? weekly" href="{{ '/what-changed/feed.xml' | relative_url }}">
 <link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <div class="brand"><a href="{{ '/' | relative_url }}">{{ site.title }}</a><span>by Vijay Ausali · databases, cloud, data and AI</span></div>
+  <div class="brand"><a href="{{ '/' | relative_url }}">{% include logo.svg %}{{ site.title }}</a></div>
+  {%- assign u = page.url -%}
   <nav class="nav" aria-label="Main">
-    <a href="{{ '/' | relative_url }}">Home</a>
-    <a href="{{ '/start-here/' | relative_url }}">Start here</a>
-    <a href="{{ '/tools/' | relative_url }}">Tools</a>
-    <a href="{{ '/tutorials/' | relative_url }}">Tutorials</a>
-    <a href="{{ '/news/' | relative_url }}">News</a>
-    <a href="{{ '/what-changed/' | relative_url }}">What Changed?</a>
-    <a href="{{ '/about/' | relative_url }}">About</a>
-    <a href="{{ '/subscribe/' | relative_url }}">Subscribe</a>
+    <a href="{{ '/' | relative_url }}"{% if u == '/' %} aria-current="page"{% endif %}>Home</a>
+    <a href="{{ '/start-here/' | relative_url }}"{% if u == '/start-here/' %} aria-current="page"{% endif %}>Start here</a>
+    <a href="{{ '/tools/' | relative_url }}"{% if u contains '/tools/' %} aria-current="page"{% endif %}>Tools</a>
+    <a href="{{ '/tutorials/' | relative_url }}"{% if u == '/tutorials/' or page.layout == 'post' and page.series == nil %} aria-current="page"{% endif %}>Tutorials</a>
+    <a href="{{ '/news/' | relative_url }}"{% if u == '/news/' or page.series == 'news' %} aria-current="page"{% endif %}>News</a>
+    <a href="{{ '/what-changed/' | relative_url }}"{% if u contains '/what-changed/' %} aria-current="page"{% endif %}>What Changed?</a>
+    <a href="{{ '/about/' | relative_url }}"{% if u == '/about/' %} aria-current="page"{% endif %}>About</a>
+    <a href="{{ '/subscribe/' | relative_url }}"{% if u == '/subscribe/' %} aria-current="page"{% endif %}>Subscribe</a>
   </nav>
   <form class="search" role="search" action="{{ '/search/' | relative_url }}" method="get">
     <label class="sr" for="site-q">Search this site</label>
@@ -32,6 +33,9 @@
 <main class="wrap">
 {{ content }}
 </main>
-<footer class="wrap">© {{ 'now' | date: '%Y' }} {{ site.author }} · Scripts are provided as is; test them on a non-production server first.</footer>
+<footer><div class="wrap">
+  <span>© {{ 'now' | date: '%Y' }} {{ site.author }} · Scripts are provided as is; test them on a non-production server first.</span>
+  <span><a href="{{ '/tutorials/' | relative_url }}">Tutorials</a> · <a href="{{ '/tools/' | relative_url }}">Tools</a> · <a href="{{ '/news/' | relative_url }}">News</a> · <a href="{{ '/feed.xml' | relative_url }}">RSS</a></span>
+</div></footer>
 </body>
 </html>

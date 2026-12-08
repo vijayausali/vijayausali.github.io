@@ -1,12 +1,18 @@
 ---
 layout: default
 ---
+{% include topic.html p=page %}
+<header class="post-head {{ topic_class }}"><div class="post-head-in">
+  <span class="chip">{{ topic_label }}</span>{% if page.level and page.level != topic_label %}<span class="chip muted">{{ page.level }}</span>{% endif %}
+  <h1>{{ page.title }}</h1>
+  {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+  <p class="meta">{{ page.date | date: "%B %-d, %Y" }}{% if page.versions %} · {{ page.versions }}{% endif %}</p>
+</div></header>
 <article>
-<h1>{{ page.title }}</h1>
-<p class="meta">{{ page.date | date: "%B %-d, %Y" }}{% if page.level %} · {{ page.level }}{% endif %}{% if page.versions %} · {{ page.versions }}{% endif %}</p>
-{% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
 {{ content }}
 </article>
 {% include subscribe.html %}
 {% include comments.html %}
-<p><a href="{{ '/tutorials/' | relative_url }}">All tutorials</a></p>
+{% if page.series == 'news' %}<p class="back"><a href="{{ '/news/' | relative_url }}">← All news</a></p>
+{% elsif page.series == 'what-changed' or page.series == 'big-questions' %}<p class="back"><a href="{{ '/what-changed/' | relative_url }}">← All What Changed? issues</a></p>
+{% else %}<p class="back"><a href="{{ '/tutorials/' | relative_url }}">← All tutorials</a></p>{% endif %}

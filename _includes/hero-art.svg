@@ -1,0 +1,44 @@
+<svg viewBox="0 0 480 360" role="img" aria-label="Illustration: database servers connected to a cloud platform and an architecture blueprint">
+  <defs>
+    <linearGradient id="hg-db" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#2563eb"/></linearGradient>
+    <linearGradient id="hg-cl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#67e8f9"/><stop offset="1" stop-color="#0891b2"/></linearGradient>
+    <linearGradient id="hg-bp" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#172554"/></linearGradient>
+    <pattern id="hg-grid" width="14" height="14" patternUnits="userSpaceOnUse"><path d="M14 0H0V14" fill="none" stroke="#3b82f6" stroke-opacity=".35" stroke-width=".7"/></pattern>
+  </defs>
+
+  <!-- blueprint panel -->
+  <rect x="236" y="150" width="226" height="176" rx="14" fill="url(#hg-bp)" stroke="#60a5fa" stroke-opacity=".6"/>
+  <rect x="236" y="150" width="226" height="176" rx="14" fill="url(#hg-grid)"/>
+  <g fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round">
+    <rect x="262" y="176" width="58" height="34" rx="6"/>
+    <rect x="378" y="176" width="58" height="34" rx="6"/>
+    <rect x="320" y="262" width="58" height="34" rx="6"/>
+    <path d="M320 193h58M291 210v28h58v24M407 210v28h-58" stroke-dasharray="5 4"/>
+  </g>
+  <g fill="#e0f2fe" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="700" text-anchor="middle">
+    <text x="291" y="197">APP</text><text x="407" y="197">API</text><text x="349" y="283">DATA</text>
+  </g>
+  <text x="252" y="316" fill="#93c5fd" font-family="JetBrains Mono,monospace" font-size="10">architecture.v2</text>
+
+  <!-- database stack -->
+  <g>
+    <ellipse cx="96" cy="96" rx="58" ry="18" fill="#93c5fd"/>
+    <path d="M38 96v38c0 10 26 18 58 18s58-8 58-18V96c0 10-26 18-58 18s-58-8-58-18z" fill="url(#hg-db)"/>
+    <path d="M38 140v38c0 10 26 18 58 18s58-8 58-18v-38c0 10-26 18-58 18s-58-8-58-18z" fill="url(#hg-db)" opacity=".9"/>
+    <path d="M38 184v38c0 10 26 18 58 18s58-8 58-18v-38c0 10-26 18-58 18s-58-8-58-18z" fill="url(#hg-db)" opacity=".8"/>
+    <g fill="#22d3ee"><circle cx="134" cy="128" r="4"/><circle cx="134" cy="172" r="4"/><circle cx="134" cy="216" r="4"/></g>
+    <g stroke="#dbeafe" stroke-width="3" stroke-linecap="round" opacity=".8"><path d="M56 128h40M56 172h40M56 216h28"/></g>
+  </g>
+
+  <!-- cloud -->
+  <path d="M300 118c-18 0-32-13-32-29s14-29 32-29c4-20 22-34 44-34 21 0 39 13 44 31 3-1 6-1 9-1 19 0 34 14 34 31s-15 31-34 31z" fill="url(#hg-cl)"/>
+  <g fill="none" stroke="#ecfeff" stroke-width="2.5" stroke-linecap="round"><path d="M318 86h56M318 98h36"/></g>
+
+  <!-- flows -->
+  <g fill="none" stroke="#22d3ee" stroke-width="2.5" stroke-dasharray="7 6" stroke-linecap="round">
+    <path d="M158 108c40-20 70-28 108-26"/>
+    <path d="M158 200c40 8 54 10 76 8"/>
+    <path d="M362 122v26"/>
+  </g>
+  <g fill="#22d3ee"><path d="M266 76l10 6-10 6z"/><path d="M234 202l10 6-10 6z"/><path d="M356 146l6 10 6-10z"/></g>
+</svg>

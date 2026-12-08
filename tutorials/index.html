@@ -8,6 +8,7 @@ description: Step-by-step database, cloud, data and AI tutorials, newest first.
 <ul class="list">
 {% assign tutorials = site.posts | where_exp: "p", "p.series == nil" %}
 {% for post in tutorials %}
-  <li><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }}{% if post.level %} · {{ post.level }}{% endif %} · {{ post.description }}</p></li>
+  {% include topic.html p=post %}
+  <li class="{{ topic_class }}"><span class="chip">{{ topic_label }}</span><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }}{% if post.level %} · {{ post.level }}{% endif %} · {{ post.description }}</p></li>
 {% endfor %}
 </ul>
