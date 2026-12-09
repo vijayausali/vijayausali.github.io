@@ -18,6 +18,7 @@
     <a href="{{ '/' | relative_url }}"{% if u == '/' %} aria-current="page"{% endif %}>Home</a>
     <a href="{{ '/start-here/' | relative_url }}"{% if u == '/start-here/' %} aria-current="page"{% endif %}>Start here</a>
     <a href="{{ '/tools/' | relative_url }}"{% if u contains '/tools/' %} aria-current="page"{% endif %}>Tools</a>
+    <a href="{{ '/guides/' | relative_url }}"{% if u contains '/guides/' %} aria-current="page"{% endif %}>Guides</a>
     <a href="{{ '/tutorials/' | relative_url }}"{% if u == '/tutorials/' or page.layout == 'post' and page.series == nil %} aria-current="page"{% endif %}>Tutorials</a>
     <a href="{{ '/news/' | relative_url }}"{% if u == '/news/' or page.series == 'news' %} aria-current="page"{% endif %}>News</a>
     <a href="{{ '/what-changed/' | relative_url }}"{% if u contains '/what-changed/' %} aria-current="page"{% endif %}>What Changed?</a>

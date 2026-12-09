@@ -9,8 +9,11 @@ sitemap: false
 {"t":{{ post.title | jsonify }},"u":{{ post.url | relative_url | jsonify }},"d":{{ post.description | default: "" | jsonify }},"k":{% if post.series == "what-changed" %}"What Changed?"{% elsif post.series == "big-questions" %}"Big question"{% elsif post.series == "news" %}"News"{% else %}"Tutorial"{% endif %},"g":{{ post.tags | join: " " | jsonify }},"b":{{ post.content | strip_html | normalize_whitespace | truncate: 6000, "" | jsonify }}}
 {%- endfor -%}
 {%- for p in site.pages -%}
-{%- if p.url contains "/tools/" and p.url != "/tools/" and p.title -%}
-,{"t":{{ p.title | jsonify }},"u":{{ p.url | relative_url | jsonify }},"d":{{ p.description | default: "" | jsonify }},"k":"Tool","g":"","b":{{ p.content | strip_html | normalize_whitespace | truncate: 6000, "" | jsonify }}}
+{%- assign kind = nil -%}
+{%- if p.url contains "/tools/" and p.url != "/tools/" -%}{%- assign kind = "Tool" -%}{%- endif -%}
+{%- if p.url contains "/guides/" and p.url != "/guides/" -%}{%- assign kind = "Guide" -%}{%- endif -%}
+{%- if kind and p.title -%}
+,{"t":{{ p.title | jsonify }},"u":{{ p.url | relative_url | jsonify }},"d":{{ p.description | default: "" | jsonify }},"k":{{ kind | jsonify }},"g":"","b":{{ p.content | strip_html | normalize_whitespace | truncate: 6000, "" | jsonify }}}
 {%- endif -%}
 {%- endfor -%}
 ]
