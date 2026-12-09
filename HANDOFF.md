@@ -1,0 +1,112 @@
+# Handoff: DBA to Architect
+
+Read this before doing any work on the site. It gives the current state, the rules, and what is open. `POSTING.md` has the writing rules and `PLAN.md` has the content queue; this file does not repeat them.
+
+Last updated: 2026-12-09, after pull request #43.
+
+## What this is
+
+- Public site: https://vijayausali.github.io
+- Repository: `vijayausali/vijayausali.github.io` (GitHub Pages, Jekyll, built on every merge to `main`)
+- Owner: Vijay Ausali. Purpose: tutorials, guides, news and free scripts for people on the path from DBA to architect, in support of his career.
+- Scope: databases, cloud data platforms, data engineering, DevOps, AI for data teams, architecture and career, infrastructure for DBAs. Not only SQL Server.
+
+## Rules that are not negotiable
+
+1. **Every change goes through a pull request that Vijay merges.** Never push to `main`. Never merge a pull request.
+2. **No employer, client, real server, share, database or person names.** Use `SQLPROD01`, `\\BackupServer\SQLBackups`, `SalesDb`, `app_user`, `CORP\...`.
+3. **The site does not say which AI product helps produce it.** "With the help of AI agents" is the wording used on the About page.
+4. **Honest dates.** A post is dated the day it is drafted. Do not backdate new posts.
+5. **Tools are pure T-SQL.** No PowerShell, no dbatools, no xp_cmdshell.
+6. **Facts are checked against vendor documentation fetched that day** and linked. Nothing invented. See `POSTING.md`.
+7. **Say plainly what was not verified.** Every pull request body lists what was not run or not confirmed.
+8. **Vijay chooses what is featured.** Do not add `featured: true` or edit the Featured block without being asked.
+9. **Reply briefly, state the scope of a large task and wait for his OK, and never delete or send anything without his approval.**
+
+## Where things are
+
+| Path | What it holds |
+| --- | --- |
+| `_posts/` | Tutorials, news, weekly issues and big-question explainers (97 files) |
+| `guides/` | Longer hub pages: availability groups, backup and restore, logins, performance troubleshooting |
+| `tools/` | One page per tool, plus `tools/index.html` |
+| `downloads/` | The `.sql` files the tool pages link to |
+| `start-here.html` | Six-stage learning path. Every new tutorial is added to a stage in the same pull request |
+| `what-changed/` | Weekly "What Changed?" section and its feed |
+| `news/` | News listing ("Tech today" and monthly reviews) |
+| `search.json`, `assets/search.js`, `search/` | Client-side search. Posts and tool pages are indexed automatically |
+| `_layouts/`, `_includes/`, `assets/site.css` | Templates and the one stylesheet |
+| `POSTING.md` | Writing rules and formats for every content type |
+| `PLAN.md` | Dated queue of posts. Tick an item in the pull request that publishes it |
+
+URLs: posts are `/tutorials/YYYY/MM/DD/slug/`. Some older posts carry an explicit `permalink:` in front matter because they were re-dated; do not remove it.
+
+## Tools and their state
+
+| Tool | Version | Tested on a real SQL Server? |
+| --- | --- | --- |
+| `sp_Vitals` | 0.9 preview | No |
+| `sp_RestoreReady` | 0.9 preview | No |
+| `sp_JobPulse` | 0.9 preview | No |
+| `sp_WhoHasAccess` | 0.9 preview | No |
+| `sp_MigrationReady` | 0.9 preview | No |
+| `sp_SpaceForecast` | 0.9 preview | No |
+| `sp_DeadWeight` (with `_Setup`, `_Collect`, `_CollectSetup`) | 0.5 preview | No |
+| `usp_GenerateRestoreJobs` (Restore Job Generator) | 1.2 | Check with Vijay |
+
+**None of the preview tools has been executed.** They were only checked for balanced quotes, brackets and blocks. Expect errors on first run. This is the largest open risk on the site.
+
+`sp_DeadWeight` in short: finds unused databases, tables, indexes, procedures, functions, jobs, logins, users and linked servers; shows days of evidence and a verdict (`UNUSED`, `REDUNDANT`, `NOT ENOUGH EVIDENCE`); `@Output` is `SUMMARY`, `DETAIL`, `HTML` or `SCRIPT`; a nightly collector keeps usage across restarts. The header comment in `downloads/sp_DeadWeight.sql` is the full specification. When changing it, update the header, the `@Help` text, `tools/sp-deadweight.html` (parameter reference, examples, version history) and the version string in all four procedures.
+
+## Scheduled tasks
+
+| Task | When (Central time) | What it does |
+| --- | --- | --- |
+| DBA to Architect daily post | Every day, 7:40 PM | Writes up to two due items from `PLAN.md` and opens a pull request |
+| What Changed? weekly issue | Sundays, 4:43 PM | Researches and opens the Monday issue as a pull request |
+
+Neither merges anything. **If a content pull request covering a due plan item is still open at 7:40 PM, the nightly run writes the same item again.** Merge or close before then, or tick the item.
+
+## Working in this repository: things that have bitten before
+
+- There is no local Jekyll build in the agent environment. Validate front matter as YAML before committing, and check that every internal link points at a file that exists.
+- A `description:` containing `: ` must be quoted, or the page fails to build.
+- Code containing `{{` or `{%` must be wrapped in `{% raw %}` ... `{% endraw %}`.
+- Kramdown heading anchors drop leading numbers: `## 12. What changed` becomes `#what-changed`.
+- After a merge, wait for the Pages deploy to finish before checking the live page. A page that looks unstyled right after a deploy is usually a cached copy.
+- Opening pull requests: `gh pr create` has been blocked in some sessions. `gh api repos/vijayausali/vijayausali.github.io/pulls -f title=... -f head=... -f base=main -f body=...` works.
+- The stylesheet and scripts are cache-busted with `?v={{ site.time | date: '%s' }}`; keep that when touching the layout.
+- Phones: wide tables and diagrams scroll sideways by design. Check any layout change at about 390 px wide.
+
+## Open items
+
+1. **Quick answers (Vijay's current priority).** He finds the long pages too slow for readers who want fast answers. Proposed, not yet approved in detail:
+   - A "Quick answer" box at the top of every post (three to five bullets and the one command), from a new front matter field.
+   - Layout changes: sticky "On this page" list, collapsible steps with "Expand all", copy buttons on code, reading time.
+   - Shorter new posts (500 to 900 words) with the answer first: needs a `POSTING.md` change.
+   - A "Quick fix" format: 150 to 300 words, symptom, cause, command, link to the full tutorial.
+   - Search results that show the quick answer.
+   - Tool pages: install, one command and sample output at the top; collapse the parameter reference.
+   He asked for a mock before anything is built, as was done for the sp_DeadWeight email report.
+2. **Automated tests.** No `.github/workflows` exists. Plan: a GitHub Actions workflow that starts SQL Server 2019, 2022 and 2025 in containers, creates sample objects, installs every file in `downloads/` and runs it. Vijay has no Windows PC, so this is the main route to real testing. Until it exists, keep "preview, untested" on the tool pages.
+3. **Pull request #24** ("Show sp_DeadWeight on the home page") is stale and conflicts with the redesigned home page. The Tools section already lists the tool. It can be closed; adding the tool to Featured is Vijay's decision.
+4. **Comments and reactions** are built but hidden until `giscus.category_id` in `_config.yml` is filled in (Vijay needs to supply the value from giscus.app).
+5. **Email signup** is built but hidden until `newsletter.form_action` in `_config.yml` has a provider's form URL.
+6. **sp_DeadWeight follow-ups:** redundant indexes are not yet in the HTML report's headline numbers or summary table; the staged script output needs a careful read on a real server before anyone relies on it.
+7. **On hold:** a combined maintenance and health-check kit inspired by Ola Hallengren's Maintenance Solution and sp_Blitz. Vijay asked to plan it properly later. Do not start it unprompted.
+8. **Commit attribution.** Whether commits and pull request bodies should carry an AI co-author line has been raised with Vijay and not answered. Ask before changing the current practice.
+
+## Known weak spots in the content
+
+- Many figures in the weekly issues and big-question posts came from search summaries and secondary sources. Treat them as needing a second look if they are reused.
+- Syntax for preview features (vector indexes in SQL Server 2025, PostgreSQL 19 plan advice, Snowflake multiple tag-based row access policies) was not run.
+- Several posts state opinions under Vijay's name (for example, which upgrade path or cloud service to prefer). New opinions should be called out in the pull request body.
+- Parts of the site (guides, news section, the December 8 redesign, the 14 backfilled posts) were built in other sessions. Read the files themselves before assuming how they work.
+
+## A good first step in a new session
+
+1. Read this file, then `POSTING.md`, then the unticked items in `PLAN.md`.
+2. `git fetch` and look at the last ten commits on `main` and the open pull requests.
+3. Ask Vijay which open item he wants, state the scope, and wait for his OK.
+
+Update this file in the same pull request whenever something here stops being true.

@@ -12,6 +12,7 @@ kramdown:
 exclude:
   - POSTING.md
   - PLAN.md
+  - HANDOFF.md
   - README.md
 plugins:
   - jekyll-sitemap
