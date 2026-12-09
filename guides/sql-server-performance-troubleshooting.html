@@ -1,0 +1,703 @@
+---
+layout: default
+title: "SQL Server performance troubleshooting: the complete guide"
+permalink: /guides/sql-server-performance-troubleshooting/
+description: A step-by-step method for troubleshooting SQL Server performance, from what is running right now through waits, expensive queries, indexes, statistics, resource pressure, I/O, configuration and Extended Events, with a DMV query for every step.
+---
+<h1>SQL Server performance troubleshooting: the complete guide</h1>
+<p class="lead"><b>"The server is slow" is a complaint, not a diagnosis.</b> This guide turns it into a method: look at what is running now, then at what the server waits on, then at which queries cost the most, and only then at indexes, statistics, resources and configuration. Each step has a query you can run and a note on what to look for.</p>
+<p>It is written for a DBA who is starting to make design decisions, not just carry them out. Every fact about versions, defaults, options and limits links to the Microsoft Learn page it comes from, and the full list is in <a href="#sources">Sources</a>. Where the site already has a tutorial that goes deeper on one step, this guide links to it instead of repeating it. The examples use generic names: the server <code>SQLPROD01</code>, the database <code>SalesDb</code>, the SQL login <code>app_user</code> and the table <code>dbo.Orders</code>.</p>
+
+<h2 id="contents">On this page</h2>
+<ul>
+  <li><a href="#method">The method in one paragraph</a></li>
+  <li><a href="#permissions">Permissions you need</a></li>
+  <li><a href="#right-now">Step 1: What is happening right now</a></li>
+  <li><a href="#waits">Step 2: What the server waits on</a></li>
+  <li><a href="#expensive-queries">Step 3: Which queries cost the most</a></li>
+  <li><a href="#indexes">Step 4: Indexes</a></li>
+  <li><a href="#statistics">Step 5: Statistics</a></li>
+  <li><a href="#pressure">Step 6: Memory, CPU and tempdb pressure</a></li>
+  <li><a href="#io-latency">Step 7: I/O latency</a></li>
+  <li><a href="#configuration">Step 8: Configuration worth checking</a></li>
+  <li><a href="#extended-events">Step 9: Extended Events for evidence</a></li>
+  <li><a href="#checklist">Checklist</a></li>
+  <li><a href="#sources">Sources</a></li>
+</ul>
+
+<h2 id="method">The method in one paragraph</h2>
+<p>Work from the outside in and from now to then. First check whether something is wrong at this moment: a blocking chain, a runaway query, a session holding an open transaction. If nothing is on fire, ask where the server's time has gone, using wait statistics over a known interval. Waits point at a class of problem (locks, I/O, CPU, memory, parallelism); query statistics and Query Store then name the statements. Only then look at their indexes and statistics, and after that at server resources and configuration. Extended Events is for intermittent problems, when you need evidence from the moment they happen.</p>
+<p>If you want a one-call starting point, the site's <a href="{{ '/tools/sp-vitals/' | relative_url }}">sp_Vitals</a> procedure samples waits and file I/O for a few seconds, lists active requests with their blockers, and returns a prioritised list of findings. Its <code>@Mode = 'QUICK'</code> setting runs only the live-problem checks. The rest of this guide shows the queries underneath that kind of check.</p>
+
+<h2 id="permissions">Permissions you need</h2>
+<p>Most of the dynamic management views (DMVs) in this guide changed their permission requirement in SQL Server 2022. The pages for <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-requests-transact-sql">sys.dm_exec_requests</a>, <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-os-wait-stats-transact-sql">sys.dm_os_wait_stats</a>, <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-query-stats-transact-sql">sys.dm_exec_query_stats</a> and <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-io-virtual-file-stats-transact-sql">sys.dm_io_virtual_file_stats</a> all say the same thing: SQL Server 2019 and earlier need <code>VIEW SERVER STATE</code>; SQL Server 2022 (16.x) and later need <code>VIEW SERVER PERFORMANCE STATE</code> on the server.</p>
+<p>A login without the permission does not always get an error: the <code>sys.dm_exec_requests</code> page says that without <code>VIEW SERVER STATE</code> "the user sees only the current session", so an under-privileged monitoring login quietly sees an idle server. You also don't need <code>sysadmin</code>. On SQL Server 2022 and later, the <code>##MS_ServerPerformanceStateReader##</code> and <code>##MS_ServerStateReader##</code> fixed server roles grant exactly this kind of access (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/server-level-roles">Server-level roles</a>). The <a href="{{ '/guides/sql-server-logins/' | relative_url }}">logins and security guide</a> explains those roles in detail.</p>
+
+<h2 id="right-now">Step 1: What is happening right now</h2>
+<p>Four DMVs answer "what is the server doing at this moment?":</p>
+<table><thead><tr><th>Object</th><th>What it returns (from Microsoft Learn)</th></tr></thead><tbody>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-sessions-transact-sql"><code>sys.dm_exec_sessions</code></a></td><td>One row per authenticated session, covering active user connections and internal tasks, whether or not they are running anything.</td></tr>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-requests-transact-sql"><code>sys.dm_exec_requests</code></a></td><td>One row per request that is executing now, with its wait, its blocker, CPU, reads and handles to its text and plan.</td></tr>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-os-waiting-tasks-transact-sql"><code>sys.dm_os_waiting_tasks</code></a></td><td>The wait queue of tasks waiting on some resource, one row per waiting task, including each parallel worker.</td></tr>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-sql-text-transact-sql"><code>sys.dm_exec_sql_text</code></a> and <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-query-plan-transact-sql"><code>sys.dm_exec_query_plan</code></a></td><td>Functions that turn a <code>sql_handle</code> into batch text, and a <code>plan_handle</code> into the Showplan XML of a cached or currently executing plan.</td></tr>
+</tbody></table>
+<p>A session is a connection; a request exists only while that connection is running something. A session can hold locks with no request at all: the <a href="https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/understand-resolve-blocking">blocking troubleshooting article</a> explains that an open transaction can come from "a statement request that ran in the past and isn't active any longer." That is why a query that reads only <code>sys.dm_exec_requests</code> can miss the session at the top of a blocking chain.</p>
+
+<h3 id="q-active-requests">Active requests with text and plan</h3>
+<p>Times in <code>sys.dm_exec_requests</code> are in milliseconds: <code>cpu_time</code>, <code>total_elapsed_time</code> and <code>wait_time</code> are all documented that way. <code>statement_start_offset</code> and <code>statement_end_offset</code> are byte positions in the batch, which is why the Microsoft examples divide them by 2 and treat an end offset of -1 as "end of batch". The <code>dop</code> column (the request's degree of parallelism) applies to SQL Server 2016 and later.</p>
+<p><b>What to look for:</b> requests with a long <code>total_elapsed_time</code> compared with what the application expects; a <code>wait_type</code> that repeats across many sessions (many sessions waiting on the same lock or latch is one problem, not many); high <code>cpu_time</code> with no wait, which means the query is working rather than waiting; a non-zero <code>blocking_session_id</code>; and <code>open_transaction_count</code> greater than zero on long requests.</p>
+<pre>{% raw %}<code>SELECT r.session_id,
+       r.status,
+       r.command,
+       DB_NAME(r.database_id)              AS database_name,
+       s.login_name,
+       s.host_name,
+       s.program_name,
+       r.start_time,
+       r.total_elapsed_time / 1000.0       AS elapsed_seconds,
+       r.cpu_time / 1000.0                 AS cpu_seconds,
+       r.logical_reads,
+       r.wait_type,
+       r.wait_time                         AS wait_time_ms,
+       r.wait_resource,
+       r.blocking_session_id,
+       r.open_transaction_count,
+       r.dop,
+       SUBSTRING(t.text,
+                 (r.statement_start_offset / 2) + 1,
+                 ((CASE r.statement_end_offset
+                        WHEN -1 THEN DATALENGTH(t.text)
+                        ELSE r.statement_end_offset
+                   END - r.statement_start_offset) / 2) + 1) AS statement_text,
+       p.query_plan
+FROM sys.dm_exec_requests AS r
+JOIN sys.dm_exec_sessions AS s
+  ON s.session_id = r.session_id
+OUTER APPLY sys.dm_exec_sql_text(r.sql_handle)   AS t
+OUTER APPLY sys.dm_exec_query_plan(r.plan_handle) AS p
+WHERE s.is_user_process = 1
+  AND r.session_id &lt;&gt; @@SPID
+ORDER BY r.total_elapsed_time DESC;</code>{% endraw %}</pre>
+<p>Two cautions. <code>query_plan</code> holds the compile-time Showplan: the plan's shape and estimates, not actual row counts. And it can be NULL: the <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-query-plan-transact-sql">sys.dm_exec_query_plan</a> page lists plans evicted from cache, plans with 128 or more levels of nested XML, and uncached statements such as bulk operations once they finish. <code>sys.dm_exec_text_query_plan</code> returns the plan as text.</p>
+
+<h3 id="q-waiting-tasks">Waiting tasks, one row per worker</h3>
+<p>A parallel request has several tasks, and the <code>sys.dm_exec_requests</code> page warns that they "can wait on different resources with different wait types." <code>sys.dm_os_waiting_tasks</code> shows each one, with <code>wait_duration_ms</code> and a <code>resource_description</code> that names the lock, latch or page involved.</p>
+<p><b>What to look for:</b> the same <code>resource_description</code> across many rows (a hot page or a hot lock); lock waits (<code>LCK_M_*</code>) pointing at one blocker; page latch waits in <code>tempdb</code> (database ID 2), which point to the allocation contention covered in <a href="#tempdb-pressure">Step 6</a>.</p>
+<pre>{% raw %}<code>SELECT wt.session_id,
+       wt.exec_context_id,
+       wt.wait_type,
+       wt.wait_duration_ms,
+       wt.blocking_session_id,
+       wt.blocking_exec_context_id,
+       wt.resource_description,
+       s.program_name,
+       s.login_name
+FROM sys.dm_os_waiting_tasks AS wt
+JOIN sys.dm_exec_sessions    AS s
+  ON s.session_id = wt.session_id
+WHERE s.is_user_process = 1
+ORDER BY wt.wait_duration_ms DESC;</code>{% endraw %}</pre>
+
+<h3 id="q-blocking-chain">Blocking chains and the head blocker</h3>
+<p>Microsoft's <a href="https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/understand-resolve-blocking">Understand and resolve SQL Server blocking problems</a> defines blocking as one session holding a lock on a resource while a second session tries to acquire a conflicting lock on it, and calls it "an unavoidable and by-design characteristic" of lock-based concurrency. It only becomes a problem when locks are held for a long time or never released. Its method: identify the head blocker, find the query and transaction holding locks too long, understand why, and redesign the query or transaction.</p>
+<p>The head blocker is a session that blocks others but is not itself blocked. This query starts from <code>sys.dm_exec_sessions</code>, so sleeping blockers are included, and uses <code>most_recent_sql_handle</code> from <code>sys.dm_exec_connections</code> to show their last statement. The blocking article has a longer recursive query that shows the whole tree.</p>
+<p><b>What to look for:</b> a head blocker whose <code>session_status</code> is <code>sleeping</code> with <code>open_transaction_count</code> above zero. The blocking article describes exactly this pattern: when a query times out or is cancelled, SQL Server stops the batch "but doesn't automatically roll back or commit the transaction. The application is responsible for this action." The fix belongs in the application (error handling that rolls back, or <code>SET XACT_ABORT ON</code>); <code>KILL</code> only clears the symptom.</p>
+<pre>{% raw %}<code>WITH blockers AS (
+    SELECT DISTINCT r.blocking_session_id AS session_id
+    FROM sys.dm_exec_requests AS r
+    WHERE r.blocking_session_id &gt; 0
+)
+SELECT s.session_id                    AS head_blocker,
+       s.status                        AS session_status,
+       s.login_name,
+       s.host_name,
+       s.program_name,
+       s.open_transaction_count,
+       s.last_request_end_time,
+       (SELECT COUNT(*)
+        FROM sys.dm_exec_requests AS w
+        WHERE w.blocking_session_id = s.session_id) AS directly_blocked,
+       t.text                          AS last_or_current_batch
+FROM blockers AS b
+JOIN sys.dm_exec_sessions         AS s ON s.session_id = b.session_id
+LEFT JOIN sys.dm_exec_requests    AS r ON r.session_id = s.session_id
+LEFT JOIN sys.dm_exec_connections AS c ON c.session_id = s.session_id
+OUTER APPLY sys.dm_exec_sql_text(COALESCE(r.sql_handle, c.most_recent_sql_handle)) AS t
+WHERE r.blocking_session_id IS NULL
+   OR r.blocking_session_id = 0;</code>{% endraw %}</pre>
+<p>Negative <code>blocking_session_id</code> values are documented: -2 is an orphaned distributed transaction, -3 a deferred recovery transaction, -4 and -5 a latch owner that couldn't be determined or isn't tracked. The page adds that -5 "by itself ... doesn't indicate a performance problem."</p>
+
+<h3 id="q-idle-open-tran">Idle sessions with open transactions</h3>
+<p>The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-sessions-transact-sql">sys.dm_exec_sessions</a> page documents a query for sessions that have open transactions but no running request. These are the sessions that hold locks while doing nothing.</p>
+<p><b>What to look for:</b> any session where <code>last_request_end_time</code> is minutes or hours ago. Check its <code>program_name</code> and <code>host_name</code> to find the application, and remember the page's note that the client supplies <code>host_name</code> and can supply inaccurate data.</p>
+<pre>{% raw %}<code>SELECT s.session_id,
+       s.login_name,
+       s.host_name,
+       s.program_name,
+       s.status,
+       s.open_transaction_count,
+       s.last_request_end_time
+FROM sys.dm_exec_sessions AS s
+WHERE EXISTS (SELECT 1
+              FROM sys.dm_tran_session_transactions AS t
+              WHERE t.session_id = s.session_id)
+  AND NOT EXISTS (SELECT 1
+                  FROM sys.dm_exec_requests AS r
+                  WHERE r.session_id = s.session_id)
+ORDER BY s.last_request_end_time;</code>{% endraw %}</pre>
+<blockquote><p><b>Before you KILL.</b> Killing a session rolls back its open transaction, and the blocking article notes that <code>KILL</code> "may take up to 30 seconds to complete". Record the session's login, host, program and last batch first, or the same blocking will return and nobody will know where it came from.</p></blockquote>
+
+<h2 id="waits">Step 2: What the server waits on</h2>
+<p>When a worker cannot continue, SQL Server records what it waited for and for how long. <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-os-wait-stats-transact-sql">sys.dm_os_wait_stats</a> "returns information about all the waits encountered by threads that executed", aggregated by wait type. The site's tutorial <a href="{{ '/tutorials/2026/12/07/wait-statistics-explained/' | relative_url }}">SQL Server wait statistics explained</a> goes through filtering and the common wait types in depth; this section covers how to use the view inside the method.</p>
+<p>The page groups waits into three types:</p>
+<ul>
+  <li><b>Resource waits</b>: a worker needs a resource that another worker is using or that isn't available yet. Locks, latches, network and disk I/O waits are resource waits.</li>
+  <li><b>Queue waits</b>: a worker is idle, waiting for work. These are "most typically seen with system background tasks such as the deadlock monitor and deleted record cleanup tasks."</li>
+  <li><b>External waits</b>: a worker waits for an external event such as an extended stored procedure call or a linked server query.</li>
+</ul>
+<p>The columns you need are <code>waiting_tasks_count</code>, <code>wait_time_ms</code> (which includes the signal wait), <code>max_wait_time_ms</code> and <code>signal_wait_time_ms</code>, the "difference between the time that the waiting thread was signaled and when it started running." Signal wait is time spent ready to run but waiting for a CPU, which is why it comes back in <a href="#cpu-pressure">the CPU section</a>.</p>
+
+<h3 id="clear-vs-snapshot">Clearing versus snapshot-diffing</h3>
+<p>The numbers in <code>sys.dm_os_wait_stats</code> are cumulative. The page says they "aren't persisted after the database engine restarts, and all data is cumulative since the last time the statistics were reset or the database engine started." On a server that has been up for months, a bad hour this morning is a rounding error in the totals.</p>
+<p>There are two ways to get a number for a known interval. You can reset the counters with <code>DBCC SQLPERF ('sys.dm_os_wait_stats', CLEAR);</code>, which the page documents, or you can take two snapshots and subtract. Prefer the snapshot. Clearing is instance-wide: it wipes the baseline that monitoring tools and colleagues rely on, and you cannot undo it. A snapshot changes nothing and lets you choose the interval after the fact.</p>
+
+<h3 id="q-wait-delta">Waits over a sample interval</h3>
+<p>This takes a snapshot, waits 60 seconds, and returns the difference. It excludes a few wait types that the documentation describes as background or user-initiated: <code>LAZYWRITER_SLEEP</code> ("Don't consider this state when you're looking for user stalls"), <code>SLEEP_TASK</code>, <code>WAITFOR</code> ("a user-initiated wait"), <code>XE_TIMER_EVENT</code> ("Internal use only") and <code>BROKER_TASK_STOP</code> (Service Broker shutting down a queue task handler). The <a href="{{ '/tutorials/2026/12/07/wait-statistics-explained/' | relative_url }}">wait statistics tutorial</a> has a longer exclusion list.</p>
+<p><b>What to look for:</b> the top few wait types by <code>wait_ms</code> during the problem window; a high <code>signal_ms</code> share (CPU queueing); and the average wait per task, because a few very long waits and millions of tiny ones mean different things.</p>
+<pre>{% raw %}<code>IF OBJECT_ID('tempdb..#w1') IS NOT NULL DROP TABLE #w1;
+
+SELECT wait_type, waiting_tasks_count, wait_time_ms, signal_wait_time_ms
+INTO #w1
+FROM sys.dm_os_wait_stats;
+
+WAITFOR DELAY '00:01:00';
+
+SELECT w2.wait_type,
+       w2.waiting_tasks_count - w1.waiting_tasks_count AS tasks,
+       w2.wait_time_ms        - w1.wait_time_ms        AS wait_ms,
+       w2.signal_wait_time_ms - w1.signal_wait_time_ms AS signal_ms,
+       CAST((w2.wait_time_ms - w1.wait_time_ms) * 1.0
+            / NULLIF(w2.waiting_tasks_count - w1.waiting_tasks_count, 0)
+            AS decimal(18, 2))                         AS avg_wait_ms
+FROM sys.dm_os_wait_stats AS w2
+JOIN #w1 AS w1
+  ON w1.wait_type = w2.wait_type
+WHERE w2.wait_time_ms - w1.wait_time_ms &gt; 0
+  AND w2.wait_type NOT IN (N'LAZYWRITER_SLEEP', N'SLEEP_TASK', N'WAITFOR',
+                           N'XE_TIMER_EVENT', N'BROKER_TASK_STOP')
+ORDER BY wait_ms DESC;</code>{% endraw %}</pre>
+
+<h3 id="wait-types">Reading common wait types</h3>
+<p>Every description below is taken from the <code>sys.dm_os_wait_stats</code> page (and, for <code>RESOURCE_SEMAPHORE</code>, from the memory grant article). Read a wait type as a pointer to the next step, not as a verdict.</p>
+<table><thead><tr><th>Wait type</th><th>What Microsoft Learn says</th><th>Where to go next</th></tr></thead><tbody>
+<tr><td><code>LCK_M_S</code>, <code>LCK_M_U</code>, <code>LCK_M_X</code></td><td>A task is waiting to acquire a shared, update or exclusive lock.</td><td><a href="#q-blocking-chain">Blocking chains</a>; then the head blocker's query and transaction.</td></tr>
+<tr><td><code>PAGEIOLATCH_SH</code>, <code>PAGEIOLATCH_EX</code></td><td>Waiting on a latch for a buffer that is in an I/O request (being read from or written to disk). "Long waits might indicate problems with the disk subsystem."</td><td><a href="#io-latency">I/O latency</a>, and the queries doing the reads (<a href="#expensive-queries">Step 3</a>).</td></tr>
+<tr><td><code>PAGELATCH_EX</code>, <code>PAGELATCH_SH</code>, <code>PAGELATCH_UP</code></td><td>Waiting on a latch for a buffer that is <i>not</i> in an I/O request: in-memory page contention. <code>PAGELATCH_UP</code> is commonly seen when a system page such as PFS, GAM or SGAM is latched.</td><td>If the pages are in <code>tempdb</code>, <a href="#tempdb-pressure">tempdb pressure</a>.</td></tr>
+<tr><td><code>WRITELOG</code></td><td>Waiting for a log flush to complete. Common reasons for long waits: disk latency where the log files reside, I/O that can't keep up, or a large number of log flushes (commits, rollbacks).</td><td>Log file latency in <a href="#io-latency">Step 7</a>; commit frequency in the application.</td></tr>
+<tr><td><code>IO_COMPLETION</code></td><td>Waiting for I/O to complete, generally non-data-page I/O. Data page I/O shows as <code>PAGEIOLATCH_*</code>.</td><td><a href="#io-latency">I/O latency</a>.</td></tr>
+<tr><td><code>CXPACKET</code></td><td>Parallel plans synchronising the exchange iterator. If excessive and not reducible by tuning (such as adding indexes), "consider adjusting the cost threshold for parallelism, or lowering the degree of parallelism."</td><td>The parallel queries first, then <a href="#configuration">MAXDOP and cost threshold</a>.</td></tr>
+<tr><td><code>CXCONSUMER</code></td><td>A consumer thread waits for a producer to send rows. "This is a normal part of parallel query execution."</td><td>Usually nothing on its own.</td></tr>
+<tr><td><code>SOS_SCHEDULER_YIELD</code></td><td>A task yielded the scheduler and is waiting in the runnable queue. Prolonged waits "most frequently indicate opportunities to optimize queries that perform index or table scans"; if those queries' times are acceptable, the wait "is expected and can be ignored."</td><td><a href="#cpu-pressure">CPU pressure</a> and the top CPU queries.</td></tr>
+<tr><td><code>THREADPOOL</code></td><td>A task is waiting for a worker thread. It can mean the max worker threads setting is misconfigured or, "most commonly", that batches are taking unusually long and holding workers.</td><td>Long-running and blocked requests in <a href="#right-now">Step 1</a>.</td></tr>
+<tr><td><code>RESOURCE_SEMAPHORE</code></td><td>A query is waiting for a memory grant (<a href="https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-memory-grant-issues">memory grant article</a>).</td><td><a href="#memory-pressure">Memory pressure</a>.</td></tr>
+<tr><td><code>ASYNC_NETWORK_IO</code></td><td>The task waits for the client application to acknowledge that it has processed the data sent to it.</td><td>The client: is it processing rows as fast as it can, or fetching more rows than it needs?</td></tr>
+<tr><td><code>HADR_SYNC_COMMIT</code></td><td>Waiting for synchronised secondary databases to harden the log. "Expected for synchronous-commit availability groups."</td><td>Replica latency, not a query problem.</td></tr>
+</tbody></table>
+
+<h2 id="expensive-queries">Step 3: Which queries cost the most</h2>
+<p>Waits tell you what kind of resource is short. The next question is which statements consume it. There are two sources: the plan cache, through <code>sys.dm_exec_query_stats</code>, and Query Store. They answer slightly different questions, and you should know the limits of each.</p>
+
+<h3 id="q-query-stats">Top statements from the plan cache</h3>
+<p><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-query-stats-transact-sql">sys.dm_exec_query_stats</a> holds one row per statement in each cached plan, and "the lifetime of the rows are tied to the plan itself. When a plan is removed from the cache, the corresponding rows are eliminated from this view." Its statistics are updated when a query completes, so a statement that is still running is not counted yet. <code>total_worker_time</code> (CPU) and <code>total_elapsed_time</code> are reported in microseconds "but only accurate to milliseconds". <code>query_hash</code> groups statements "that differ only by literal values", which matters for applications that send ad hoc SQL with literals instead of parameters.</p>
+<p><b>What to look for:</b> sort the same result by total CPU, total logical reads and average elapsed time, because each finds different offenders. A statement with a modest average and a huge <code>execution_count</code> often costs the server more than the one slow report everyone complains about. Check <code>creation_time</code>: a plan compiled minutes ago has minutes of statistics.</p>
+<pre>{% raw %}<code>SELECT TOP (20)
+       qs.query_hash,
+       SUM(qs.execution_count)                         AS executions,
+       SUM(qs.total_worker_time) / 1000                AS total_cpu_ms,
+       SUM(qs.total_worker_time) / 1000
+         / NULLIF(SUM(qs.execution_count), 0)          AS avg_cpu_ms,
+       SUM(qs.total_elapsed_time) / 1000
+         / NULLIF(SUM(qs.execution_count), 0)          AS avg_elapsed_ms,
+       SUM(qs.total_logical_reads)                     AS total_logical_reads,
+       SUM(qs.total_grant_kb)                          AS total_grant_kb,
+       MIN(qs.creation_time)                           AS oldest_plan_compiled,
+       MAX(qs.last_execution_time)                     AS last_execution_time,
+       MIN(SUBSTRING(st.text,
+                     (qs.statement_start_offset / 2) + 1,
+                     ((CASE qs.statement_end_offset
+                            WHEN -1 THEN DATALENGTH(st.text)
+                            ELSE qs.statement_end_offset
+                       END - qs.statement_start_offset) / 2) + 1)) AS sample_statement
+FROM sys.dm_exec_query_stats AS qs
+CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) AS st
+GROUP BY qs.query_hash
+ORDER BY total_cpu_ms DESC;   -- also try total_logical_reads and avg_elapsed_ms</code>{% endraw %}</pre>
+<p>The plan cache has a blind spot: what is not in cache is not counted. Plans are evicted under memory pressure and cleared by a restart, and the <a href="https://learn.microsoft.com/en-us/sql/relational-databases/indexes/tune-nonclustered-missing-index-suggestions">missing index article</a> notes that plans are also removed "due to memory pressure and recompilations." For anything older than the current cache, use Query Store.</p>
+
+<h3 id="query-store">Query Store: enabling it and checking it works</h3>
+<p>Query Store keeps plan and runtime history inside each database. Per <a href="https://learn.microsoft.com/en-us/sql/relational-databases/performance/monitoring-performance-by-using-the-query-store">Monitor performance by using the Query Store</a>, it isn't enabled by default in SQL Server 2016, 2017 or 2019; "it's enabled by default in the <code>READ_WRITE</code> mode for new databases starting with SQL Server 2022 (16.x)", and for new Azure SQL Database and Managed Instance databases. It can't be enabled for <code>master</code> or <code>tempdb</code>. Note the word <i>new</i>: check upgraded and restored databases rather than assume. The tutorial <a href="{{ '/tutorials/2026/12/07/find-slowest-queries-with-query-store/' | relative_url }}">Find your slowest queries with Query Store</a> covers setup and reports step by step.</p>
+<pre>{% raw %}<code>ALTER DATABASE SalesDb
+SET QUERY_STORE = ON (OPERATION_MODE = READ_WRITE);</code>{% endraw %}</pre>
+<p><b>What to look for</b> in the check below, from <a href="https://learn.microsoft.com/en-us/sql/relational-databases/performance/best-practice-with-the-query-store">Best practices for monitoring workloads with Query Store</a>: if <code>actual_state_desc</code> differs from <code>desired_state_desc</code>, Query Store changed mode by itself. When it is read-only, <code>readonly_reason</code> says why; the page lists 65536 as "size quota exceeded". A Query Store that silently went read-only weeks ago has no data for last night's incident. The same page recommends a capture mode of <code>AUTO</code>, which "filters out queries that are usually less relevant for your workload."</p>
+<pre>{% raw %}<code>USE SalesDb;
+SELECT actual_state_desc,
+       desired_state_desc,
+       readonly_reason,
+       current_storage_size_mb,
+       max_storage_size_mb,
+       interval_length_minutes,
+       query_capture_mode_desc
+FROM sys.database_query_store_options;</code>{% endraw %}</pre>
+
+<h3 id="q-query-store-top">Top queries from Query Store</h3>
+<p>The built-in SSMS views are Regressed Queries, Overall Resource Consumption, Top Resource Consuming Queries, Queries With Forced Plans, Queries With High Variation, Query Wait Statistics and Tracked Queries (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/performance/best-practice-with-the-query-store">best practices page</a>). The catalog views behind them are documented in <a href="https://learn.microsoft.com/en-us/sql/relational-databases/performance/tune-performance-with-the-query-store">Tune performance with the Query Store</a>; this query follows that page's pattern for the longest average duration over the last 24 hours. Like Microsoft's example, it weights each stored average by its execution count before averaging.</p>
+<p><b>What to look for:</b> queries with several <code>plan_id</code> values (the optimizer has changed its mind about them), and queries whose total cost (average multiplied by executions) is high even if the average looks harmless.</p>
+<pre>{% raw %}<code>USE SalesDb;
+SELECT TOP (20)
+       q.query_id,
+       p.plan_id,
+       SUM(rs.count_executions)                              AS executions,
+       ROUND(CONVERT(float, SUM(rs.avg_duration * rs.count_executions))
+             / NULLIF(SUM(rs.count_executions), 0), 2)       AS avg_duration,
+       ROUND(CONVERT(float, SUM(rs.avg_logical_io_reads * rs.count_executions))
+             / NULLIF(SUM(rs.count_executions), 0), 2)       AS avg_logical_io_reads,
+       MAX(rs.last_execution_time)                           AS last_execution_time,
+       qt.query_sql_text
+FROM sys.query_store_query_text   AS qt
+JOIN sys.query_store_query        AS q  ON q.query_text_id = qt.query_text_id
+JOIN sys.query_store_plan         AS p  ON p.query_id      = q.query_id
+JOIN sys.query_store_runtime_stats AS rs ON rs.plan_id     = p.plan_id
+WHERE rs.last_execution_time &gt; DATEADD(HOUR, -24, GETUTCDATE())
+GROUP BY q.query_id, p.plan_id, qt.query_sql_text
+ORDER BY avg_duration DESC;</code>{% endraw %}</pre>
+
+<h3 id="q-query-store-regressed">Regressed queries</h3>
+<p>A regression is a query that got slower because its plan changed, not because the data or workload did. Microsoft's example on the <a href="https://learn.microsoft.com/en-us/sql/relational-databases/performance/tune-performance-with-the-query-store">Tune performance</a> page finds queries whose average duration more than doubled in the last 48 hours after a plan change; this is a trimmed version of it.</p>
+<p><b>What to look for:</b> the same <code>query_id</code> with an earlier, faster <code>plan_1</code> and a later, slower <code>plan_2</code>. That pair is your candidate for plan forcing, and also a prompt to ask what changed: statistics, an index, a parameter value, a compatibility level.</p>
+<pre>{% raw %}<code>USE SalesDb;
+SELECT q.query_id,
+       p1.plan_id        AS plan_1,
+       rsi1.start_time   AS interval_1,
+       rs1.avg_duration  AS avg_duration_1,
+       p2.plan_id        AS plan_2,
+       rsi2.start_time   AS interval_2,
+       rs2.avg_duration  AS avg_duration_2,
+       qt.query_sql_text
+FROM sys.query_store_query_text AS qt
+JOIN sys.query_store_query      AS q    ON q.query_text_id = qt.query_text_id
+JOIN sys.query_store_plan       AS p1   ON p1.query_id = q.query_id
+JOIN sys.query_store_runtime_stats          AS rs1  ON rs1.plan_id = p1.plan_id
+JOIN sys.query_store_runtime_stats_interval AS rsi1 ON rsi1.runtime_stats_interval_id = rs1.runtime_stats_interval_id
+JOIN sys.query_store_plan       AS p2   ON p2.query_id = q.query_id
+JOIN sys.query_store_runtime_stats          AS rs2  ON rs2.plan_id = p2.plan_id
+JOIN sys.query_store_runtime_stats_interval AS rsi2 ON rsi2.runtime_stats_interval_id = rs2.runtime_stats_interval_id
+WHERE rsi1.start_time &gt; DATEADD(HOUR, -48, GETUTCDATE())
+  AND rsi2.start_time &gt; rsi1.start_time
+  AND p1.plan_id &lt;&gt; p2.plan_id
+  AND rs2.avg_duration &gt; 2 * rs1.avg_duration
+ORDER BY q.query_id, rsi1.start_time, rsi2.start_time;</code>{% endraw %}</pre>
+
+<h3 id="forcing-plans">Forcing a plan</h3>
+<p><code>sp_query_store_force_plan</code> tells the optimizer to use a plan that Query Store has already recorded for that query; only recorded plans can be forced (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/performance/tune-performance-with-the-query-store">Tune performance with the Query Store</a>). If forcing fails, an Extended Event fires and the optimizer compiles normally. <code>sp_query_store_unforce_plan</code> removes it.</p>
+<pre>{% raw %}<code>USE SalesDb;
+EXECUTE sp_query_store_force_plan   @query_id = 48, @plan_id = 49;
+-- and, when the underlying cause is fixed:
+EXECUTE sp_query_store_unforce_plan @query_id = 48, @plan_id = 49;</code>{% endraw %}</pre>
+<p>The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/performance/best-practice-with-the-query-store">best practices page</a> warns that forcing "isn't a guarantee" the plan will be used: it usually fails after schema changes that alter or drop objects the plan references, and renaming the database also makes forcing fail. Check forced plans regularly.</p>
+<p><b>What to look for:</b> any forced plan with a non-zero <code>force_failure_count</code>; read <code>last_force_failure_reason_desc</code> for the reason.</p>
+<pre>{% raw %}<code>USE SalesDb;
+SELECT p.plan_id,
+       p.query_id,
+       q.object_id AS containing_object_id,
+       p.force_failure_count,
+       p.last_force_failure_reason_desc
+FROM sys.query_store_plan  AS p
+JOIN sys.query_store_query AS q ON q.query_id = p.query_id
+WHERE p.is_forced_plan = 1;</code>{% endraw %}</pre>
+<blockquote><p><b>Architect's view.</b> A forced plan is a pin in a map that the database keeps redrawing. It is the right emergency fix, but each one is technical debt: record why it was forced, which change caused the regression, and who will review it. A database with dozens of forced plans and no notes is one schema change away from a mystery.</p></blockquote>
+
+<h2 id="indexes">Step 4: Indexes</h2>
+<p>Once you know which statements are expensive, look at whether they have the indexes they need, and whether the table carries indexes nobody uses. SQL Server tracks both sides. The site's tutorial <a href="{{ '/tutorials/2026/12/07/missing-and-unused-indexes/' | relative_url }}">Finding missing and unused indexes in SQL Server</a> combines them in one workflow; this section gives the queries and, more importantly, the documented limits.</p>
+
+<h3 id="q-missing-indexes">Missing index suggestions</h3>
+<p>Four DMVs record indexes the optimizer wished it had: <code>sys.dm_db_missing_index_group_stats</code>, <code>sys.dm_db_missing_index_groups</code>, <code>sys.dm_db_missing_index_details</code> and <code>sys.dm_db_missing_index_columns</code>. Microsoft's <a href="https://learn.microsoft.com/en-us/sql/relational-databases/indexes/tune-nonclustered-missing-index-suggestions">Tune nonclustered indexes with missing index suggestions</a> lists their limitations, and every one of them is a reason not to create suggestions blindly:</p>
+<ul>
+  <li>Suggestions are estimates made while optimizing a single query, before it runs. They "aren't tested or updated after query execution."</li>
+  <li>Only nonclustered disk-based rowstore indexes are suggested. Unique and filtered indexes aren't.</li>
+  <li>Key columns are suggested without an order.</li>
+  <li>Included columns are suggested with no cost-benefit analysis of the resulting index size.</li>
+  <li>Different queries may produce similar variations on the same table and columns; review and combine them.</li>
+  <li>No suggestions are made for trivial plans, and cost information is less accurate for queries with only inequality predicates.</li>
+  <li>Suggestions are gathered for a maximum of 600 missing index groups; after that, no more are recorded.</li>
+</ul>
+<p>The data is also short-lived. The same page says suggestions are cleared by instance restarts, failovers and setting a database offline, and that all missing index information for a table is deleted when its metadata changes, for example when a column is added or an index is created. An <code>ALTER INDEX</code> on the table clears them too, so nightly index maintenance empties this DMV for the tables it touches.</p>
+<p><b>What to look for:</b> suggestions on the tables behind the expensive queries you found in <a href="#expensive-queries">Step 3</a>, not the top of the list in isolation. Compare each with the table's existing indexes; widening one often beats adding another. For ordering, the page says "generally equality columns should be put before the inequality columns", with the most selective equality columns first, and that the order of included columns doesn't affect performance.</p>
+<pre>{% raw %}<code>SELECT TOP (25)
+       DB_NAME(mid.database_id)                          AS database_name,
+       mid.statement                                      AS table_name,
+       mid.equality_columns,
+       mid.inequality_columns,
+       mid.included_columns,
+       migs.user_seeks,
+       migs.user_scans,
+       migs.avg_total_user_cost,
+       migs.avg_user_impact,
+       CONVERT(decimal(28, 1),
+               migs.avg_total_user_cost * migs.avg_user_impact
+               * (migs.user_seeks + migs.user_scans))     AS estimated_improvement
+FROM sys.dm_db_missing_index_groups      AS mig
+JOIN sys.dm_db_missing_index_group_stats AS migs ON migs.group_handle = mig.index_group_handle
+JOIN sys.dm_db_missing_index_details     AS mid  ON mid.index_handle  = mig.index_handle
+ORDER BY estimated_improvement DESC;</code>{% endraw %}</pre>
+<p>The page also shows how Query Store can keep missing index information past restarts, by searching stored plans for the <code>&lt;MissingIndexes&gt;</code> element. For reporting queries that scan and aggregate large tables, the answer may not be another rowstore index at all; see <a href="{{ '/tutorials/2026/12/07/columnstore-indexes-for-reporting/' | relative_url }}">Columnstore indexes for reporting workloads</a>.</p>
+
+<h3 id="q-unused-indexes">Unused indexes</h3>
+<p><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-db-index-usage-stats-transact-sql">sys.dm_db_index_usage_stats</a> counts seeks, scans, lookups and updates per index. <code>user_updates</code> counts operations, not rows: "if you delete 1000 rows in one statement, this count increments by 1". An index with many updates and no reads costs writes, log, memory and maintenance time while helping no query.</p>
+<p>The trap is the time window. The page says "the counters are initialized to empty whenever the database engine is started", and rows for a database are removed when it is detached or shut down (for example by <code>AUTO_CLOSE</code>). An index used only by month-end reporting looks unused for most of the month. The query includes the engine start time from <code>sys.dm_os_sys_info</code> so you can see how much history you are looking at.</p>
+<p><b>What to look for:</b> nonclustered indexes with zero seeks, scans and lookups and a high <code>user_updates</code>, on a server that has been up for at least a full business cycle. Treat the result as a list of candidates to investigate, not a drop script; check for indexes that enforce uniqueness or that a hint or forced plan references.</p>
+<pre>{% raw %}<code>USE SalesDb;
+SELECT (SELECT sqlserver_start_time FROM sys.dm_os_sys_info) AS counters_since,
+       OBJECT_SCHEMA_NAME(i.object_id) AS schema_name,
+       OBJECT_NAME(i.object_id)        AS table_name,
+       i.name                          AS index_name,
+       i.is_unique,
+       ISNULL(us.user_seeks, 0)        AS user_seeks,
+       ISNULL(us.user_scans, 0)        AS user_scans,
+       ISNULL(us.user_lookups, 0)      AS user_lookups,
+       ISNULL(us.user_updates, 0)      AS user_updates,
+       us.last_user_seek,
+       us.last_user_scan
+FROM sys.indexes AS i
+JOIN sys.tables  AS tb
+  ON tb.object_id = i.object_id
+LEFT JOIN sys.dm_db_index_usage_stats AS us
+       ON us.database_id = DB_ID()
+      AND us.object_id   = i.object_id
+      AND us.index_id    = i.index_id
+WHERE i.type_desc = N'NONCLUSTERED'
+  AND i.is_primary_key = 0
+ORDER BY ISNULL(us.user_seeks, 0) + ISNULL(us.user_scans, 0) + ISNULL(us.user_lookups, 0),
+         ISNULL(us.user_updates, 0) DESC;</code>{% endraw %}</pre>
+
+<h3 id="q-fragmentation">Fragmentation and page density</h3>
+<p><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-db-index-physical-stats-transact-sql">sys.dm_db_index_physical_stats</a> reports logical fragmentation (<code>avg_fragmentation_in_percent</code>), size (<code>page_count</code>) and page density (<code>avg_page_space_used_in_percent</code>). Its <code>mode</code> argument matters. The default is <code>LIMITED</code>, which "scans the fewest pages and is generally the fastest" but returns NULL for page density. <code>SAMPLED</code> scans all pages of objects under 10,000 pages and about 1% of larger ones, and does return page density. <code>DETAILED</code> scans everything and is generally the slowest. The function takes an intent shared (<code>IS</code>) table lock in every mode, and the page warns that on a readable secondary this can block the redo thread.</p>
+<p>Before acting on the numbers, note what the same page says: "fragmentation alone isn't a sufficient reason to reorganize or rebuild an index"; if the workload doesn't do large scans, "removing fragmentation has no effect." <a href="https://learn.microsoft.com/en-us/sql/relational-databases/indexes/reorganize-and-rebuild-indexes">Maintain indexes optimally</a> adds that decisions "shouldn't be based on fixed fragmentation or page density thresholds alone", that increasing page density often helps more than reducing fragmentation, and that Query Store can measure before and after. See the site's <a href="{{ '/tutorials/2026/12/07/index-rebuild-vs-reorganize/' | relative_url }}">Index rebuild vs reorganize</a> tutorial.</p>
+<p><b>What to look for:</b> large indexes (high <code>page_count</code>) with low page density, which waste memory and I/O on every read; ignore fragmentation on small indexes, which the maintenance article says rebuilding "usually doesn't reduce".</p>
+<pre>{% raw %}<code>USE SalesDb;
+SELECT OBJECT_SCHEMA_NAME(ips.object_id) AS schema_name,
+       OBJECT_NAME(ips.object_id)        AS table_name,
+       i.name                            AS index_name,
+       ips.index_type_desc,
+       ips.page_count,
+       ips.avg_fragmentation_in_percent,
+       ips.avg_page_space_used_in_percent
+FROM sys.dm_db_index_physical_stats(DB_ID(), OBJECT_ID(N'dbo.Orders'), NULL, NULL, 'SAMPLED') AS ips
+JOIN sys.indexes AS i
+  ON i.object_id = ips.object_id
+ AND i.index_id  = ips.index_id
+ORDER BY ips.page_count DESC;</code>{% endraw %}</pre>
+<p>The example is limited to one table. For a quick view across a database, use <code>LIMITED</code>, as the page suggests.</p>
+
+<h2 id="statistics">Step 5: Statistics</h2>
+<p>The optimizer chooses plans from estimates, and the estimates come from statistics. Out-of-date or missing statistics are one of the first causes Microsoft lists in <a href="https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-high-cpu-usage-issues">Troubleshoot high CPU usage</a>, ahead of missing indexes. A plan that estimates ten rows and gets ten million will choose the wrong join, the wrong memory grant and the wrong index.</p>
+
+<h3 id="auto-stats">Automatic creation and update</h3>
+<p>The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/statistics/statistics">Statistics</a> page describes the database options:</p>
+<ul>
+  <li><b><code>AUTO_CREATE_STATISTICS</code></b>: the optimizer creates single-column statistics on predicate columns that don't already have a histogram. Their names start with <code>_WA</code>. It doesn't create filtered statistics.</li>
+  <li><b><code>AUTO_UPDATE_STATISTICS</code></b>: the optimizer counts row modifications since the last update and compares them with a threshold based on table size. Statistics are marked out of date even when this option is OFF, but are then not updated.</li>
+  <li><b><code>AUTO_UPDATE_STATISTICS_ASYNC</code></b>: OFF by default. When ON, queries compile with the existing statistics while the update happens afterwards, so a query may get a plan from stale statistics. The page notes that for workloads with frequent compilations and statistics updates, asynchronous updates can increase the chance of lock blocking.</li>
+</ul>
+<p>The page recommends keeping both <code>AUTO_CREATE_STATISTICS</code> and <code>AUTO_UPDATE_STATISTICS</code> ON. The update threshold depends on version and compatibility level:</p>
+<table><thead><tr><th>Condition</th><th>Threshold for a table of <i>n</i> rows (<i>n</i> &gt; 500)</th></tr></thead><tbody>
+<tr><td>SQL Server 2014 and earlier, or compatibility level below 130</td><td>500 + (0.20 * <i>n</i>)</td></tr>
+<tr><td>SQL Server 2016 and later with compatibility level 130 or higher</td><td>MIN(500 + (0.20 * <i>n</i>), SQRT(1,000 * <i>n</i>))</td></tr>
+</tbody></table>
+<p>The page's own example: for a 2-million-row table, the newer formula gives about 44,721 modifications instead of 400,500. A database left at an old compatibility level after an upgrade keeps the old threshold. The page also notes that ascending key columns, such as <code>IDENTITY</code> or timestamp columns, "might require more frequent statistics updates than the Query Optimizer performs", because new rows fall outside the histogram.</p>
+<p>On index maintenance: rebuilding an index updates its statistics as a by-product, equivalent to a full scan, while reorganizing does not. The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/statistics/statistics">Statistics</a> page adds that you don't need to update statistics after a rebuild or reorganize because neither changes the data distribution.</p>
+
+<h3 id="q-stats-properties">Statistics age and modifications</h3>
+<p><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-db-stats-properties-transact-sql">sys.dm_db_stats_properties</a> returns, for each statistics object, <code>last_updated</code>, <code>rows</code>, <code>rows_sampled</code>, <code>steps</code> in the histogram, and <code>modification_counter</code>, the number of modifications to the leading column since the last update. It returns an empty rowset rather than an error when you lack permission, which is why it is safe to <code>CROSS APPLY</code> (or <code>OUTER APPLY</code>) from <code>sys.stats</code>.</p>
+<p><b>What to look for:</b> statistics on the tables behind your expensive queries with a high <code>modification_counter</code> relative to <code>rows</code>; a low <code>rows_sampled</code> relative to <code>rows</code> on large tables with skewed data; and an old <code>last_updated</code> on tables that are loaded in bulk.</p>
+<pre>{% raw %}<code>USE SalesDb;
+SELECT OBJECT_SCHEMA_NAME(s.object_id) AS schema_name,
+       OBJECT_NAME(s.object_id)        AS table_name,
+       s.name                          AS stats_name,
+       s.auto_created,
+       s.filter_definition,
+       sp.last_updated,
+       sp.rows,
+       sp.rows_sampled,
+       sp.steps,
+       sp.modification_counter
+FROM sys.stats  AS s
+JOIN sys.tables AS tb
+  ON tb.object_id = s.object_id
+OUTER APPLY sys.dm_db_stats_properties(s.object_id, s.stats_id) AS sp
+ORDER BY sp.modification_counter DESC;</code>{% endraw %}</pre>
+<p>And to confirm the database options themselves:</p>
+<pre>{% raw %}<code>SELECT name,
+       compatibility_level,
+       is_auto_create_stats_on,
+       is_auto_update_stats_on,
+       is_auto_update_stats_async_on
+FROM sys.databases
+WHERE name = N'SalesDb';</code>{% endraw %}</pre>
+
+<h2 id="pressure">Step 6: Memory, CPU and tempdb pressure</h2>
+<p>By now you have looked at the queries. If the waits still point at a resource across the board, check whether the server is short of it. Each subsection gives the signals Microsoft documents, and only those.</p>
+
+<h3 id="memory-pressure">Memory pressure signals</h3>
+<p>Three questions: is the operating system short of memory, is SQL Server's own process under pressure, and are queries waiting for memory to run?</p>
+<p><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-os-sys-memory-transact-sql">sys.dm_os_sys_memory</a> returns memory information from the operating system. Its <code>system_memory_state_desc</code> is derived from two Windows signals and reads "Available physical memory is high", "Available physical memory is low", "Physical memory usage is steady" or "Physical memory state is transitioning". <code>sys.dm_os_process_memory</code>, used on the <a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/server-memory-server-configuration-options">Server memory configuration options</a> page, shows the SQL Server process side, including the <code>process_physical_memory_low</code> and <code>process_virtual_memory_low</code> flags.</p>
+<p><b>What to look for:</b> "Available physical memory is low" at the OS level, or either <code>*_low</code> flag set to 1 for the process.</p>
+<pre>{% raw %}<code>SELECT total_physical_memory_kb / 1024     AS os_total_mb,
+       available_physical_memory_kb / 1024 AS os_available_mb,
+       system_memory_state_desc
+FROM sys.dm_os_sys_memory;
+
+SELECT physical_memory_in_use_kb / 1024    AS sql_physical_memory_in_use_mb,
+       locked_page_allocations_kb / 1024   AS sql_locked_page_allocations_mb,
+       memory_utilization_percentage,
+       process_physical_memory_low,
+       process_virtual_memory_low
+FROM sys.dm_os_process_memory;</code>{% endraw %}</pre>
+<p>Queries that sort or hash need a memory grant before they start. The <a href="https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-memory-grant-issues">memory grant troubleshooting article</a> says that <code>RESOURCE_SEMAPHORE</code> "indicates that a query is waiting for a memory grant", that queries still waiting show <code>granted_memory_kb</code> as NULL in <code>sys.dm_exec_query_memory_grants</code>, and that "a nonzero value for the <code>Memory Grants Pending</code> counter indicates that memory is exhausted."</p>
+<p><b>What to look for:</b> rows with <code>granted_memory_kb</code> NULL (waiting) and the size of <code>requested_memory_kb</code> compared with <code>used_memory_kb</code> on the queries that did get memory. A query that asks for far more than it uses usually has a bad row estimate, which sends you back to <a href="#statistics">statistics</a>.</p>
+<pre>{% raw %}<code>SELECT mg.session_id,
+       mg.requested_memory_kb,
+       mg.granted_memory_kb,
+       mg.used_memory_kb,
+       mg.wait_time_ms,
+       mg.queue_id,
+       mg.wait_order,
+       t.text
+FROM sys.dm_exec_query_memory_grants AS mg
+OUTER APPLY sys.dm_exec_sql_text(mg.sql_handle) AS t
+ORDER BY mg.requested_memory_kb DESC;
+
+SELECT object_name, counter_name, cntr_value
+FROM sys.dm_os_performance_counters
+WHERE counter_name IN (N'Memory Grants Pending', N'Memory Grants Outstanding');</code>{% endraw %}</pre>
+
+<h3 id="cpu-pressure">CPU pressure signals</h3>
+<p><a href="https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-high-cpu-usage-issues">Troubleshoot high CPU usage</a> first confirms SQL Server is the consumer: <code>% User Time</code> for <code>sqlservr</code> consistently above 90 percent means SQL Server; <code>% Privileged Time</code> consistently above 90 percent points to antivirus, drivers or other OS components. The usual causes it lists are high logical reads from scans (stale statistics, missing indexes, parameter-sensitive plans, poorly designed queries) and more workload. So the fix for high CPU is usually <a href="#expensive-queries">Step 3</a> to <a href="#statistics">Step 5</a>, not more cores.</p>
+<p>Inside SQL Server, two signals show CPU queueing. <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-os-schedulers-transact-sql">sys.dm_os_schedulers</a> has <code>runnable_tasks_count</code>, the "number of workers, with tasks assigned to them, that are waiting to be scheduled on the runnable queue", and <code>work_queue_count</code>, tasks waiting for a worker at all. Schedulers with IDs below 1048576 process user queries. The other signal is the signal wait share from <a href="#q-wait-delta">the wait sample</a>, together with <code>SOS_SCHEDULER_YIELD</code> waits.</p>
+<p><b>What to look for:</b> runnable tasks that stay above zero on most schedulers sample after sample (a single reading proves little); a non-zero <code>work_queue_count</code>, which matches <code>THREADPOOL</code> waits; <code>VISIBLE OFFLINE</code> schedulers, which the page says aren't available to process work; processor affinity configuration is one of the factors that decide which schedulers are online.</p>
+<pre>{% raw %}<code>SELECT scheduler_id,
+       cpu_id,
+       parent_node_id,
+       status,
+       current_tasks_count,
+       runnable_tasks_count,
+       current_workers_count,
+       active_workers_count,
+       work_queue_count,
+       pending_disk_io_count
+FROM sys.dm_os_schedulers
+WHERE scheduler_id &lt; 1048576
+ORDER BY scheduler_id;</code>{% endraw %}</pre>
+
+<h3 id="tempdb-pressure">tempdb pressure signals</h3>
+<p><code>tempdb</code> is shared by every database on the instance. The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/databases/tempdb-database">tempdb database</a> page lists what lives there: user objects (temporary tables, table variables, cursors), internal objects (work tables for spools, sorts and hash operations), and version stores for row versioning, including snapshot and read committed snapshot isolation, online index operations, MARS and <code>AFTER</code> triggers. It is re-created at every start, so its contents never survive a restart.</p>
+<p><b>Space.</b> The page documents <code>tempdb.sys.dm_db_file_space_usage</code> for a breakdown by consumer, and <code>sys.dm_db_session_space_usage</code> and <code>sys.dm_db_task_space_usage</code> for per-session usage. <b>What to look for:</b> which of the four buckets is growing. A large version store suggests a long-running transaction (see <a href="#q-idle-open-tran">idle sessions with open transactions</a>); large internal objects suggest big sorts, hashes and spools.</p>
+<pre>{% raw %}<code>SELECT SUM(unallocated_extent_page_count)      * 8.0 / 1024 AS free_mb,
+       SUM(version_store_reserved_page_count)   * 8.0 / 1024 AS version_store_mb,
+       SUM(internal_object_reserved_page_count) * 8.0 / 1024 AS internal_objects_mb,
+       SUM(user_object_reserved_page_count)     * 8.0 / 1024 AS user_objects_mb
+FROM tempdb.sys.dm_db_file_space_usage;
+
+SELECT TOP (10)
+       ssu.session_id,
+       s.login_name,
+       s.program_name,
+       (ssu.user_objects_alloc_page_count + ssu.internal_objects_alloc_page_count) * 8 AS allocated_kb
+FROM sys.dm_db_session_space_usage AS ssu
+JOIN sys.dm_exec_sessions          AS s ON s.session_id = ssu.session_id
+ORDER BY allocated_kb DESC;</code>{% endraw %}</pre>
+<p><b>Contention.</b> Sessions creating and dropping temporary objects compete for allocation and metadata pages, seen as <code>PAGELATCH_*</code> waits on database ID 2 in <a href="#q-waiting-tasks">waiting tasks</a>. The tempdb page's file guidance: setup creates as many data files as logical processors or eight, whichever is lower; keep to that, and if contention remains, add files in multiples of four. All data files "should always have the same initial size and growth parameters." SQL Server 2019 added memory-optimized tempdb metadata, recommended "only when object metadata contention occurs and significantly affects your workloads"; enabling it needs a restart.</p>
+<p><b>What to look for:</b> data files of unequal size or growth settings, and a file count different from the guidance above.</p>
+<pre>{% raw %}<code>SELECT name,
+       type_desc,
+       size * 8 / 1024 AS size_mb,
+       CASE is_percent_growth WHEN 1 THEN CONCAT(growth, N' %')
+                              ELSE CONCAT(growth * 8 / 1024, N' MB') END AS growth
+FROM tempdb.sys.database_files
+ORDER BY type_desc, file_id;</code>{% endraw %}</pre>
+
+<h2 id="io-latency">Step 7: I/O latency</h2>
+<p><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-io-virtual-file-stats-transact-sql">sys.dm_io_virtual_file_stats</a> returns I/O statistics per data and log file: reads, writes, bytes, and the stall time users waited for them (<code>io_stall_read_ms</code>, <code>io_stall_write_ms</code>). Passing <code>NULL</code> for both arguments returns every file in every database. Like wait statistics, the counters start empty when the service starts and accumulate from there, so a lifetime average hides a bad hour.</p>
+<p><a href="https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-sql-io-performance">Troubleshoot slow SQL Server performance caused by I/O issues</a> gives an approximate threshold: if I/O waits "exceed 10-15 milliseconds consistently, I/O is considered a bottleneck." It names the I/O wait types (<code>PAGEIOLATCH_SH</code>, <code>PAGEIOLATCH_EX</code>, <code>WRITELOG</code>, <code>IO_COMPLETION</code>, <code>ASYNC_IO_COMPLETION</code>, <code>BACKUPIO</code>), the <code>Avg. Disk sec/Read</code>, <code>/Write</code> and <code>/Transfer</code> counters, and error 833, which reports I/O requests taking longer than a number of seconds (paraphrased).</p>
+
+<h3 id="q-file-latency">File latency over a sample interval</h3>
+<p>This uses the same snapshot technique as the wait sample. It reports average read and write latency per file for the interval only.</p>
+<p><b>What to look for:</b> data files with high read latency during the problem window, which match <code>PAGEIOLATCH</code> waits; log files with high write latency, which match <code>WRITELOG</code>; and whether the slow files share a volume. Before blaming storage, check whether the reads are needed at all. A query reading a whole table because of a missing index makes good storage look slow; that is why this step comes after <a href="#expensive-queries">Step 3</a> and <a href="#indexes">Step 4</a>.</p>
+<pre>{% raw %}<code>IF OBJECT_ID('tempdb..#io1') IS NOT NULL DROP TABLE #io1;
+
+SELECT database_id, file_id, num_of_reads, num_of_writes,
+       io_stall_read_ms, io_stall_write_ms, num_of_bytes_read, num_of_bytes_written
+INTO #io1
+FROM sys.dm_io_virtual_file_stats(NULL, NULL);
+
+WAITFOR DELAY '00:01:00';
+
+SELECT DB_NAME(io2.database_id)                       AS database_name,
+       mf.physical_name,
+       io2.num_of_reads  - io1.num_of_reads           AS reads,
+       io2.num_of_writes - io1.num_of_writes          AS writes,
+       (io2.io_stall_read_ms - io1.io_stall_read_ms)
+         / NULLIF(io2.num_of_reads - io1.num_of_reads, 0)    AS avg_read_ms,
+       (io2.io_stall_write_ms - io1.io_stall_write_ms)
+         / NULLIF(io2.num_of_writes - io1.num_of_writes, 0)  AS avg_write_ms,
+       (io2.num_of_bytes_read - io1.num_of_bytes_read) / 1048576       AS mb_read,
+       (io2.num_of_bytes_written - io1.num_of_bytes_written) / 1048576 AS mb_written
+FROM sys.dm_io_virtual_file_stats(NULL, NULL) AS io2
+JOIN #io1 AS io1
+  ON io1.database_id = io2.database_id
+ AND io1.file_id     = io2.file_id
+JOIN sys.master_files AS mf
+  ON mf.database_id = io2.database_id
+ AND mf.file_id     = io2.file_id
+ORDER BY ISNULL((io2.io_stall_read_ms - io1.io_stall_read_ms)
+                / NULLIF(io2.num_of_reads - io1.num_of_reads, 0), 0)
+       + ISNULL((io2.io_stall_write_ms - io1.io_stall_write_ms)
+                / NULLIF(io2.num_of_writes - io1.num_of_writes, 0), 0) DESC;</code>{% endraw %}</pre>
+
+<h2 id="configuration">Step 8: Configuration worth checking</h2>
+<p>Configuration comes late on purpose: changing settings to fix a query problem hides the query problem. Three server options come up in almost every performance review. All three are advanced options, and all three take effect without a restart.</p>
+<table><thead><tr><th>Option</th><th>What Microsoft Learn says</th></tr></thead><tbody>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/configure-the-max-degree-of-parallelism-server-configuration-option"><code>max degree of parallelism</code></a></td><td>0 lets SQL Server use all available processors up to 64, "however, this isn't the recommended value for most cases." 1 suppresses parallel plans. Since SQL Server 2019, setup recommends a value based on the processors present at installation. The guidance for SQL Server 2016 and later: on a single NUMA node, keep MAXDOP at or under the number of logical processors when there are eight or fewer, and at 8 when there are more; with multiple NUMA nodes, keep it at or under the logical processors per node when there are 16 or fewer per node, and at half the logical processors per node, with a maximum of 16, when there are more. It can be overridden per database with the <code>MAXDOP</code> database scoped configuration.</td></tr>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/configure-the-cost-threshold-for-parallelism-server-configuration-option"><code>cost threshold for parallelism</code></a></td><td>The estimated plan cost above which SQL Server considers a parallel plan. Range 0 to 32,767. "The default value of 5 is a starting point, not a recommendation." Raising it "can help to keep smaller OLTP queries executing with serial plans"; the page advises small increments and observing a full business cycle before further changes. It is ignored when MAXDOP is 1 or only one logical processor is available.</td></tr>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/server-memory-server-configuration-options"><code>max server memory (MB)</code></a></td><td>Default 2,147,483,647 MB, which in practice means no limit. Recommended: "75% of available system memory not consumed by other processes, including other instances." Since SQL Server 2019, setup on Windows offers a recommendation. The page says the option limits the buffer pool and doesn't limit memory for components such as extended stored procedures, COM objects and non-shared DLLs. When the service account has Lock Pages in Memory, the page strongly recommends setting a specific value instead of the default.</td></tr>
+</tbody></table>
+<p>Two more worth knowing. The <a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/blocked-process-threshold-server-configuration-option"><code>blocked process threshold</code></a> sets, in seconds (0 to 86,400), when blocked process reports are generated; by default none are, and the page warns that low values can produce a large number of reports when many tasks are blocked. You need it for the <a href="#xe-blocking">blocking session</a> in Step 9. And the database compatibility level decides which statistics threshold applies, as shown in <a href="#auto-stats">Step 5</a>.</p>
+
+<h3 id="q-config">Current values</h3>
+<p><code>value</code> is what was configured; <code>value_in_use</code> is what the server is running with. They differ when someone ran <code>sp_configure</code> without <code>RECONFIGURE</code>.</p>
+<p><b>What to look for:</b> <code>max server memory (MB)</code> still at the default on a server that runs anything else; MAXDOP at 0 on a server with many cores; cost threshold still at 5 with heavy <code>CXPACKET</code> waits from small queries; database-level <code>MAXDOP</code> values that override the server setting without anyone remembering why.</p>
+<pre>{% raw %}<code>SELECT name, value, value_in_use, is_advanced, is_dynamic
+FROM sys.configurations
+WHERE name IN (N'max degree of parallelism',
+               N'cost threshold for parallelism',
+               N'max server memory (MB)',
+               N'min server memory (MB)')
+   OR name LIKE N'blocked process threshold%'
+ORDER BY name;
+
+-- Database-level MAXDOP override (run in each database)
+USE SalesDb;
+SELECT name, value, value_for_secondary
+FROM sys.database_scoped_configurations
+WHERE name = N'MAXDOP';</code>{% endraw %}</pre>
+<p>A change, once you have evidence for it, looks like this. Microsoft's examples follow the same pattern; the value here is an illustration, not a recommendation for your server.</p>
+<pre>{% raw %}<code>USE master;
+EXECUTE sp_configure 'show advanced options', 1;
+RECONFIGURE;
+EXECUTE sp_configure 'cost threshold for parallelism', 20;
+RECONFIGURE;
+EXECUTE sp_configure 'show advanced options', 0;
+RECONFIGURE;</code>{% endraw %}</pre>
+<blockquote><p><b>Change one thing at a time.</b> Each of these options affects every query on the instance. Record the old value, change one setting, and compare the same wait sample and the same Query Store view across a full business cycle, as the cost threshold page advises. Two changes at once leave you unable to say which one helped, or which one hurt.</p></blockquote>
+
+<h2 id="extended-events">Step 9: Extended Events for evidence</h2>
+<p>DMVs show the present and Query Store shows query history; neither catches a ninety-second blocking chain at 03:00. Extended Events does. The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/extended-events/quick-start-extended-events-in-sql-server">quickstart</a> calls it "a lightweight performance monitoring feature". An <b>event session</b> groups <b>events</b> (occurrences to watch for), <b>actions</b> (extra fields to capture), <b>predicates</b> (filters) and <b>targets</b> such as <code>event_file</code> or <code>ring_buffer</code>, and is started and stopped with <code>ALTER EVENT SESSION</code>. The <a href="https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/understand-resolve-blocking">blocking article</a> notes that SQL Trace and Profiler are deprecated.</p>
+<p>Creating a session needs <code>CREATE ANY EVENT SESSION</code> (introduced in SQL Server 2022) or <code>ALTER ANY EVENT SESSION</code> (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-event-session-transact-sql">CREATE EVENT SESSION</a>).</p>
+
+<h3 id="system-health">Start with system_health</h3>
+<p>Read what is already recorded first. The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/extended-events/use-the-system-health-session">system_health session</a> is included by default, starts with the engine and runs "without any noticeable performance overhead." It collects, among other things, deadlocks with the deadlock graph, sessions that waited on latches for more than 15 seconds or on locks for more than 30 seconds, memory-related errors and non-yielding scheduler problems, to a ring buffer and an event file.</p>
+<p><b>What to look for:</b> deadlock reports and long lock waits that line up with the time of the complaint. This query is from the system_health page and returns the ring buffer contents as XML.</p>
+<pre>{% raw %}<code>SELECT CAST(xet.target_data AS xml) AS target_data
+FROM sys.dm_xe_session_targets AS xet
+JOIN sys.dm_xe_sessions        AS xe
+  ON xe.address = xet.event_session_address
+WHERE xe.name = N'system_health';</code>{% endraw %}</pre>
+
+<h3 id="xe-blocking">A session for blocking and slow statements</h3>
+<p>The blocking article lists the events worth capturing for blocking problems, including <code>blocked_process_report</code>, <code>attention</code> (a query timeout or cancel), <code>rpc_completed</code> and <code>sql_batch_completed</code>. The blocked process report is produced only when the <a href="#configuration"><code>blocked process threshold</code></a> is set. This session captures those two for the whole instance, plus completed batches and RPCs whose text mentions <code>dbo.Orders</code> (the quickstart's predicate style), written to rolling files as in the <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-event-session-transact-sql">CREATE EVENT SESSION</a> example.</p>
+<p><b>What to look for:</b> blocked process reports whose blocking process is the same application again and again; attention events just before a sleeping session starts blocking (the timeout-without-rollback pattern from <a href="#q-blocking-chain">Step 1</a>); and completed statements whose duration or reads stand out at the problem time.</p>
+<pre>{% raw %}<code>-- 1. Report blocking that lasts 20 seconds or more (choose your own value)
+EXECUTE sp_configure 'show advanced options', 1;
+RECONFIGURE;
+EXECUTE sp_configure 'blocked process threshold', 20;
+RECONFIGURE;
+GO
+
+-- 2. The event session
+CREATE EVENT SESSION [SalesDb_Blocking] ON SERVER
+ADD EVENT sqlserver.blocked_process_report,
+ADD EVENT sqlserver.attention
+    (ACTION (sqlserver.sql_text)),
+ADD EVENT sqlserver.rpc_completed
+    (ACTION (sqlserver.sql_text)
+     WHERE ([sqlserver].[like_i_sql_unicode_string]([sqlserver].[sql_text], N'%dbo.Orders%'))),
+ADD EVENT sqlserver.sql_batch_completed
+    (ACTION (sqlserver.sql_text)
+     WHERE ([sqlserver].[like_i_sql_unicode_string]([sqlserver].[sql_text], N'%dbo.Orders%')))
+ADD TARGET package0.event_file
+    (SET filename = N'D:\XE\SalesDb_Blocking.xel',
+         max_file_size = 256,
+         max_rollover_files = 10)
+WITH (MAX_MEMORY = 4 MB);
+GO
+
+-- 3. Start it, and stop it when you have the evidence
+ALTER EVENT SESSION [SalesDb_Blocking] ON SERVER STATE = START;
+-- ALTER EVENT SESSION [SalesDb_Blocking] ON SERVER STATE = STOP;</code>{% endraw %}</pre>
+<p>Read the file with <code>sys.fn_xe_file_target_read_file</code>. The quickstart notes that the <code>event_file</code> target always inserts a numeric part into the file name, so copy the actual file name, including that numeric part, into the query.</p>
+<pre>{% raw %}<code>SELECT object_name,
+       CAST(event_data AS xml) AS event_data_xml
+FROM sys.fn_xe_file_target_read_file(N'D:\XE\SalesDb_Blocking_0_&lt;numeric part&gt;.xel', NULL, NULL, NULL);</code>{% endraw %}</pre>
+<blockquote><p><b>Filter, then leave it running.</b> An unfiltered session on statement events can record every statement on a busy server, and the troubleshooting articles themselves list heavy tracing as a cause of high CPU. Filter, cap the files, and drop sessions you no longer use. A well-filtered session left running is how you answer "what happened at 03:00?"</p></blockquote>
+
+<h2 id="checklist">Checklist</h2>
+<p>A triage order for "the server is slow". Stop at the first step that explains the symptom, fix that, and measure again.</p>
+<table><thead><tr><th>Step</th><th>Check</th><th>Good sign</th></tr></thead><tbody>
+<tr><td>0. Access</td><td>Your login has <code>VIEW SERVER STATE</code> (2019 and earlier) or <code>VIEW SERVER PERFORMANCE STATE</code> (2022 and later).</td><td>You see other sessions, not just your own.</td></tr>
+<tr><td>1. Right now</td><td><a href="#q-active-requests">Active requests</a>, <a href="#q-waiting-tasks">waiting tasks</a>, <a href="#q-blocking-chain">head blockers</a>, <a href="#q-idle-open-tran">idle sessions with open transactions</a>. Or run <a href="{{ '/tools/sp-vitals/' | relative_url }}">sp_Vitals</a> with <code>@Mode = 'QUICK'</code>.</td><td>No long blocking chain; no sleeping session holding a transaction.</td></tr>
+<tr><td>2. Waits</td><td><a href="#q-wait-delta">Waits over a 60-second sample</a> during the problem, not lifetime totals. Do not clear the counters.</td><td>You can name the top two wait types and the step they point to.</td></tr>
+<tr><td>3. Queries</td><td><a href="#q-query-stats">Plan cache</a> by CPU, reads and duration; <a href="#q-query-store-top">Query Store</a> top queries and <a href="#q-query-store-regressed">regressions</a>. Confirm Query Store is <code>READ_WRITE</code>.</td><td>You have a short list of statements responsible for most of the cost.</td></tr>
+<tr><td>4. Indexes</td><td><a href="#q-missing-indexes">Missing index suggestions</a> for those statements' tables, reviewed against existing indexes; <a href="#q-unused-indexes">unused indexes</a>; <a href="#q-fragmentation">page density</a> on large indexes.</td><td>Index changes are justified by a query, not by a DMV ranking alone.</td></tr>
+<tr><td>5. Statistics</td><td><a href="#q-stats-properties">Modification counters</a> and sample sizes on the tables involved; auto create and auto update ON; compatibility level.</td><td>Estimated and actual row counts in the plan are close.</td></tr>
+<tr><td>6. Resources</td><td><a href="#memory-pressure">Memory</a> state and pending grants; <a href="#cpu-pressure">runnable tasks</a> and signal waits; <a href="#tempdb-pressure">tempdb</a> space by consumer and file layout.</td><td>No pending memory grants; runnable queues mostly empty; tempdb files equal in size.</td></tr>
+<tr><td>7. I/O</td><td><a href="#q-file-latency">File latency over a sample</a>, data files and log files separately.</td><td>Latency consistently under the approximate 10 to 15 ms Microsoft gives.</td></tr>
+<tr><td>8. Configuration</td><td><a href="#q-config">MAXDOP, cost threshold, max server memory</a>, database-level MAXDOP, blocked process threshold.</td><td>Each value has a recorded reason; max server memory is not the default.</td></tr>
+<tr><td>9. Evidence</td><td><a href="#system-health">system_health</a> for deadlocks and long waits; a <a href="#xe-blocking">filtered session</a> for intermittent problems.</td><td>The next incident is captured while it happens.</td></tr>
+<tr><td>After the fix</td><td>Compare the same wait sample and Query Store view before and after. Record forced plans, index changes and setting changes with a reason and an owner.</td><td>The improvement is measured, not assumed.</td></tr>
+</tbody></table>
+
+<h2 id="sources">Sources</h2>
+<p>All pages on Microsoft Learn, read on 8 December 2026.</p>
+<ul>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-requests-transact-sql">sys.dm_exec_requests (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-sessions-transact-sql">sys.dm_exec_sessions (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-os-waiting-tasks-transact-sql">sys.dm_os_waiting_tasks (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-sql-text-transact-sql">sys.dm_exec_sql_text (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-query-plan-transact-sql">sys.dm_exec_query_plan (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/understand-resolve-blocking">Understand and resolve SQL Server blocking problems</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-os-wait-stats-transact-sql">sys.dm_os_wait_stats (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-query-stats-transact-sql">sys.dm_exec_query_stats (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/performance/monitoring-performance-by-using-the-query-store">Monitor performance by using the Query Store</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/performance/tune-performance-with-the-query-store">Tune performance with the Query Store</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/performance/best-practice-with-the-query-store">Best practices for monitoring workloads with Query Store</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/indexes/tune-nonclustered-missing-index-suggestions">Tune nonclustered indexes with missing index suggestions</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-db-index-usage-stats-transact-sql">sys.dm_db_index_usage_stats (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-db-index-physical-stats-transact-sql">sys.dm_db_index_physical_stats (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/indexes/reorganize-and-rebuild-indexes">Maintain indexes optimally to improve performance and reduce resource utilization</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/statistics/statistics">Statistics</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-db-stats-properties-transact-sql">sys.dm_db_stats_properties (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-os-sys-memory-transact-sql">sys.dm_os_sys_memory (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-memory-grant-issues">Troubleshoot memory grant issues in SQL Server</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-high-cpu-usage-issues">Troubleshoot high CPU usage issues in SQL Server</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-os-schedulers-transact-sql">sys.dm_os_schedulers (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/databases/tempdb-database">tempdb database</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-io-virtual-file-stats-transact-sql">sys.dm_io_virtual_file_stats (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/performance/troubleshoot-sql-io-performance">Troubleshoot slow SQL Server performance caused by I/O issues</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/configure-the-max-degree-of-parallelism-server-configuration-option">Server configuration: max degree of parallelism</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/configure-the-cost-threshold-for-parallelism-server-configuration-option">Server configuration: cost threshold for parallelism</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/server-memory-server-configuration-options">Server memory configuration options</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/blocked-process-threshold-server-configuration-option">Server configuration: blocked process threshold</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/extended-events/quick-start-extended-events-in-sql-server">Quickstart: Extended Events</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/extended-events/use-the-system-health-session">Use the system_health session</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-event-session-transact-sql">CREATE EVENT SESSION (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/server-level-roles">Server-level roles</a></li>
+</ul>

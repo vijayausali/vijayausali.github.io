@@ -1,0 +1,542 @@
+---
+layout: default
+title: "Always On availability groups: the complete guide"
+permalink: /guides/always-on-availability-groups/
+description: What an Always On availability group protects and what it does not, how commit modes, failover, quorum, readable secondaries, backups and seeding work, and the DMV queries to watch it all.
+---
+<h1>Always On availability groups: the complete guide</h1>
+<p class="lead"><b>What an availability group really protects, what it promises about data loss, and what you still have to look after yourself.</b> This guide walks through the parts of an availability group, the two commit modes, the three kinds of failover, quorum, readable secondaries, backups, seeding and the instance objects that never move on their own, and ends with monitoring queries and a design checklist.</p>
+<p>It is written for a DBA who is starting to make design decisions, not just carry them out. Every fact about versions, defaults and limits links to the Microsoft Learn page it comes from, and the full list is in <a href="#sources">Sources</a>. The examples use generic names: the availability group <code>AG_Sales</code>, the listener <code>ag-sales-listener</code>, the database <code>SalesDb</code>, the SQL login <code>app_user</code>, two replicas in the main data center, <code>SQLPROD01</code> and <code>SQLPROD02</code>, and a disaster recovery replica, <code>SQLDR01</code>.</p>
+<p>If you want the step-by-step build, read the tutorial <a href="{{ '/tutorials/2026/12/07/always-on-availability-groups-concepts/' | relative_url }}">Always On availability groups explained: concepts, architecture and setup</a>. When something is already broken, go to <a href="{{ '/tutorials/2026/12/07/troubleshooting-always-on-availability-groups/' | relative_url }}">Troubleshooting Always On availability groups</a>. This guide is the map that sits between the two.</p>
+
+<h2 id="contents">On this page</h2>
+<ul>
+  <li><a href="#what-it-protects">What an availability group protects</a></li>
+  <li><a href="#components">The components</a></li>
+  <li><a href="#availability-modes">Availability modes: synchronous and asynchronous commit</a></li>
+  <li><a href="#failover">Failover: automatic, planned manual and forced</a></li>
+  <li><a href="#quorum">Quorum basics</a></li>
+  <li><a href="#readable-secondaries">Readable secondaries and read-only routing</a></li>
+  <li><a href="#backups">Backups on secondary replicas</a></li>
+  <li><a href="#distributed-contained">Distributed and contained availability groups</a></li>
+  <li><a href="#not-synced">What does not synchronize, and how to handle it</a></li>
+  <li><a href="#seeding">Seeding: automatic and manual</a></li>
+  <li><a href="#monitoring">Monitoring with DMVs</a></li>
+  <li><a href="#checklist">Checklist</a></li>
+  <li><a href="#sources">Sources</a></li>
+</ul>
+
+<h2 id="what-it-protects">What an availability group protects</h2>
+<p>Microsoft's <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/overview-of-always-on-availability-groups-sql-server">overview</a> describes an availability group as support for "a failover environment for a discrete set of user databases, known as <i>availability databases</i>, that fail over together." Two words in that sentence matter most for design: <b>user databases</b>. An availability group copies databases. It does not copy the instance around them.</p>
+<p>The overview is also clear about what triggers a failover: "An availability group fails over at the level of an availability replica." Failovers "aren't caused by database issues such as a database becoming suspect due to a loss of a data file or corruption of a transaction log." There is an option to change that, covered <a href="#flexible-failover">below</a>, but the default is that the replica's health drives failover, not each database's.</p>
+<p>Finally, the overview says plainly that "secondary databases <i>aren't</i> backups." A secondary receives every change the primary makes, including a mistaken <code>DELETE</code>. You still need a backup strategy (see <a href="#backups">Backups on secondary replicas</a>).</p>
+
+<h3 id="ag-vs-fci-vs-log-shipping">Availability groups, failover cluster instances and log shipping</h3>
+<p>Microsoft's <a href="https://learn.microsoft.com/en-us/sql/database-engine/sql-server-business-continuity-dr">Business continuity and database recovery</a> page compares the three main SQL Server options. The table below summarizes it.</p>
+<table><thead><tr><th></th><th>Failover cluster instance (FCI)</th><th>Availability group (AG)</th><th>Log shipping</th></tr></thead><tbody>
+<tr><td>Unit of protection</td><td>The whole instance. "Everything inside the instance is moved to another server, including databases, SQL Server Agent jobs, linked servers, and more."</td><td>A set of user databases. Database-level protection, "by sending each transaction of a database to another instance, or <i>replica</i>."</td><td>One database at a time. "You need to configure log shipping per database, whereas a single AG can contain multiple databases."</td></tr>
+<tr><td>Copies of the data</td><td>One. "All FCIs require some shared storage," and that storage "is a single point of failure since there's one copy of the data."</td><td>One per replica, each on its own storage.</td><td>One per warm standby, built from log backups.</td></tr>
+<tr><td>How failover works</td><td>Normal crash recovery on the new node. Recovery time "is generally longer than failing over an AG."</td><td>Automatic or manual role change (see <a href="#failover">Failover</a>).</td><td>A role change "is always manual."</td></tr>
+<tr><td>Protection from human error</td><td>No.</td><td>No. Changes reach the secondaries as fast as the log does.</td><td>Yes. "It accounts for human error, because you can delay the application of transaction logs."</td></tr>
+<tr><td>Instance objects (logins, jobs, linked servers)</td><td>Move with the instance.</td><td>Must be synchronized by you, except what a contained AG holds (SQL Server 2022 and later).</td><td>Must be synchronized by you.</td></tr>
+</tbody></table>
+<p>The same page notes that the options combine. To get redundant copies of FCI databases, "combine FCIs with another availability method, such as an AG or log shipping," on physically separate storage. An FCI can host an availability replica, but the <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/prereqs-restrictions-recommendations-always-on-availability">prerequisites page</a> warns that "FCIs don't support automatic failover by availability groups, so any availability replica that's hosted by an FCI can be configured for manual failover only."</p>
+<blockquote><p><b>Architect's view.</b> An availability group answers "what if this server or its storage dies?" It does not answer "what if someone drops a table?" or "what if the whole site is lost and we only had synchronous replicas there?" Write down which failure each layer covers before choosing, and keep backups (and possibly a delayed log shipping copy) in the plan.</p></blockquote>
+
+<h2 id="components">The components</h2>
+
+<h3 id="cluster-types">Cluster type: WSFC, external or none</h3>
+<p>Something has to decide which replica is primary and detect failure. The <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-availability-group-transact-sql"><code>CREATE AVAILABILITY GROUP</code></a> statement's <code>CLUSTER_TYPE</code> option, available from SQL Server 2017 (14.x), names three choices:</p>
+<table><thead><tr><th><code>CLUSTER_TYPE</code></th><th>Meaning (from Microsoft Learn)</th><th>High availability?</th></tr></thead><tbody>
+<tr><td><code>WSFC</code></td><td>The availability group is on a Windows Server Failover Cluster.</td><td>Yes. "Deploying Always On availability groups for HA on Windows requires a Windows Server Failover Cluster (WSFC)."</td></tr>
+<tr><td><code>EXTERNAL</code></td><td>"The cluster is managed by a cluster manager that isn't a Windows Server failover cluster, like Linux Pacemaker."</td><td>Yes, on Linux with Pacemaker.</td></tr>
+<tr><td><code>NONE</code></td><td>"Availability group not using WSFC for cluster coordination."</td><td>No. Microsoft calls this a <b>read-scale</b> availability group: "This architecture provides read-scale only. It doesn't provide high availability."</td></tr>
+</tbody></table>
+<p>Two more facts shape this choice. The <a href="https://learn.microsoft.com/en-us/sql/database-engine/sql-server-business-continuity-dr">business continuity</a> page says "SQL Server 2017 (14.x) is the first version of SQL Server to support AGs without a cluster," and that "in SQL Server 2017 (14.x) and later versions, you can't change a cluster type for an AG after it's created." Pick it once and pick it deliberately.</p>
+<p>A clusterless (read-scale) group still fails over, but only by hand. The <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/configure-read-scale-availability-groups">read-scale configuration page</a> says "in an availability group with cluster type NONE, the failover process is manual," and that you can create a listener pointing at the current primary's IP address, but "you will need to recreate the listener to point to the new primary IP address after a failover."</p>
+<p>On Windows with a WSFC, the <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/prereqs-restrictions-recommendations-always-on-availability">prerequisites page</a> requires that "availability replicas must be hosted by server instances running on different nodes of the same WSFC," and "the same node can't host two replicas from the same availability group." It also says not to fail over availability groups with Failover Cluster Manager; use T-SQL or SSMS.</p>
+
+<h3 id="replicas">Replicas, roles and limits</h3>
+<p>Each SQL Server instance taking part hosts one <b>availability replica</b>. At any moment one replica is the <b>primary</b> (read-write, hosting the primary databases) and the others are <b>secondaries</b> (hosting secondary databases, which are potential failover targets). During a role change a replica can briefly be <code>RESOLVING</code>, and its databases show as <code>NOT SYNCHRONIZING</code> (<a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/overview-of-always-on-availability-groups-sql-server">overview</a>).</p>
+<p>The documented limits, from the <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/overview-of-always-on-availability-groups-sql-server">overview</a> and the <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/availability-modes-always-on-availability-groups">availability modes</a> page:</p>
+<ul>
+  <li>One primary replica and up to eight secondary replicas per availability group.</li>
+  <li>Up to five synchronous-commit replicas, including the primary. "SQL Server 2019 (15.x) increased the maximum number of synchronous replicas to 5, up from 3 in SQL Server 2017 (14.x)."</li>
+  <li>An instance hosts only one replica of a given availability group but can host replicas of many availability groups.</li>
+</ul>
+<p>The <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/prereqs-restrictions-recommendations-always-on-availability">prerequisites page</a> adds that "Microsoft has tested up to 10 AGs and 100 DBs per physical machine; however, this isn't a binding limit." It also lists what a database needs before it can join: a user database (system databases can't belong to an availability group), read-write, multi-user, <code>AUTO_CLOSE</code> off, the <b>full recovery model</b>, at least one full backup, and not already in another availability group or database mirroring session.</p>
+
+<h3 id="editions">Editions: basic and Enterprise availability groups</h3>
+<p>According to the <a href="https://learn.microsoft.com/en-us/sql/database-engine/sql-server-business-continuity-dr">business continuity</a> page, you can deploy an availability group on Standard or Enterprise edition. On Standard it is a <b>basic availability group</b>, which "supports two replicas (one primary and one secondary) with only a single database in the AG." <code>CREATE AVAILABILITY GROUP</code> describes the <code>BASIC</code> option as a replacement for the deprecated database mirroring feature on Standard edition, supported from SQL Server 2016 (13.x). The same business continuity page notes that "readable secondary replicas are only available in Enterprise edition. Each instance that hosts a readable replica needs a SQL Server license."</p>
+
+<h3 id="listener">The listener</h3>
+<p>Applications should not connect to <code>SQLPROD01</code> by name, because tomorrow the primary might be <code>SQLPROD02</code>. The <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/listeners-client-connectivity-application-failover">listener page</a> defines the listener as "a virtual network name that clients use to connect to a database hosted in an availability group," which provides "a consistent connection endpoint for client applications, regardless of which availability replica is currently hosting the primary database." It also enables read-only routing.</p>
+<p>Points to get right in connection strings, all from that page:</p>
+<ul>
+  <li>If the listener uses port 1433 you can omit the port; otherwise use <code>listenername,port</code>.</li>
+  <li><code>MultiSubnetFailover=True</code> is recommended "for both single and multi-subnet connections," even when the availability group spans one subnet. It works only over TCP.</li>
+  <li>"During a failover, when the primary replica changes, existing connections to the listener are disconnected and new connections are routed to the new primary replica." Applications need to reconnect.</li>
+</ul>
+<pre>{% raw %}<code>Server=tcp:ag-sales-listener,1433;Database=SalesDb;Integrated Security=SSPI;MultiSubnetFailover=True</code>{% endraw %}</pre>
+<p>A listener is added with <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-availability-group-transact-sql"><code>ALTER AVAILABILITY GROUP ... ADD LISTENER</code></a>, which takes <code>WITH IP (...)</code> and an optional <code>PORT</code> (default 1433). The IP address below is a placeholder; use one per subnet that hosts a replica.</p>
+<pre>{% raw %}<code>ALTER AVAILABILITY GROUP [AG_Sales]
+    ADD LISTENER N'ag-sales-listener'
+    ( WITH IP ( (N'10.0.0.50', N'255.255.255.0') ), PORT = 1433 );</code>{% endraw %}</pre>
+<p>If you use Kerberos, the <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/prereqs-restrictions-recommendations-always-on-availability">prerequisites page</a> requires that all replica instances use the same SQL Server service account and that an SPN be registered for the listener name on that account. "NTLM doesn't have this requirement."</p>
+
+<h3 id="endpoints">Database mirroring endpoints</h3>
+<p>Replicas talk to each other through a <b>database mirroring endpoint</b>, the same kind of endpoint database mirroring used. The <a href="https://learn.microsoft.com/en-us/sql/database-engine/database-mirroring/the-database-mirroring-endpoint-sql-server">endpoint page</a> says each instance needs "its own, dedicated" one, that every availability group connection on that instance uses "a single database mirroring endpoint," and that it "listens on a unique TCP port number." Each replica's <code>ENDPOINT_URL</code> has the form <code>TCP://system-address:port</code> (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-availability-group-transact-sql">CREATE AVAILABILITY GROUP</a>); Microsoft's own examples use port 5022.</p>
+<p>Authentication is the part that catches people out:</p>
+<ul>
+  <li>If every instance runs under a domain service account, the endpoints can use Windows Authentication.</li>
+  <li>If any instance runs under a built-in account (Local System, Local Service, Network Service) or a non-domain account, "you must use certificates for endpoint authentication."</li>
+  <li>If the instances run under different accounts, each account needs a login in <code>master</code> on the other instances with <code>CONNECT</code> permission on their endpoint.</li>
+</ul>
+
+<h2 id="availability-modes">Availability modes: synchronous and asynchronous commit</h2>
+<p>The availability mode is a per-replica setting. The <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/availability-modes-always-on-availability-groups">availability modes</a> page lists three values: synchronous-commit, asynchronous-commit and configuration only. This single setting decides how much data you can lose and how much latency every commit pays.</p>
+
+<h3 id="synchronous-commit">Synchronous commit: no committed data lost, at a latency cost</h3>
+<p>"Under synchronous-commit mode, transactions wait to send the transaction confirmation to the client until the secondary replica has hardened the log to disk." The promise: "every transaction committed on a given primary database is committed on the corresponding secondary database." The price: "Synchronous-commit mode emphasizes high availability over performance, at the cost of increased transaction latency." Every commit now includes a network round trip and a log write on the secondary, so put synchronous replicas close to each other.</p>
+<p>The promise has an escape clause you must understand. If a synchronous secondary stops responding within the primary's <b>session timeout</b> (default 10 seconds, minimum 5, per <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-availability-group-transact-sql">CREATE AVAILABILITY GROUP</a>), the primary stops waiting for it. The availability modes page lists the sequence: the primary marks the secondary as failed, the secondary becomes <code>DISCONNECTED</code>, the primary stops waiting for confirmation, and the synchronization state becomes <code>NOT SYNCHRONIZING</code> with replica health <code>NOT_HEALTHY</code>. When the secondary returns it catches up through <code>SYNCHRONIZING</code> to <code>SYNCHRONIZED</code>.</p>
+<p>In plain English: while the secondary is gone, the primary keeps committing alone. If the primary then fails, the secondary does not have those transactions. Synchronous commit protects you only while the secondary is actually <code>SYNCHRONIZED</code>, which is why the monitoring queries <a href="#q-databases">below</a> matter.</p>
+<p>If you need the primary to refuse commits rather than run unprotected, SQL Server 2017 (14.x) added <code>REQUIRED_SYNCHRONIZED_SECONDARIES_TO_COMMIT</code>. <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-availability-group-transact-sql">CREATE AVAILABILITY GROUP</a> says it "sets a minimum number of synchronous secondary replicas required to commit before the primary replica commits a transaction." The default is 0, which "provides same behavior as SQL Server 2016 (13.x)." It is set with <code>ALTER AVAILABILITY GROUP ... SET</code>, not at create time. Raising it trades availability for safety: if too few secondaries are synchronized, the primary cannot commit.</p>
+
+<h3 id="asynchronous-commit">Asynchronous commit: low latency, possible data loss</h3>
+<p>In asynchronous-commit mode the primary "doesn't wait for any secondary replica to write incoming transaction log records to disk" (<a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/availability-modes-always-on-availability-groups">availability modes</a>). Commits are as fast as on a standalone server, and the secondary trails behind by whatever is in the send queue. The overview describes it as the mode for disaster recovery over distance. The cost is spelled out: on failover, "any transaction logs that the original primary replica hadn't yet sent to the former secondary replica are lost." The only failover an asynchronous replica supports is forced failover.</p>
+
+<h3 id="configuration-only">Configuration-only replicas</h3>
+<p>A configuration-only replica holds no user data; its <code>master</code> database stores the availability group configuration. <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-availability-group-transact-sql">CREATE AVAILABILITY GROUP</a> says it was introduced in SQL Server 2017 (14.x) CU1, can run on any edition including Express, applies only to availability groups with <code>CLUSTER_TYPE = EXTERNAL</code> or <code>NONE</code>, and is not valid with <code>CLUSTER_TYPE = WSFC</code>.</p>
+
+<h2 id="failover">Failover: automatic, planned manual and forced</h2>
+<p>The <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/failover-and-failover-modes-always-on-availability-groups">failover modes</a> page names three forms: "automatic failover (without data loss), planned manual failover (without data loss), and forced manual failover (with possible data loss), typically called <i>forced failover</i>." Each replica has a failover mode of <code>AUTOMATIC</code> or <code>MANUAL</code>; asynchronous replicas support only manual.</p>
+<table><thead><tr><th>Failover form</th><th>Asynchronous commit</th><th>Synchronous commit, manual failover mode</th><th>Synchronous commit, automatic failover mode</th></tr></thead><tbody>
+<tr><td>Automatic</td><td>No</td><td>No</td><td>Yes</td></tr>
+<tr><td>Planned manual</td><td>No</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>Forced</td><td>Yes</td><td>Yes</td><td>Yes (behaves like a planned manual failover if the target is synchronized)</td></tr>
+</tbody></table>
+
+<h3 id="automatic-failover">Automatic failover</h3>
+<p>All of these must be true, according to the failover modes page:</p>
+<ul>
+  <li>An automatic failover set exists: the primary and one secondary, both synchronous-commit and both set to <code>AUTOMATIC</code>. "If the primary replica is set to MANUAL failover, automatic failover can't occur."</li>
+  <li>The target secondary has a healthy synchronization state (it is <code>SYNCHRONIZED</code>).</li>
+  <li>The WSFC cluster has quorum.</li>
+  <li>The primary is unavailable and the conditions of your flexible failover policy have been met.</li>
+</ul>
+<p><code>CREATE AVAILABILITY GROUP</code> allows <code>FAILOVER_MODE = AUTOMATIC</code> for two replicas including the primary in its argument description, and the failover modes page describes the automatic failover set as a pair. Plan for one automatic failover partner. The page also recommends automatic failover when the two nodes are local to each other.</p>
+
+<h3 id="flexible-failover">The flexible failover policy</h3>
+<p>What counts as "the primary is unavailable" is tunable with availability group options in <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-availability-group-transact-sql">CREATE AVAILABILITY GROUP</a>:</p>
+<table><thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead><tbody>
+<tr><td><code>FAILURE_CONDITION_LEVEL</code></td><td>Levels 1 (least restrictive) to 5 (most restrictive); each level includes the ones below it.</td><td>3</td></tr>
+<tr><td><code>HEALTH_CHECK_TIMEOUT</code></td><td>How long to wait for <code>sp_server_diagnostics</code> before the instance is assumed slow or not responding. Minimum 15,000 ms.</td><td>30,000 ms (30 seconds)</td></tr>
+<tr><td><code>DB_FAILOVER</code></td><td>When <code>ON</code>, "any status other than ONLINE for a database in the availability group triggers an automatic failover." When <code>OFF</code>, only instance health is used.</td><td>Not stated on the page; check <code>sys.availability_groups.db_failover</code>.</td></tr>
+</tbody></table>
+<p>Note that the session timeout is not part of this policy. The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-availability-replicas-transact-sql"><code>sys.availability_replicas</code></a> page says: "Session timeouts don't cause automatic failovers."</p>
+
+<h3 id="planned-failover">Planned manual failover</h3>
+<p>This is the one you use for patching. The failover modes page requires that the primary be in synchronous-commit mode and the target secondary be synchronous-commit and currently synchronized. It "guarantees that every transaction that was committed on a former primary database has also been committed on the new primary database." <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-availability-group-transact-sql">ALTER AVAILABILITY GROUP</a> says the command is run <b>on the secondary that will become primary</b>: "the <code>JOIN</code>, <code>FAILOVER</code>, and <code>FORCE_FAILOVER_ALLOW_DATA_LOSS</code> arguments are supported only on secondary replicas."</p>
+<pre>{% raw %}<code>-- Connected to SQLPROD02, the synchronized secondary that should become primary
+ALTER AVAILABILITY GROUP [AG_Sales] FAILOVER;</code>{% endraw %}</pre>
+<p>Before running it, check that <code>SalesDb</code> on <code>SQLPROD02</code> shows <code>SYNCHRONIZED</code> with the <a href="#q-databases">database state query</a>. For a typical rolling patch, the failover modes page recommends using manual failovers "to maintain database availability when you upgrade hardware or software."</p>
+
+<h3 id="forced-failover">Forced failover</h3>
+<p>Forced failover is the disaster recovery button. <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-availability-group-transact-sql">ALTER AVAILABILITY GROUP</a> says to use it "only when the primary replica is unavailable, you are prepared to accept potential data loss, and you must restore service to the availability group immediately." It is supported on a replica in the <code>SECONDARY</code> or <code>RESOLVING</code> role, and the failover modes page says it "requires that the WSFC cluster have quorum."</p>
+<pre>{% raw %}<code>-- Connected to SQLDR01, after the main site is lost
+ALTER AVAILABILITY GROUP [AG_Sales] FORCE_FAILOVER_ALLOW_DATA_LOSS;</code>{% endraw %}</pre>
+<p>What happens afterwards, per the failover modes page:</p>
+<ul>
+  <li>"All secondary databases (including the former primary databases, when they become available) are SUSPENDED." You resume each one by hand, on each secondary.</li>
+  <li>While a secondary database is suspended, log truncation on the primary is delayed, so the primary's log grows.</li>
+  <li>A synchronous-commit secondary cannot become <code>HEALTHY</code> while any of its local databases is suspended.</li>
+</ul>
+<pre>{% raw %}<code>-- On each secondary replica, once you have decided to keep the new primary's data
+ALTER DATABASE [SalesDb] SET HADR RESUME;</code>{% endraw %}</pre>
+<p><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-database-transact-sql-set-hadr">ALTER DATABASE SET HADR</a> explains the scope: run on a secondary, <code>RESUME</code> resumes only that local secondary database; run on the primary, it resumes data movement to every secondary that is not also suspended locally.</p>
+<blockquote><p><b>Before you resume the old primary.</b> Transactions the old primary committed but never sent are not on the new primary. If those transactions matter, decide how to recover them before you resume the old primary as a secondary. The read-scale page gives the same advice for clusterless groups: preserve unsynchronized data "via backups or other data replicating options" first.</p></blockquote>
+<p>The failover modes page also recommends that you "periodically track potential data loss for your unsynchronized secondary databases" and alert when lag exceeds your recovery point objective. The <a href="#q-rpo">RPO query</a> below is a starting point.</p>
+
+<h2 id="quorum">Quorum basics</h2>
+<p>In a WSFC-based availability group, the cluster, not SQL Server, decides whether failover is allowed. The <a href="https://learn.microsoft.com/en-us/sql/sql-server/failover-clusters/windows/wsfc-quorum-modes-and-voting-configuration-sql-server">WSFC quorum</a> page defines a quorum as "a majority of the voting nodes and witnesses in the WSFC cluster." If the quorum vote fails, "the WSFC cluster will be set offline as a precautionary measure," and "manual intervention is required to bring it back online." The <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/overview-of-always-on-availability-groups-sql-server">overview</a> adds that quorum counts all nodes in the cluster, whether or not they host a replica.</p>
+<p>The quorum page lists four modes:</p>
+<table><thead><tr><th>Quorum mode</th><th>Votes come from</th></tr></thead><tbody>
+<tr><td>Node Majority</td><td>Voting nodes only; more than half must vote yes.</td></tr>
+<tr><td>Node and File Share Majority</td><td>Voting nodes plus a file share witness. The share "should not reside on any node in the cluster."</td></tr>
+<tr><td>Node and Disk Majority</td><td>Voting nodes plus a shared disk witness.</td></tr>
+<tr><td>Disk Only</td><td>A shared disk witness.</td></tr>
+</tbody></table>
+<p>Its voting guidance is worth copying into your design document almost word for word:</p>
+<ul>
+  <li><b>No vote by default</b>; give a node a vote only with a reason.</li>
+  <li><b>Include all primary replicas</b> and <b>possible automatic failover owners</b>.</li>
+  <li><b>Exclude secondary site nodes</b>: "You do not want nodes in the secondary site to contribute to a decision to take the cluster offline when there is nothing wrong with the primary site."</li>
+  <li><b>Odd number of votes</b>: add a witness if needed to prevent ties.</li>
+  <li><b>Re-assess vote assignments post-failover.</b></li>
+</ul>
+<p>For <code>AG_Sales</code> that means <code>SQLPROD01</code> and <code>SQLPROD02</code> vote, a file share witness breaks the tie, and <code>SQLDR01</code> gets no vote. When the main site is lost, the DR node alone cannot form quorum, which is exactly the point: a network blip should not let the DR site take over. Bringing the DR side up after a real disaster means forcing quorum and then a forced failover, which the failover modes page says is required "on each availability group." The page also warns that split-brain "is only possible when a system administrator manually performs a forced quorum operation, or in very rare circumstances, a forced failover."</p>
+
+<h2 id="readable-secondaries">Readable secondaries and read-only routing</h2>
+
+<h3 id="allow-connections">Allowing connections to a secondary</h3>
+<p>By default, secondaries do not accept user connections. Each replica has two connection settings in <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-availability-group-transact-sql">CREATE AVAILABILITY GROUP</a>:</p>
+<table><thead><tr><th>Setting</th><th>Values</th><th>Default</th></tr></thead><tbody>
+<tr><td><code>SECONDARY_ROLE (ALLOW_CONNECTIONS = ...)</code></td><td><code>NO</code>: no user connections. <code>READ_ONLY</code>: only connections with <code>ApplicationIntent=ReadOnly</code>. <code>ALL</code>: all connections, for read-only access.</td><td><code>NO</code></td></tr>
+<tr><td><code>PRIMARY_ROLE (ALLOW_CONNECTIONS = ...)</code></td><td><code>READ_WRITE</code>: connections with <code>ApplicationIntent=ReadOnly</code> are refused. <code>ALL</code>: all connections allowed.</td><td><code>ALL</code></td></tr>
+</tbody></table>
+<p>What changes when you read from a secondary, per the <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/active-secondaries-readable-secondary-replicas-always-on-availability-groups">readable secondaries</a> page:</p>
+<ul>
+  <li><b>Isolation:</b> "All queries that run against the secondary databases are automatically mapped to snapshot isolation transaction level, even when other transaction isolation levels are explicitly set. Also, all locking hints are ignored."</li>
+  <li><b>Latency:</b> a change appears only after its log record has been redone on the secondary. Usually "only a matter of seconds," but "if network issues reduce throughput, latency can become significant." Reports on a secondary are slightly stale, even with synchronous commit, because synchronous commit waits for the log to be hardened, not redone.</li>
+  <li><b>Statistics:</b> the secondary creates temporary statistics in <code>tempdb</code>, suffixed <code>_readonly_database_statistic</code>.</li>
+  <li><b>Cost on the primary:</b> enabling read access on any secondary adds "14 bytes of overhead on deleted, modified, or inserted data rows" in the primary databases, for disk-based tables, to support row versions.</li>
+  <li><b>Versions:</b> "Only replicas that are on the same major build of SQL Server will be readable," which matters during a rolling upgrade.</li>
+</ul>
+
+<h3 id="read-only-routing">Read-only routing</h3>
+<p>Read-only routing sends <code>ApplicationIntent=ReadOnly</code> connections that arrive at the listener to a readable secondary. The <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/configure-read-only-routing-for-an-availability-group-sql-server">read-only routing</a> page lists the requirements: the availability group has a listener; at least one replica is readable as a secondary; you configure it while connected to the primary; and the client uses TCP, sets application intent to read-only, connects to the listener and names a database in the availability group (or has one as its default database, per the <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/listeners-client-connectivity-application-failover">listener page</a>).</p>
+<p>Configuration has two parts, and the order matters: "You must set the read-only routing URL before configuring the read-only routing list." The URL says where each replica accepts client connections when it is a secondary; the list says, for whichever replica is primary, where to send read-intent connections.</p>
+<pre>{% raw %}<code>-- Run on the primary. Ports are each instance's client (TDS) port, not the endpoint port.
+ALTER AVAILABILITY GROUP [AG_Sales] MODIFY REPLICA ON N'SQLPROD01'
+    WITH (SECONDARY_ROLE (ALLOW_CONNECTIONS = READ_ONLY));
+ALTER AVAILABILITY GROUP [AG_Sales] MODIFY REPLICA ON N'SQLPROD01'
+    WITH (SECONDARY_ROLE (READ_ONLY_ROUTING_URL = N'TCP://SQLPROD01:1433'));
+
+ALTER AVAILABILITY GROUP [AG_Sales] MODIFY REPLICA ON N'SQLPROD02'
+    WITH (SECONDARY_ROLE (ALLOW_CONNECTIONS = READ_ONLY));
+ALTER AVAILABILITY GROUP [AG_Sales] MODIFY REPLICA ON N'SQLPROD02'
+    WITH (SECONDARY_ROLE (READ_ONLY_ROUTING_URL = N'TCP://SQLPROD02:1433'));
+
+-- When SQLPROD01 is primary, send readers to SQLPROD02 first; and the reverse.
+ALTER AVAILABILITY GROUP [AG_Sales] MODIFY REPLICA ON N'SQLPROD01'
+    WITH (PRIMARY_ROLE (READ_ONLY_ROUTING_LIST = (N'SQLPROD02', N'SQLPROD01')));
+ALTER AVAILABILITY GROUP [AG_Sales] MODIFY REPLICA ON N'SQLPROD02'
+    WITH (PRIMARY_ROLE (READ_ONLY_ROUTING_LIST = (N'SQLPROD01', N'SQLPROD02')));</code>{% endraw %}</pre>
+<p>Listing the primary last in each routing list means reports still run (on the primary) if the secondary is down. From SQL Server 2016 (13.x) you can load-balance across replicas by wrapping a group of them in one level of nested parentheses, for example <code>READ_ONLY_ROUTING_LIST = (('SQLPROD02','SQLDR01'), 'SQLPROD01')</code>. "Only one level of nested parentheses is supported."</p>
+<pre>{% raw %}<code>Server=tcp:ag-sales-listener,1433;Database=SalesDb;Integrated Security=SSPI;ApplicationIntent=ReadOnly;MultiSubnetFailover=True</code>{% endraw %}</pre>
+<p>One limitation from the readable secondaries page: secondaries can stay online for reads when the primary is offline (from SQL Server 2014), "however, read-only routing does not work in this situation because the availability group listener is offline as well."</p>
+
+<h2 id="backups">Backups on secondary replicas</h2>
+<p>Running backups on a secondary takes I/O and CPU off the primary. The rules come from <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/active-secondaries-backup-on-secondary-replicas-always-on-availability-groups">Offload backups to secondary replicas</a>.</p>
+
+<h3 id="backup-types">What you can back up where</h3>
+<table><thead><tr><th>Backup type</th><th>On a secondary (before SQL Server 2025)</th><th>Notes</th></tr></thead><tbody>
+<tr><td>Full</td><td>Copy-only only</td><td>"Copy-only backups don't affect the log chain or clear the differential bitmap." A copy-only backup does not prevent log truncation on other replicas.</td></tr>
+<tr><td>Differential</td><td>Not supported</td><td>Take differentials on the primary.</td></tr>
+<tr><td>Log</td><td>Regular log backups only (<code>COPY_ONLY</code> not supported)</td><td>"A consistent log chain is ensured across log backups taken on any of the replicas (primary or secondary), irrespective of their availability mode."</td></tr>
+</tbody></table>
+<p>Other rules on the same page: to back up a secondary database, the replica "must be able to communicate with the primary replica, and must be <code>SYNCHRONIZED</code> or <code>SYNCHRONIZING</code>." Concurrent backups, such as a log backup on the primary while a full backup runs on a secondary, are "currently not supported."</p>
+<p><b>SQL Server 2025 (17.x):</b> the same page says that "starting with SQL Server 2025 (17.x), in addition to existing copy-only and transaction log backups, you can also perform full, and differential backups on any secondary replica." Note that older text on that page still says differentials aren't supported on secondaries; read it as applying to earlier versions.</p>
+
+<h3 id="backup-preference">Backup preference and priority</h3>
+<p>The availability group stores where you would like backups to run. <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-availability-group-transact-sql">CREATE AVAILABILITY GROUP</a> defines <code>AUTOMATED_BACKUP_PREFERENCE</code>:</p>
+<table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>PRIMARY</code></td><td>Backups always on the primary. The <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/configure-backup-on-availability-replicas-sql-server">configure backups</a> page notes this is useful when you need features, such as differential backups, not supported on a secondary.</td></tr>
+<tr><td><code>SECONDARY_ONLY</code></td><td>Never on the primary. If the primary is the only replica online, no backup.</td></tr>
+<tr><td><code>SECONDARY</code> (default)</td><td>On a secondary, except when the primary is the only replica online; then on the primary.</td></tr>
+<tr><td><code>NONE</code></td><td>Ignore replica role when choosing; backup jobs may still weigh priority and state.</td></tr>
+</tbody></table>
+<p>Each replica also has a <code>BACKUP_PRIORITY</code> from 0 to 100: 1 is lowest, 100 highest, and 0 means the replica "isn't for performing backups." The <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/configure-backup-on-availability-replicas-sql-server">configure backups</a> page gives 50 as the default in its PowerShell section.</p>
+<p>The key sentence on that page: "There is no enforcement of the automated backup preference setting." SQL Server will happily run a backup anywhere you start it. The preference only matters if your backup job asks for it with <code>sys.fn_hadr_backup_is_preferred_replica</code>, which returns 1 on the preferred replica and 0 elsewhere. The usual pattern is to deploy the same backup job on every replica and let each one check.</p>
+<pre>{% raw %}<code>-- Run on the primary: prefer secondaries, and favor the DR replica for backups
+ALTER AVAILABILITY GROUP [AG_Sales] SET (AUTOMATED_BACKUP_PREFERENCE = SECONDARY);
+ALTER AVAILABILITY GROUP [AG_Sales] MODIFY REPLICA ON N'SQLPROD01' WITH (BACKUP_PRIORITY = 30);
+ALTER AVAILABILITY GROUP [AG_Sales] MODIFY REPLICA ON N'SQLPROD02' WITH (BACKUP_PRIORITY = 50);
+ALTER AVAILABILITY GROUP [AG_Sales] MODIFY REPLICA ON N'SQLDR01'   WITH (BACKUP_PRIORITY = 90);</code>{% endraw %}</pre>
+<pre>{% raw %}<code>-- Job step deployed on every replica. Only the preferred replica does the work.
+IF sys.fn_hadr_backup_is_preferred_replica(N'SalesDb') &lt;&gt; 1
+BEGIN
+    PRINT N'Not the preferred backup replica for SalesDb; exiting.';
+    RETURN;
+END;
+
+BACKUP LOG [SalesDb]
+    TO DISK = N'\\backupshare\SalesDb\SalesDb_log.trn';  -- use your own naming scheme</code>{% endraw %}</pre>
+<blockquote><p><b>Restore drills matter more here.</b> Log backups for one restore may come from several replicas. Send them all to one place and test a point-in-time restore that uses them.</p></blockquote>
+
+<h2 id="distributed-contained">Distributed and contained availability groups</h2>
+
+<h3 id="distributed-ags">Distributed availability groups</h3>
+<p>A <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/distributed-availability-groups">distributed availability group</a> "is a special type of availability group that spans two separate availability groups," available from SQL Server 2016. Each underlying availability group lives in its own cluster (WSFC or Pacemaker), and the distributed group "doesn't configure anything in the underlying cluster"; it is maintained entirely in SQL Server. What the documentation states:</p>
+<ul>
+  <li>Each underlying availability group must have a listener; the distributed group itself has no listener and is defined using those listeners as its <code>ENDPOINT_URL</code>s.</li>
+  <li>The primary of the second availability group is the <b>forwarder</b>: it receives changes from the global primary and passes them to the secondaries in its own group.</li>
+  <li>Data movement can be synchronous or asynchronous; Microsoft recommends asynchronous, "because this approach would be for disaster-recovery purposes."</li>
+  <li>"Only manual failover is supported for a distributed availability group."</li>
+  <li>From SQL Server 2017, a distributed availability group can mix major versions, with the read/write side at the same or a lower version. That is what makes it useful for migrations.</li>
+  <li>Use cases listed: disaster recovery and multi-site setups, migration to new hardware or operating systems, and more than eight readable replicas.</li>
+  <li>Read-only routing "won't work for the secondary availability group."</li>
+  <li>Like any availability group, it "can't help in the event of human error"; there is no delayed apply.</li>
+</ul>
+
+<h3 id="contained-ags">Contained availability groups</h3>
+<p>A <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/contained-availability-groups-overview">contained availability group</a>, available from <b>SQL Server 2022 (16.x)</b>, attacks the problem described in the <a href="#not-synced">next section</a>. It supports "managing metadata objects (users, logins, permissions, SQL Agent jobs, and so on) at the AG level in addition to the instance level." Each contained group has its own <code>master</code> and <code>msdb</code>, named after the group (for <code>AG_Sales</code> they would be <code>AG_Sales_master</code> and <code>AG_Sales_msdb</code>), seeded to every replica and kept in sync like any other availability database.</p>
+<p>Points from the documentation to plan around:</p>
+<ul>
+  <li>It is created with the <code>CONTAINED</code> option of <code>CREATE AVAILABILITY GROUP</code>.</li>
+  <li>"You must create a listener for the contained AG to effectively use a contained AG." The page adds: "The only way to access the environment of the contained AG is to connect to the contained AG listener, or to connect to a database that is in the contained AG." Create contained logins and jobs through that connection, not through a direct connection to one replica.</li>
+  <li>Jobs in a contained group "run on the primary replica only."</li>
+  <li>"They <b>don't</b> represent a security boundary."</li>
+  <li>Not supported: replication of any type, log shipping where the target database is in the contained group (the source may be), and SSIS packages including maintenance plans.</li>
+  <li>SQL Server 2025 (17.x) adds distributed availability group support for contained groups; a contained group used as a forwarder must be created with <code>AUTOSEEDING_SYSTEM_DATABASES</code>.</li>
+</ul>
+
+<h2 id="not-synced">What does not synchronize, and how to handle it</h2>
+<p>An availability group moves what is in the transaction log of its databases. Everything that lives in <code>master</code> and <code>msdb</code> of the instance stays where it was created. The <a href="https://learn.microsoft.com/en-us/sql/database-engine/sql-server-business-continuity-dr">business continuity</a> page gives examples: "logins at the instance level, linked servers, and SQL Server Agent jobs." The <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/logins-and-jobs-for-availability-group-databases">logins and jobs</a> page extends the list: "server configuration settings, credentials, encrypted data, permissions, replication settings, service broker applications, triggers (at server level), and so on." The <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/prereqs-restrictions-recommendations-always-on-availability">prerequisites page</a> adds that for TDE, the certificate or asymmetric key must be the same on every instance hosting a replica.</p>
+<table><thead><tr><th>Object</th><th>Where it lives</th><th>What to do</th></tr></thead><tbody>
+<tr><td>Logins (Windows, Entra and SQL)</td><td><code>master</code></td><td>Create on every replica. Create SQL logins with the same SID so database users resolve.</td></tr>
+<tr><td>Server roles and server permissions</td><td><code>master</code></td><td>Script and apply on every replica.</td></tr>
+<tr><td>SQL Server Agent jobs, schedules, operators, alerts</td><td><code>msdb</code></td><td>Deploy on every replica, with a primary check in each job.</td></tr>
+<tr><td>Credentials and Agent proxies</td><td><code>master</code> / <code>msdb</code></td><td>Recreate; the secret has to be entered again.</td></tr>
+<tr><td>Linked servers</td><td><code>master</code></td><td>Recreate, including their login mappings.</td></tr>
+<tr><td>TDE certificates and keys</td><td><code>master</code></td><td>Back up and restore the same certificate on every replica before adding an encrypted database.</td></tr>
+<tr><td>Server-level triggers, configuration settings</td><td>Instance</td><td>Script and compare across replicas.</td></tr>
+</tbody></table>
+
+<h3 id="logins-sids">Logins and SIDs</h3>
+<p>The logins and jobs page names the classic failure: with SQL Server Authentication or local Windows accounts, "mismatched security identifiers (SIDs) can prevent the application's login from resolving," and "the mismatched SIDs cause the login to become an orphaned user." Domain accounts don't have this problem "because the SID is the same on each of the computers." So after a failover, <code>app_user</code> can connect to <code>SQLPROD02</code> but fails in <code>SalesDb</code> if its login was created there with a different SID. The fix is to create the login on every replica with the same SID and password hash. How to script that, and how to find and fix orphans, is covered in this site's <a href="{{ '/guides/sql-server-logins/' | relative_url }}">SQL Server logins and SQL Agent security guide</a> and the tutorial <a href="{{ '/tutorials/2026/12/07/migrating-logins-and-jobs-between-servers/' | relative_url }}">Migrating logins, jobs and server settings between SQL Servers</a>.</p>
+<p>The logins and jobs page also offers an alternative: with contained databases, "you can configure contained users in the databases, and for these users, you don't need to create logins on the server instances that host a secondary replica." If you use them, the prerequisites page requires "contained database authentication" enabled on every replica instance.</p>
+
+<h3 id="jobs-on-replicas">Agent jobs on every replica</h3>
+<p>Microsoft's guidance: copy the relevant jobs to every replica, and "add logic at the beginning of each relevant job to make the job execute only on the primary database." Jobs must also allow for differences between servers, "with different drive letters for example." The documented function for this is <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-functions/sys-fn-hadr-is-primary-replica-transact-sql"><code>sys.fn_hadr_is_primary_replica</code></a>, which returns 1 if the local copy of the database is the primary, 0 if not, and <code>NULL</code> if the database doesn't exist or isn't in an availability group.</p>
+<pre>{% raw %}<code>-- First step of every SalesDb job, deployed identically on SQLPROD01, SQLPROD02 and SQLDR01
+IF ISNULL(sys.fn_hadr_is_primary_replica(N'SalesDb'), 0) &lt;&gt; 1
+BEGIN
+    PRINT N'SalesDb is not primary on this replica; nothing to do.';
+    RETURN;
+END;
+
+-- The real work follows, for example:
+EXEC [SalesDb].dbo.usp_NightlyLoad;</code>{% endraw %}</pre>
+<p>Backup jobs are the exception: they should check <code>sys.fn_hadr_backup_is_preferred_replica</code> instead, as shown in <a href="#backup-preference">Backup preference and priority</a>. On SQL Server 2022 and later, a <a href="#contained-ags">contained availability group</a> can hold logins and jobs for you, within the limits listed above.</p>
+<blockquote><p><b>Make drift visible.</b> Whatever you choose, schedule a comparison of logins, jobs, linked servers and credentials across replicas and treat a difference as an incident. The day you find out <code>SQLDR01</code> is missing a login should not be the day of a disaster.</p></blockquote>
+
+<h2 id="seeding">Seeding: automatic and manual</h2>
+<p>Before a secondary can synchronize it needs a starting copy of each database. <code>SEEDING_MODE</code> chooses how. Per <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-availability-group-transact-sql">CREATE AVAILABILITY GROUP</a>, <code>MANUAL</code> is the default and <code>AUTOMATIC</code> "seeds the secondary replica over the network."</p>
+
+<h3 id="automatic-seeding">Automatic seeding</h3>
+<p><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/automatic-seeding-secondary-replicas">Automatic seeding</a> was introduced in SQL Server 2016. It "uses the log stream transport to stream the backup using VDI to the secondary replica for each database of the availability group using the configured endpoints." Things to know:</p>
+<ul>
+  <li>The availability group needs permission to create the database on each secondary: run <code>ALTER AVAILABILITY GROUP [AG_Sales] GRANT CREATE ANY DATABASE</code> on the secondary after it joins.</li>
+  <li>File paths: in SQL Server 2016 and earlier, the folder must exist and match the primary's path. From SQL Server 2017 Microsoft recommends the same paths but allows different ones.</li>
+  <li>It "is a single-threaded process that can handle up to five databases."</li>
+  <li>Compression is off by default; trace flag 9567 turns it on.</li>
+  <li>"During seeding, the transaction log on the database at the primary replica continues to grow and cannot be truncated until automatic seeding of that database is complete." Watch log space for large databases.</li>
+  <li>Progress is in <code>sys.dm_hadr_automatic_seeding</code> (history) and <code>sys.dm_hadr_physical_seeding_stats</code> (the running operation). See the <a href="#q-seeding">seeding query</a>.</li>
+</ul>
+<pre>{% raw %}<code>-- On the primary: seed SQLDR01 automatically
+ALTER AVAILABILITY GROUP [AG_Sales] MODIFY REPLICA ON N'SQLDR01' WITH (SEEDING_MODE = AUTOMATIC);
+
+-- On SQLDR01, after it has joined the availability group
+ALTER AVAILABILITY GROUP [AG_Sales] GRANT CREATE ANY DATABASE;</code>{% endraw %}</pre>
+<p>The page's own sizing example is useful for setting expectations: a 5 TB database over a 1 Gb/s link would take "just over 11 hours" at full bandwidth, and "in practice, the automatic seeding process is slower." For very large databases, or slow links, manual seeding from backups is often the better choice.</p>
+
+<h3 id="manual-seeding">Manual seeding</h3>
+<p>With manual seeding you restore backups yourself. <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/manually-prepare-a-secondary-database-for-an-availability-group-sql-server">Prepare a secondary database</a> lists the rules: the secondary database must have the same name; use <code>RESTORE ... WITH NORECOVERY</code> for every restore; after the full (or differential) restore, restore every log backup taken since, also <code>WITH NORECOVERY</code>; use <code>WITH MOVE</code> if paths differ. It recommends identical paths where possible, because "if the path names of the primary and secondary databases differ, you cannot add a file." It also recommends suspending scheduled log backups until the secondaries are initialized, so that no log backup is taken that you then have to chase.</p>
+<pre>{% raw %}<code>-- On SQLDR01, using backups taken on the primary
+RESTORE DATABASE [SalesDb] FROM DISK = N'\\backupshare\SalesDb\SalesDb_full.bak' WITH NORECOVERY;
+RESTORE LOG      [SalesDb] FROM DISK = N'\\backupshare\SalesDb\SalesDb_log1.trn' WITH NORECOVERY;
+-- ...every later log backup, in order, WITH NORECOVERY...
+
+-- Then join the restored database to the availability group (run on SQLDR01)
+ALTER DATABASE [SalesDb] SET HADR AVAILABILITY GROUP = [AG_Sales];</code>{% endraw %}</pre>
+<p><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-database-transact-sql-set-hadr">ALTER DATABASE SET HADR</a> requires that the database already be added to the availability group on the primary, that the primary be online, and that the secondary be connected to it.</p>
+
+<h2 id="monitoring">Monitoring with DMVs</h2>
+<p>The <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/monitor-availability-groups-transact-sql">monitoring page</a> lists the catalog views and DMVs. Catalog views need <code>VIEW ANY DEFINITION</code> and the DMVs need <code>VIEW SERVER STATE</code>. The five you will use most:</p>
+<table><thead><tr><th>View</th><th>What it holds</th></tr></thead><tbody>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-availability-groups-transact-sql"><code>sys.availability_groups</code></a></td><td>One row per availability group with a replica on this instance: settings such as cluster type, backup preference, failure condition level.</td></tr>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-availability-replicas-transact-sql"><code>sys.availability_replicas</code></a></td><td>One row per replica: endpoint URL, availability mode, failover mode, seeding mode, connection settings, backup priority, routing URL.</td></tr>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-availability-group-listeners-transact-sql"><code>sys.availability_group_listeners</code></a></td><td>Listener DNS name, port and IP configuration.</td></tr>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-hadr-availability-replica-states-transact-sql"><code>sys.dm_hadr_availability_replica_states</code></a></td><td>Live state per replica: role, operational state, connected state, synchronization health, last connection error.</td></tr>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-hadr-database-replica-states-transact-sql"><code>sys.dm_hadr_database_replica_states</code></a></td><td>Live state per database per replica: synchronization state and health, suspension, queues, rates and commit times.</td></tr>
+</tbody></table>
+<p>One important behavior: <code>sys.dm_hadr_availability_replica_states</code> returns rows for every replica only on the primary. On a secondary it returns only local information, and the primary is the only place where <code>is_local = 0</code> rows appear. Run the health queries on the primary for the full picture.</p>
+
+<h3 id="q-primary">Which replica is primary, and replica health</h3>
+<pre>{% raw %}<code>SELECT ag.name                          AS availability_group,
+       ar.replica_server_name,
+       ars.role_desc,
+       ar.availability_mode_desc,
+       ar.failover_mode_desc,
+       ars.operational_state_desc,
+       ars.connected_state_desc,
+       ars.synchronization_health_desc,
+       ars.last_connect_error_number,
+       ars.last_connect_error_description,
+       ars.last_connect_error_timestamp
+FROM sys.availability_groups AS ag
+JOIN sys.availability_replicas AS ar
+     ON ar.group_id = ag.group_id
+LEFT JOIN sys.dm_hadr_availability_replica_states AS ars
+     ON ars.replica_id = ar.replica_id
+ORDER BY ag.name, ars.role_desc, ar.replica_server_name;</code>{% endraw %}</pre>
+<p><code>role_desc</code> is <code>PRIMARY</code>, <code>SECONDARY</code> or <code>RESOLVING</code>. <code>synchronization_health_desc</code> is a roll-up of the replica's databases and its availability mode: <code>HEALTHY</code>, <code>PARTIALLY_HEALTHY</code> or <code>NOT_HEALTHY</code>. On a secondary, the <code>LEFT JOIN</code> leaves the state columns empty for the replicas it cannot see.</p>
+
+<h3 id="q-databases">Database synchronization state and queues</h3>
+<pre>{% raw %}<code>SELECT ag.name                              AS availability_group,
+       ar.replica_server_name,
+       DB_NAME(drs.database_id)             AS database_name,
+       drs.is_local,
+       drs.is_primary_replica,
+       drs.synchronization_state_desc,
+       drs.synchronization_health_desc,
+       drs.database_state_desc,
+       drs.is_suspended,
+       drs.suspend_reason_desc,
+       drs.log_send_queue_size              AS log_send_queue_kb,
+       drs.log_send_rate                    AS log_send_rate_kb_per_sec,
+       drs.redo_queue_size                  AS redo_queue_kb,
+       drs.redo_rate                        AS redo_rate_kb_per_sec,
+       drs.secondary_lag_seconds,           -- SQL Server 2016 (13.x) and later
+       drs.last_hardened_time,
+       drs.last_redone_time,
+       drs.last_commit_time
+FROM sys.dm_hadr_database_replica_states AS drs
+JOIN sys.availability_replicas AS ar
+     ON ar.replica_id = drs.replica_id
+JOIN sys.availability_groups AS ag
+     ON ag.group_id = drs.group_id
+ORDER BY ag.name, database_name, drs.is_primary_replica DESC, ar.replica_server_name;</code>{% endraw %}</pre>
+<p>How to read the columns, from the <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-hadr-database-replica-states-transact-sql">DMV reference</a>:</p>
+<ul>
+  <li><code>synchronization_state_desc</code>: <code>NOT SYNCHRONIZING</code>, <code>SYNCHRONIZING</code>, <code>SYNCHRONIZED</code>, <code>REVERTING</code> or <code>INITIALIZING</code>. A synchronous secondary should be <code>SYNCHRONIZED</code>; an asynchronous one is normally <code>SYNCHRONIZING</code>.</li>
+  <li><code>log_send_queue_size</code>: log on the primary not yet sent to the secondary, in KB. This is your potential data loss if the primary fails now.</li>
+  <li><code>redo_queue_size</code>: log on the secondary not yet redone, in KB. This is roughly how much work a failover to that secondary must finish before the database is available, and how stale reads on it are.</li>
+  <li><code>log_send_rate</code> and <code>redo_rate</code>: in KB per second. Queue divided by rate gives a rough time to drain.</li>
+  <li><code>is_suspended</code> and <code>suspend_reason_desc</code>: a suspended database is not protected, and on the primary it holds up log truncation.</li>
+</ul>
+<p>For what to do when a queue keeps growing, see the <a href="{{ '/tutorials/2026/12/07/troubleshooting-always-on-availability-groups/' | relative_url }}">troubleshooting tutorial</a>.</p>
+
+<h3 id="q-rpo">Estimated data loss per secondary</h3>
+<p>The DMV reference says that on the primary, each secondary's <code>last_commit_time</code> shows when that secondary reported back, and "the difference from the primary row approximates RPO, assuming redo is caught up." Run this on the primary.</p>
+<pre>{% raw %}<code>;WITH p AS (
+    SELECT group_database_id, last_commit_time
+    FROM sys.dm_hadr_database_replica_states
+    WHERE is_primary_replica = 1
+)
+SELECT DB_NAME(drs.database_id)                               AS database_name,
+       ar.replica_server_name                                 AS secondary_replica,
+       ar.availability_mode_desc,
+       drs.synchronization_state_desc,
+       drs.log_send_queue_size                                AS log_send_queue_kb,
+       DATEDIFF(SECOND, drs.last_commit_time, p.last_commit_time) AS estimated_data_loss_seconds
+FROM sys.dm_hadr_database_replica_states AS drs
+JOIN p
+     ON p.group_database_id = drs.group_database_id
+JOIN sys.availability_replicas AS ar
+     ON ar.replica_id = drs.replica_id
+WHERE drs.is_primary_replica = 0
+ORDER BY estimated_data_loss_seconds DESC;</code>{% endraw %}</pre>
+<p>Alert when <code>estimated_data_loss_seconds</code> for <code>SQLDR01</code> passes your agreed RPO, as the failover modes page recommends.</p>
+
+<h3 id="q-config">Availability group and replica configuration</h3>
+<pre>{% raw %}<code>-- Group-level settings. If a column does not exist on your version, remove it.
+SELECT ag.name,
+       ag.cluster_type_desc,
+       ag.automated_backup_preference_desc,
+       ag.failure_condition_level,
+       ag.health_check_timeout,
+       ag.db_failover,
+       ag.dtc_support,
+       ag.required_synchronized_secondaries_to_commit,
+       ag.basic_features,
+       ag.is_distributed,
+       ag.is_contained
+FROM sys.availability_groups AS ag;
+
+-- Replica-level settings
+SELECT ag.name AS availability_group,
+       ar.replica_server_name,
+       ar.endpoint_url,
+       ar.availability_mode_desc,
+       ar.failover_mode_desc,
+       ar.seeding_mode_desc,
+       ar.session_timeout,
+       ar.primary_role_allow_connections_desc,
+       ar.secondary_role_allow_connections_desc,
+       ar.backup_priority,
+       ar.read_only_routing_url
+FROM sys.availability_replicas AS ar
+JOIN sys.availability_groups AS ag
+     ON ag.group_id = ar.group_id
+ORDER BY ag.name, ar.replica_server_name;</code>{% endraw %}</pre>
+<p>Use this as a design review: are the replicas you count on for zero data loss really <code>SYNCHRONOUS_COMMIT</code>, and does every readable replica have a routing URL?</p>
+
+<h3 id="q-listeners">Listeners and their IP addresses</h3>
+<pre>{% raw %}<code>SELECT ag.name AS availability_group,
+       l.dns_name,
+       l.port,
+       l.ip_configuration_string_from_cluster,
+       ip.ip_address,
+       ip.ip_subnet_mask,
+       ip.state_desc
+FROM sys.availability_group_listeners AS l
+JOIN sys.availability_groups AS ag
+     ON ag.group_id = l.group_id
+LEFT JOIN sys.availability_group_listener_ip_addresses AS ip
+     ON ip.listener_id = l.listener_id
+ORDER BY ag.name, l.dns_name;</code>{% endraw %}</pre>
+<p><code>sys.availability_group_listener_ip_addresses</code> returns "a row for every conformant virtual IP address that is currently online" (<a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/monitor-availability-groups-transact-sql">monitoring page</a>), so an address that is offline for a subnet that does not host the primary will not appear.</p>
+
+<h3 id="q-seeding">Automatic seeding progress</h3>
+<pre>{% raw %}<code>-- History of automatic seeding attempts, successful or not
+SELECT * FROM sys.dm_hadr_automatic_seeding;
+
+-- The seeding operation running right now (values are not retained afterwards)
+SELECT * FROM sys.dm_hadr_physical_seeding_stats;</code>{% endraw %}</pre>
+
+<h3 id="q-is-primary">Is this database primary here?</h3>
+<pre>{% raw %}<code>SELECT sys.fn_hadr_is_primary_replica(N'SalesDb')       AS is_primary_here,
+       sys.fn_hadr_backup_is_preferred_replica(N'SalesDb') AS is_preferred_backup_replica;</code>{% endraw %}</pre>
+
+<h2 id="checklist">Checklist</h2>
+<table><thead><tr><th>Area</th><th>Check</th></tr></thead><tbody>
+<tr><td>Requirements</td><td>Written RPO and RTO for each database. Each failure you must survive (server, storage, site, human error) mapped to a mechanism: AG, FCI, backups, delayed log shipping.</td></tr>
+<tr><td>Cluster type</td><td><code>WSFC</code> or <code>EXTERNAL</code> for high availability; <code>NONE</code> only for read-scale. Chosen deliberately, since it can't be changed later.</td></tr>
+<tr><td>Edition</td><td>Basic availability group (Standard) only if one database and two replicas are enough and no readable secondary is needed.</td></tr>
+<tr><td>Databases</td><td>Full recovery model, a full backup taken, read-write, multi-user, <code>AUTO_CLOSE</code> off.</td></tr>
+<tr><td>Availability modes</td><td>Synchronous replicas close together; asynchronous for remote DR. Decision on <code>REQUIRED_SYNCHRONIZED_SECONDARIES_TO_COMMIT</code> recorded.</td></tr>
+<tr><td>Failover</td><td>One automatic failover partner, synchronous and local. <code>FAILURE_CONDITION_LEVEL</code>, <code>HEALTH_CHECK_TIMEOUT</code> and <code>DB_FAILOVER</code> reviewed, not left by accident. Planned and forced failover runbooks written and rehearsed.</td></tr>
+<tr><td>Quorum</td><td>Votes on primary-site nodes and automatic failover partners, none on DR nodes, an odd total with a witness. Forced quorum procedure documented.</td></tr>
+<tr><td>Endpoints</td><td>One mirroring endpoint per instance, firewall open between replicas, Windows or certificate authentication chosen to match the service accounts.</td></tr>
+<tr><td>Listener</td><td>Applications use the listener with <code>MultiSubnetFailover=True</code> and retry on disconnect. Kerberos SPN registered if needed.</td></tr>
+<tr><td>Readable secondaries</td><td>Licensing understood. Routing URLs and routing lists set; primary last in each list. Report users told that data is slightly behind.</td></tr>
+<tr><td>Backups</td><td>Preference and priorities set; every backup job checks <code>sys.fn_hadr_backup_is_preferred_replica</code>; all replicas write to the same place. Restore tested with logs from several replicas.</td></tr>
+<tr><td>Instance objects</td><td>Logins (same SIDs), server permissions, jobs (with a primary check), credentials, proxies, linked servers and TDE certificates on every replica. Drift check scheduled. Contained AG considered on SQL Server 2022 and later.</td></tr>
+<tr><td>Seeding</td><td>Method chosen per database size and link speed. Log space on the primary sized for the seeding window.</td></tr>
+<tr><td>Monitoring</td><td>Alerts for replica not <code>HEALTHY</code>, database not <code>SYNCHRONIZED</code> (synchronous) or suspended, send and redo queues, and estimated data loss over RPO. Run the <a href="#monitoring">monitoring queries</a> on the primary.</td></tr>
+</tbody></table>
+
+<h2 id="sources">Sources</h2>
+<p>All pages on Microsoft Learn, read on 8 December 2026.</p>
+<ul>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/overview-of-always-on-availability-groups-sql-server">What is an Always On availability group?</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/sql-server-business-continuity-dr">Business continuity and database recovery - SQL Server</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/prereqs-restrictions-recommendations-always-on-availability">Availability group: prerequisites, restrictions, and recommendations</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/availability-modes-always-on-availability-groups">Availability modes for an availability group</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/failover-and-failover-modes-always-on-availability-groups">Failover modes for availability groups</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/configure-read-scale-availability-groups">Configure read-scale for an availability group</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/sql-server/failover-clusters/windows/wsfc-quorum-modes-and-voting-configuration-sql-server">WSFC quorum modes and voting configuration</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/listeners-client-connectivity-application-failover">Connect to an availability group listener</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/database-mirroring/the-database-mirroring-endpoint-sql-server">The database mirroring endpoint (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/active-secondaries-readable-secondary-replicas-always-on-availability-groups">Offload workload to secondary availability group replica (readable secondaries)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/configure-read-only-routing-for-an-availability-group-sql-server">Configure read-only routing for an availability group</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/active-secondaries-backup-on-secondary-replicas-always-on-availability-groups">Offload backups to secondary availability group replica</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/configure-backup-on-availability-replicas-sql-server">Configure backups on secondary replicas of an availability group</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/distributed-availability-groups">What is a distributed availability group</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/contained-availability-groups-overview">What is a contained availability group?</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/logins-and-jobs-for-availability-group-databases">Manage logins and jobs for databases in an availability group</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/automatic-seeding-secondary-replicas">Automatic seeding for secondary replicas</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/manually-prepare-a-secondary-database-for-an-availability-group-sql-server">Prepare a secondary database for an availability group</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/monitor-availability-groups-transact-sql">Monitor availability groups using Transact-SQL</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/create-availability-group-transact-sql">CREATE AVAILABILITY GROUP (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-availability-group-transact-sql">ALTER AVAILABILITY GROUP (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-database-transact-sql-set-hadr">ALTER DATABASE SET HADR (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-availability-groups-transact-sql">sys.availability_groups (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-availability-replicas-transact-sql">sys.availability_replicas (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-availability-group-listeners-transact-sql">sys.availability_group_listeners (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-hadr-availability-replica-states-transact-sql">sys.dm_hadr_availability_replica_states (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-hadr-database-replica-states-transact-sql">sys.dm_hadr_database_replica_states (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-functions/sys-fn-hadr-is-primary-replica-transact-sql">sys.fn_hadr_is_primary_replica (Transact-SQL)</a></li>
+</ul>
