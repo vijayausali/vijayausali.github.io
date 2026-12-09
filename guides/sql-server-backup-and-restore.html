@@ -1,0 +1,578 @@
+---
+layout: default
+title: "SQL Server backup and restore strategy: the complete guide"
+permalink: /guides/sql-server-backup-and-restore/
+description: How SQL Server recovery models, backup types, the log chain, backup options, restore sequences, verification and msdb backup history fit together into a backup strategy you can prove, with audit queries for each part.
+---
+<h1>SQL Server backup and restore strategy: the complete guide</h1>
+<p class="lead"><b>A backup strategy is really a restore strategy: what you can get back, to which moment, and how fast.</b> This guide starts with recovery models and backup types, shows how the log chain ties them together, turns recovery objectives into a schedule, and ends with restore sequences, verification and the msdb history queries that prove it all works.</p>
+<p>It is written for a DBA who is starting to make design decisions, not just carry them out. Every fact about versions, defaults, syntax and limits links to the Microsoft Learn page it comes from, and the full list is in <a href="#sources">Sources</a>. Where the site already has a step-by-step tutorial, this guide links to it instead of repeating it. The examples use generic names: the production server <code>SQLPROD01</code>, the disaster recovery server <code>SQLDR01</code>, the backup share <code>\\BackupServer\SQLBackups</code>, the database <code>SalesDb</code> and the application login <code>app_user</code>.</p>
+
+<h2 id="contents">On this page</h2>
+<ul>
+  <li><a href="#backup-is-a-restore">Start from the restore</a></li>
+  <li><a href="#recovery-models">Recovery models</a></li>
+  <li><a href="#backup-types">Backup types</a></li>
+  <li><a href="#log-chain">The log chain and LSNs</a></li>
+  <li><a href="#schedule">Designing a schedule from RPO and RTO</a></li>
+  <li><a href="#backup-options">Backup options</a></li>
+  <li><a href="#backup-storage">Where backups live, and who needs access</a></li>
+  <li><a href="#restore-sequences">Restore sequences</a></li>
+  <li><a href="#verifying">Verifying backups</a></li>
+  <li><a href="#msdb-history">msdb backup history and audit queries</a></li>
+  <li><a href="#checklist">Checklist</a></li>
+  <li><a href="#sources">Sources</a></li>
+</ul>
+
+<h2 id="backup-is-a-restore">Start from the restore</h2>
+<p>Nobody is ever asked for a backup. They are asked for a database: "put <code>SalesDb</code> back the way it was at 14:31", or "bring the orders system up on <code>SQLDR01</code> now that <code>SQLPROD01</code> is gone." Every choice in this guide, from the recovery model to the folder the files land in, is a choice about which of those requests you will be able to answer, and how quickly.</p>
+<p>Microsoft's <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/back-up-and-restore-of-sql-server-databases">Back up and restore of SQL Server databases</a> overview puts it bluntly: "You don't have a restore strategy until you test your backups," and "You don't have a backup strategy until you successfully restore backups in every combination included in your restore strategy and test each restored database for physical consistency." Keep those two sentences in mind. A strategy that has never been restored is a hypothesis.</p>
+<p>The same page separates two words that are often mixed up. A <b>restore</b> copies data and log pages from a backup and rolls the logged transactions forward; <b>recovery</b> "brings the database into a transaction-consistent state." You can restore many backups in a row, but you recover only once, at the end.</p>
+
+<h2 id="recovery-models">Recovery models</h2>
+<p>The recovery model is a database setting that decides how the transaction log is managed, and therefore which backups are possible. There are three. The table summarises <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/recovery-models-sql-server">Recovery models (SQL Server)</a>:</p>
+<table><thead><tr><th>Model</th><th>Log backups</th><th>Work-loss exposure</th><th>Recover to a point in time?</th></tr></thead><tbody>
+<tr><td><code>SIMPLE</code></td><td>Not supported.</td><td>Changes since the most recent backup aren't protected; after a disaster they must be redone.</td><td>No. Only to the end of a backup.</td></tr>
+<tr><td><code>FULL</code></td><td>Required.</td><td>Normally none. If the tail of the log is damaged, changes since the most recent log backup must be redone.</td><td>Yes, to any point covered by complete backups.</td></tr>
+<tr><td><code>BULK_LOGGED</code></td><td>Required.</td><td>If the log is damaged, or bulk-logged operations occurred since the most recent log backup, changes since that backup must be redone. Otherwise none.</td><td>To the end of any backup. Point-in-time recovery isn't supported.</td></tr>
+</tbody></table>
+
+<h3 id="model-simple">SIMPLE</h3>
+<p>Under the simple model the log is truncated after a checkpoint (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/logs/the-transaction-log-sql-server">The transaction log</a>), so log space looks after itself and there is no log to back up. The price is listed on the recovery models page: no log shipping, no Always On availability groups or database mirroring, no media recovery without data loss and no point-in-time restores. Your recovery point is your last full or differential backup. Fine for a staging or development database; wrong for anything where "we lost today's orders" is unacceptable.</p>
+
+<h3 id="model-full">FULL</h3>
+<p>Under the full model every change is fully logged and the log is kept until it is backed up. The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/logs/the-transaction-log-sql-server">transaction log</a> page says truncation happens after a log backup (if a checkpoint has occurred since the previous backup), unless it is a copy-only log backup. The recovery models page adds the warning every DBA learns once: "the transaction log continues to grow until you perform a transaction log backup." A database in <code>FULL</code> with no log backup job is not protected better than <code>SIMPLE</code>; it is just filling a disk.</p>
+<p>The same page notes that a new database in the full model reuses its log "similar to a database using the simple recovery model" until its first full backup is taken.</p>
+
+<h3 id="model-bulk-logged">BULK_LOGGED</h3>
+<p>Bulk-logged is "a variant of the full recovery model that permits high-performance bulk copy operations." Certain operations are minimally logged. The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/logs/the-transaction-log-sql-server">transaction log</a> page lists them, including bulk import, <code>SELECT ... INTO</code> and some index operations such as <code>CREATE INDEX</code> and <code>ALTER INDEX REBUILD</code>.</p>
+<p>The log stays small, but the log <i>backup</i> doesn't: the recovery models page notes that log backups "might be large because the minimally logged operations are captured in the log backup." And the <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/restore-a-sql-server-database-to-a-point-in-time-full-recovery-model">point-in-time restore</a> page states the trade-off precisely: if a log backup contains bulk-logged changes, you can't stop at a point inside it; you must recover to the end of that log backup. Use <code>BULK_LOGGED</code> as a temporary switch around a known bulk operation, not as a permanent setting.</p>
+
+<h3 id="switching-models">Switching recovery models safely</h3>
+<p>Changing the model needs <code>ALTER</code> permission on the database, and new databases inherit the model of the <code>model</code> database (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/view-or-change-the-recovery-model-of-a-database-sql-server">Set database recovery model</a>). The same page gives the follow-up steps for each switch:</p>
+<ul>
+  <li><b>SIMPLE to FULL or BULK_LOGGED:</b> "Immediately after switching ... take a full or differential database backup to start the log chain." The switch "takes effect only after the first data backup." Then schedule regular log backups.</li>
+  <li><b>FULL to BULK_LOGGED and back:</b> after the bulk operations, "immediately switch back to the full recovery model," and after switching back, "back up the log."</li>
+  <li><b>To SIMPLE:</b> discontinue the log backup jobs and make sure periodic database backups are scheduled.</li>
+</ul>
+<pre>{% raw %}<code>USE master;
+-- Before a large bulk load
+ALTER DATABASE SalesDb SET RECOVERY BULK_LOGGED;
+-- ... run the load ...
+ALTER DATABASE SalesDb SET RECOVERY FULL;
+BACKUP LOG SalesDb
+    TO DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_LOG_after_load.trn'
+    WITH CHECKSUM;</code>{% endraw %}</pre>
+<blockquote><p><b>The silent switch to SIMPLE.</b> A switch from <code>FULL</code> to <code>SIMPLE</code> and back is easy to do during a "log is full" incident and easy to forget. The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/backupset-transact-sql">backupset</a> page says a log chain begins "with the first log backup taken after the database is created or when it is switched from the simple to the full or bulk-logged recovery model." In other words, the old chain ends and a new one has to be started with a data backup. Until then, point-in-time restore across that gap is impossible. The <a href="#q-chain">chain query</a> below shows where a new chain began.</p></blockquote>
+
+<h2 id="backup-types">Backup types</h2>
+<p>SQL Server has more backup types than most schedules use. The <code>type</code> column of <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/backupset-transact-sql"><code>msdb.dbo.backupset</code></a> lists them, and it is the easiest way to remember the full set:</p>
+<table><thead><tr><th><code>type</code></th><th>Backup type</th><th>Typical use</th></tr></thead><tbody>
+<tr><td><code>D</code></td><td>Database (full)</td><td>The base of every restore.</td></tr>
+<tr><td><code>I</code></td><td>Differential database</td><td>Shortens the restore between full backups.</td></tr>
+<tr><td><code>L</code></td><td>Log</td><td>Point-in-time recovery and log truncation in FULL and BULK_LOGGED.</td></tr>
+<tr><td><code>F</code></td><td>File or filegroup</td><td>Very large databases backed up in pieces.</td></tr>
+<tr><td><code>G</code></td><td>Differential file</td><td>Differential of a file or filegroup backup.</td></tr>
+<tr><td><code>P</code></td><td>Partial</td><td>Everything except read-only filegroups.</td></tr>
+<tr><td><code>Q</code></td><td>Differential partial</td><td>Differential of a partial backup.</td></tr>
+</tbody></table>
+<p>For the three everyday types with worked examples, see <a href="{{ '/tutorials/2026/12/07/backup-types-and-a-sensible-schedule/' | relative_url }}">SQL Server backup types and a sensible backup schedule</a>.</p>
+
+<h3 id="type-full">Full</h3>
+<p>A full backup contains the whole database and is the starting point of every restore sequence. By default <code>BACKUP DATABASE</code> creates a full backup (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/backup-transact-sql">BACKUP</a>). A full backup does not replace log backups in the full model: as the <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/transaction-log-backups-sql-server">Transaction log backups</a> page puts it, the sequence of log backups "is independent of data backups."</p>
+
+<h3 id="type-differential">Differential</h3>
+<p>A differential backup contains "only the parts of the database that changed after the last full database backup" (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/create-a-differential-database-backup-sql-server">Create a differential database backup</a>). That last full backup is the <b>differential base</b>. Restoring a differential means restoring its base first, then the differential, so the log backups taken between them can be skipped: the <code>BACKUP</code> page describes <code>DIFFERENTIAL</code> as the option to use "so that all individual log backups performed since the last full backup don't have to be applied."</p>
+<p>Differentials are cumulative, not incremental: each one contains everything changed since the base, so they grow as the week goes on. Microsoft warns that "because differential backups increase in size over time, restoring a differential backup can significantly extend the time to restore a database," and recommends taking "a new full backup at set intervals to establish a new differential base," giving the example of a weekly full with daily differentials.</p>
+
+<h3 id="type-log">Transaction log</h3>
+<p>A log backup copies the log "from the last successfully executed log backup to the current end of the log" (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/backup-transact-sql">BACKUP</a>). Log backups are only possible in <code>FULL</code> and <code>BULK_LOGGED</code>, and "before you can create the first log backup, you must create a full backup." They do two jobs at once: they make point-in-time restore possible, and they allow the log to be truncated so its space can be reused. <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/transaction-log-backups-sql-server">Transaction log backups</a> recommends taking them frequently, "both to minimize work loss exposure and to truncate the transaction log," and says "taking a log backup every 15 to 30 minutes might be enough" unless the business needs less exposure.</p>
+<p>If a log keeps growing despite log backups, look at <code>log_reuse_wait_desc</code> in <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-databases-transact-sql"><code>sys.databases</code></a>; a value of <code>LOG_BACKUP</code> means it is waiting for one. The tutorial <a href="{{ '/tutorials/2026/12/07/managing-transaction-log-growth/' | relative_url }}">Managing transaction log growth</a> covers the other values.</p>
+
+<h3 id="type-copy-only">Copy-only</h3>
+<p>A copy-only backup is taken outside the normal sequence so that it doesn't disturb it. The <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/copy-only-backups-sql-server">Copy-only backups</a> page gives the rules:</p>
+<ul>
+  <li>A copy-only <b>full</b> backup "can't serve as a differential base or differential backup and doesn't affect the differential base." Restoring it is the same as restoring any other full backup.</li>
+  <li>A copy-only <b>log</b> backup "preserves the existing log archive point," so it doesn't affect the sequencing of regular log backups, and "the transaction log is never truncated after a copy-only backup."</li>
+  <li><code>COPY_ONLY</code> has no effect with <code>DIFFERENTIAL</code>. Copy-only backups show as <code>is_copy_only = 1</code> in <code>backupset</code>.</li>
+</ul>
+<p>Why it matters: an ordinary full backup taken to hand a developer a copy, then deleted, becomes the base of every later differential, which can then no longer be restored. Make <code>COPY_ONLY</code> the rule for ad hoc backups.</p>
+<pre>{% raw %}<code>BACKUP DATABASE SalesDb
+    TO DISK = N'\\BackupServer\SQLBackups\Adhoc\SalesDb_copy_for_dev.bak'
+    WITH COPY_ONLY, CHECKSUM, COMPRESSION;</code>{% endraw %}</pre>
+
+<h3 id="type-file-filegroup">File and filegroup</h3>
+<p>For very large databases, files and filegroups can be backed up and restored individually (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/full-file-backups-sql-server">Full file backups</a>). You can restore only a damaged file and spread the backup work across nights. The cost is "additional administrative complexity" and a real risk: "A media failure can make a complete database unrecoverable if a damaged file lacks a backup." Under the full model you still need log backups spanning all the file backups; under the simple model, read/write files must all be backed up together.</p>
+<pre>{% raw %}<code>BACKUP DATABASE SalesDb
+    FILEGROUP = N'Archive2025'
+    TO DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FG_Archive2025.bak'
+    WITH CHECKSUM;</code>{% endraw %}</pre>
+
+<h3 id="type-partial">Partial</h3>
+<p>A partial backup "resembles a full database backup, but ... does not contain all the filegroups." For a read-write database it contains the primary filegroup, every read-write filegroup and, optionally, chosen read-only files (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/partial-backups-sql-server">Partial backups</a>). They are "designed for use under the simple recovery model" for very large databases with read-only filegroups, can be the base for differential partial backups, and aren't supported by SSMS or the Maintenance Plan Wizard. The syntax uses <code>READ_WRITE_FILEGROUPS</code> (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/backup-transact-sql">BACKUP</a>):</p>
+<pre>{% raw %}<code>-- Back up the primary and every read-write filegroup; the read-only archive
+-- filegroups were backed up once, after they were made read-only.
+BACKUP DATABASE SalesDb
+    READ_WRITE_FILEGROUPS
+    TO DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_PARTIAL.bak'
+    WITH CHECKSUM;</code>{% endraw %}</pre>
+
+<h3 id="type-tail-log">Tail-log</h3>
+<p>A tail-log backup "captures any log records that haven't yet been backed up (the tail of the log), to prevent work loss and to keep the log chain intact" (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/tail-log-backups-sql-server">Tail-log backups</a>). It is not a different file format; it is a log backup taken at the moment you are about to restore, usually with special options:</p>
+<ul>
+  <li>Database <b>online</b> and you are about to restore over it: use <code>WITH NORECOVERY</code>. It leaves the database in the restoring state so nothing changes after the tail is captured.</li>
+  <li>Database <b>offline and failing to start</b>: use <code>WITH NO_TRUNCATE</code>, which the page says is effectively a copy-only log backup.</li>
+  <li>Database <b>damaged</b>: try <code>WITH CONTINUE_AFTER_ERROR</code>. It can succeed only if the log files are undamaged, the database state allows it, and there are no bulk-logged changes. If it can't be taken, transactions committed after the last log backup are lost.</li>
+</ul>
+<p>The <code>BACKUP</code> page adds that a database in the <code>OFFLINE</code> or <code>EMERGENCY</code> state can't be backed up even with <code>NO_TRUNCATE</code>. The full walk-through is in <a href="{{ '/tutorials/2026/12/07/tail-log-backups/' | relative_url }}">Tail-log backups: don't lose the last minutes before a restore</a>.</p>
+<pre>{% raw %}<code>-- SalesDb is online; capture the tail and leave it RESTORING before the restore
+BACKUP LOG SalesDb
+    TO DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_TAIL.trn'
+    WITH NORECOVERY, CHECKSUM;</code>{% endraw %}</pre>
+
+<h2 id="log-chain">The log chain and LSNs</h2>
+<p>Every log record has a <b>log sequence number</b> (LSN). <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/recover-to-a-log-sequence-number-sql-server">Recover to a log sequence number</a> explains that LSNs "are used internally during a RESTORE sequence to track the point in time to which data has been restored," that differential and log backups advance the database "to a later time, which corresponds to a higher LSN," and that LSNs are <code>numeric(25,0)</code> values on which arithmetic "is not meaningful and must not be used." Treat them as positions to compare, not numbers to subtract.</p>
+<p>Each backup records the LSNs it covers. These are the <code>backupset</code> columns (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/backupset-transact-sql">backupset</a>), with the same values under similar names in <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-headeronly-transact-sql"><code>RESTORE HEADERONLY</code></a> output:</p>
+<table><thead><tr><th><code>backupset</code> column</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>first_lsn</code></td><td>The first or oldest log record in the backup set.</td></tr>
+<tr><td><code>last_lsn</code></td><td>The <i>next</i> log record after the backup set.</td></tr>
+<tr><td><code>checkpoint_lsn</code></td><td>The log record where redo must start.</td></tr>
+<tr><td><code>database_backup_lsn</code></td><td>The LSN of the most recent full database backup.</td></tr>
+<tr><td><code>differential_base_lsn</code></td><td>For a differential, the base LSN; changes at or above it are included. NULL for non-differential backups.</td></tr>
+<tr><td><code>begins_log_chain</code></td><td>1 for the first log backup in a continuous chain.</td></tr>
+<tr><td><code>has_bulk_logged_data</code></td><td>1 if the backup contains bulk-logged data.</td></tr>
+</tbody></table>
+<p>From those definitions the chain rules follow:</p>
+<ul>
+  <li><b>Log to log.</b> Because <code>last_lsn</code> is the next record <i>after</i> a backup, an unbroken chain is one where each log backup's <code>first_lsn</code> equals the previous log backup's <code>last_lsn</code>. Any gap means a log backup is missing.</li>
+  <li><b>Differential to full.</b> A differential belongs to the full backup whose <code>first_lsn</code> matches its <code>differential_base_lsn</code>; the <code>RESTORE HEADERONLY</code> page says that for a single-based differential, <code>DifferentialBaseLSN</code> "equals the <code>FirstLSN</code> of the differential base."</li>
+  <li><b>Logs after a data backup.</b> The first log backup to restore after a full or differential is the one whose LSN range contains that backup's <code>last_lsn</code>.</li>
+</ul>
+<p><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/apply-transaction-log-backups-sql-server">Apply transaction log backups</a> states the consequence: "If a transaction log backup in this log chain is lost or damaged, you can restore only transaction logs before the missing transaction log." One missing file in the middle of the day caps your recovery point at the moment before it.</p>
+<p>What changes the chain, from the pages above:</p>
+<ul>
+  <li><b>Switching to SIMPLE and back</b> ends the chain; a new one begins after the switch back, once a data backup exists.</li>
+  <li><b>A log backup file that goes missing</b>, deleted by a clean-up job or written by an ad hoc backup (without <code>COPY_ONLY</code>) to a folder nobody knows. msdb still shows it; the file is gone.</li>
+</ul>
+<p>Full and differential backups don't break the log chain, though an ad hoc full can move the <i>differential</i> base (see <a href="#type-copy-only">Copy-only</a>).</p>
+
+<h2 id="schedule">Designing a schedule from RPO and RTO</h2>
+<p>Two business numbers drive the schedule. The <b>recovery point objective</b> (RPO) is how much data, measured in time, the business can afford to lose. The <b>recovery time objective</b> (RTO) is how long the database may be unavailable while you restore it. Get them per database, from the people who own the data, in writing. "As little as possible" and "as fast as possible" are not objectives.</p>
+
+<h3 id="rpo-drives-log">RPO decides the recovery model and the log interval</h3>
+<ul>
+  <li>If losing everything since last night's backup is acceptable, <code>SIMPLE</code> with a nightly full (and perhaps differentials) can meet it.</li>
+  <li>If it isn't, you need <code>FULL</code> and log backups. Your worst-case loss is roughly the log backup interval, plus the time it takes for the file to reach somewhere safe if the server's own disks are lost. Microsoft's starting point of every 15 to 30 minutes is in <a href="#type-log">Transaction log</a> above; go more frequent when the RPO demands it.</li>
+  <li>A successful tail-log backup can bring loss to zero, but it depends on the log disk surviving. Plan the RPO on the assumption that it might not.</li>
+</ul>
+
+<h3 id="rto-drives-full-diff">RTO decides the full and differential pattern</h3>
+<p>Restore time is the time to copy the full backup back, plus the differential, plus replaying every log backup after it, plus recovery. The levers are:</p>
+<ul>
+  <li><b>Fewer log backups to replay.</b> A differential lets you skip all the log backups between the full and the differential. Daily differentials mean at most one day of logs to replay.</li>
+  <li><b>A smaller, more recent base.</b> Differentials grow until the next full backup, so the gap between fulls caps how large the differential, and its restore, can get.</li>
+  <li><b>Faster restore throughput.</b> Compression, striping and storage close to the restore target; see <a href="#backup-options">Backup options</a>.</li>
+  <li><b>Not needing a restore at all.</b> When the RTO is shorter than any restore could ever be, backups alone can't meet it and the answer is a standby copy: log shipping, an availability group or a failover cluster. Read <a href="{{ '/tutorials/2026/12/07/choosing-an-ha-dr-design/' | relative_url }}">Choosing an HA/DR design</a>. You still need backups for the human-error case, because a replica faithfully copies a bad <code>DELETE</code>.</li>
+</ul>
+
+<h3 id="example-schedule">An example schedule</h3>
+<p>This is a starting point for a typical OLTP database such as <code>SalesDb</code> in <code>FULL</code>, built from the Microsoft example of a weekly full and daily differentials plus the log guidance above. Adjust each line to your own RPO and RTO; it is a design choice, not a Microsoft default.</p>
+<table><thead><tr><th>Backup</th><th>When</th><th>Why</th></tr></thead><tbody>
+<tr><td>Full</td><td>Weekly, in the quietest window</td><td>New differential base; bounds differential growth.</td></tr>
+<tr><td>Differential</td><td>Daily, on the other nights</td><td>At most one day of log backups to replay.</td></tr>
+<tr><td>Log</td><td>Every 15 minutes, around the clock</td><td>Caps data loss and keeps the log truncated.</td></tr>
+<tr><td>Copy to second location</td><td>As each file completes</td><td>Survives the loss of the server and its share.</td></tr>
+<tr><td>Test restore with <code>DBCC CHECKDB</code></td><td>On a schedule, on another server</td><td>The only proof that the chain works.</td></tr>
+</tbody></table>
+<p>Write the expected restore down as a sequence and time it on real hardware. If it misses the RTO, change the schedule, storage or architecture before an outage does it for you. <a href="{{ '/tools/sp-restoreready/' | relative_url }}">sp_RestoreReady</a> reads msdb backup history and reports, for every database, whether it can be restored, to what point, the data-loss exposure in minutes, log chain breaks and a rough restore time. It is a quick way to see whether the schedule you designed is the schedule that is actually running.</p>
+
+<h2 id="backup-options">Backup options</h2>
+<p>All of these are <code>WITH</code> options of the <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/backup-transact-sql">BACKUP</a> statement. One rule from that page applies to every backup: "The <code>BACKUP</code> statement isn't allowed in an explicit or implicit transaction."</p>
+
+<h3 id="opt-checksum">CHECKSUM</h3>
+<p><code>WITH CHECKSUM</code> makes the backup verify each page's checksum and torn-page information, "if enabled and available," and generate a checksum for the whole backup. By default a page checksum error stops the backup (<code>STOP_ON_ERROR</code>); <code>CONTINUE_AFTER_ERROR</code> overrides that, and <code>backupset.is_damaged</code> then records that damage was detected.</p>
+<p>The default needs care. The <code>BACKUP</code> page lists <code>NO_CHECKSUM</code> as the default, and <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/enable-or-disable-backup-checksums-during-backup-or-restore-sql-server">Enable or disable backup checksums</a> qualifies it: no checksum is the default "except for a compressed backup." You can make checksums the instance-wide default with the <a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/backup-checksum-default"><code>backup checksum default</code></a> server option (0, disabled, is the default; the setting takes effect immediately). Specifying <code>CHECKSUM</code> explicitly in every backup job is clearer still, because the job then doesn't depend on a server setting.</p>
+<pre>{% raw %}<code>EXECUTE sp_configure 'backup checksum default', 1;
+RECONFIGURE;</code>{% endraw %}</pre>
+<p>A backup checksum proves the backup matches what was read and that the pages it read had valid checksums. It doesn't prove the database is logically consistent; see <a href="#verifying">Verifying backups</a>.</p>
+
+<h3 id="opt-compression">COMPRESSION</h3>
+<p><code>COMPRESSION</code> and <code>NO_COMPRESSION</code> override the server's <code>backup compression default</code> option; at installation the default is no compression (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/backup-transact-sql">BACKUP</a>). From <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/backup-compression-sql-server">Backup compression</a>:</p>
+<ul>
+  <li>It is supported on the Enterprise, Standard and Developer editions, and every edition of SQL Server 2008 and later can restore a compressed backup.</li>
+  <li>Compressed and uncompressed backups can't coexist in a media set.</li>
+  <li>By default compression "significantly increases CPU usage," which can affect concurrent work; the page suggests Resource Governor to limit it. From SQL Server 2022, integrated offloading and acceleration can take that CPU work away from the server.</li>
+  <li>From <b>SQL Server 2025 (17.x)</b>, the <code>ZSTD</code> algorithm is available, described as "faster and more effective than the previous MS_XPRESS algorithm," either per backup with <code>WITH COMPRESSION (ALGORITHM = ZSTD)</code> or as the default through the <code>backup compression algorithm</code> server option.</li>
+  <li>The compression ratio is <code>backup_size</code> divided by <code>compressed_backup_size</code> in <code>backupset</code>.</li>
+</ul>
+<pre>{% raw %}<code>-- SQL Server 2025 and later
+BACKUP DATABASE SalesDb
+    TO DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL.bak'
+    WITH COMPRESSION (ALGORITHM = ZSTD), CHECKSUM, STATS = 10;</code>{% endraw %}</pre>
+
+<h3 id="opt-encryption">ENCRYPTION</h3>
+<p>Backup encryption protects the file itself, wherever it travels. <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/backup-encryption">Backup encryption</a> lists AES 128, AES 192, AES 256 and Triple DES as the algorithms, and a certificate or an asymmetric key as the encryptor. The prerequisites are a database master key in <code>master</code> and a certificate or asymmetric key there; only asymmetric keys held in Extensible Key Management are supported. SQL Server Express and Web don't support encrypting backups, though they can restore encrypted ones.</p>
+<pre>{% raw %}<code>BACKUP DATABASE SalesDb
+    TO DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL.bak'
+    WITH COMPRESSION,
+         ENCRYPTION (ALGORITHM = AES_256, SERVER CERTIFICATE = BackupEncryptCert),
+         CHECKSUM, STATS = 10;</code>{% endraw %}</pre>
+<p>On restore no encryption options are needed, but the certificate or key must exist on the instance you restore to, and the restoring account needs <code>VIEW DEFINITION</code> on it. The page's caution is the most important sentence in this section: "Without the certificate or asymmetric key, you can't restore the backup, rendering the backup file unusable." Back up the certificate and its private key, store them somewhere other than the backups they protect, and install them on <code>SQLDR01</code> before the day you need it. The same rule applies to databases protected by Transparent Data Encryption (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/restore-a-database-to-a-new-location-sql-server">Restore a database to a new location</a>); see <a href="{{ '/tutorials/2026/12/07/transparent-data-encryption-step-by-step/' | relative_url }}">Transparent Data Encryption step by step</a>.</p>
+
+<h3 id="opt-striping">Striping to multiple files</h3>
+<p>A backup can be written to several devices at once. The <code>BACKUP</code> page allows up to 64 backup devices in the <code>TO</code> clause, and calls the result a stripe set: data is "divided into blocks and distributed in a fixed order." Each device becomes one media family of the media set (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/media-sets-media-families-and-backup-sets-sql-server">Media sets, media families and backup sets</a>).</p>
+<pre>{% raw %}<code>BACKUP DATABASE SalesDb
+    TO DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL_1_of_4.bak',
+       DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL_2_of_4.bak',
+       DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL_3_of_4.bak',
+       DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL_4_of_4.bak'
+    WITH FORMAT, CHECKSUM, COMPRESSION, STATS = 10;</code>{% endraw %}</pre>
+<p>The catch: for any restore from disk, "all the media families must be concurrently mounted," so every stripe is needed. Lose one file and the whole backup is unusable. Name the files so the set is obvious, keep them together in retention and copy jobs, and read <a href="{{ '/tutorials/2026/12/07/restore-a-striped-multi-file-backup/' | relative_url }}">Restoring a striped (multi-file) SQL Server backup</a> before you need to. Also note from the <code>BACKUP</code> page: <code>FORMAT</code> writes a new media header and invalidates what was there, and "formatting any volume of a media set renders the entire media set unusable."</p>
+<p><code>MIRROR TO</code> is a different feature: it writes up to three additional complete copies of the backup at the same time. It is available only in Enterprise edition, and the mirror must have the same number and type of devices as the <code>TO</code> clause.</p>
+
+<h3 id="opt-url">BACKUP TO URL</h3>
+<p><code>TO URL</code> writes the backup straight to Azure Blob Storage or S3-compatible object storage (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/backup-transact-sql">BACKUP</a>). For Azure Blob Storage, <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/sql-server-backup-to-url">SQL Server backup to URL for Azure Blob Storage</a> gives the key facts:</p>
+<ul>
+  <li>For SQL Server 2016 and later, <b>block blobs are preferred</b>. A credential with a Shared Access Signature (SAS) produces block blobs; a credential with the storage account key produces page blobs.</li>
+  <li>A single block blob backup is limited to about 195.3 GB (50,000 blocks of 4 MB). Striping to up to 64 URLs raises the limit to about 12.8 TB. Page blobs are limited to 1 TB.</li>
+  <li>Backing up to several blobs in one operation needs block blobs and a SAS credential.</li>
+  <li>Appending to an existing blob isn't supported; an existing blob can only be overwritten with <code>WITH FORMAT</code>. Backup over HTTP and to premium storage isn't supported.</li>
+  <li>From SQL Server 2025 (17.x) you can back up to URL with a managed identity. Immutable storage isn't supported before SQL Server 2025.</li>
+</ul>
+<pre>{% raw %}<code>-- The credential name is the container URL; the secret is the SAS token
+CREATE CREDENTIAL [https://&lt;storageaccount&gt;.blob.core.windows.net/sqlbackups]
+    WITH IDENTITY = 'SHARED ACCESS SIGNATURE',
+         SECRET   = '&lt;SAS token&gt;';
+
+BACKUP DATABASE SalesDb
+    TO URL = 'https://&lt;storageaccount&gt;.blob.core.windows.net/sqlbackups/SalesDb_FULL_1.bak',
+       URL = 'https://&lt;storageaccount&gt;.blob.core.windows.net/sqlbackups/SalesDb_FULL_2.bak'
+    WITH CHECKSUM, COMPRESSION, STATS = 10;</code>{% endraw %}</pre>
+<p>Treat the SAS token like a password with an expiry date: a backup job that worked yesterday fails the day the token expires.</p>
+
+<h2 id="backup-storage">Where backups live, and who needs access</h2>
+<h3 id="storage-choices">Local disk, network share or URL</h3>
+<table><thead><tr><th>Target</th><th>Strengths</th><th>Risks</th></tr></thead><tbody>
+<tr><td>Local disk on <code>SQLPROD01</code></td><td>Fastest to write; no network dependency.</td><td>Lost with the server. Microsoft recommends a backup disk that is "a different disk than the database data and log disks" so backups survive a data or log disk failure (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/backup-devices-sql-server">Backup devices</a>).</td></tr>
+<tr><td>Network share <code>\\BackupServer\SQLBackups</code></td><td>Off the server; easy for <code>SQLDR01</code> to read; one place to manage retention.</td><td>Network throughput limits backup and restore speed; the share is a single target unless copied onwards.</td></tr>
+<tr><td>URL (Azure Blob or S3-compatible)</td><td>Off site by design; no file share to maintain.</td><td>Depends on network bandwidth and a credential that can expire; restore speed depends on download speed.</td></tr>
+</tbody></table>
+<p>The overview's advice applies to all three: "Place your database backups in a separate physical location or on a separate device from the database files" (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/back-up-and-restore-of-sql-server-databases">Back up and restore of SQL Server databases</a>). A common pattern is to write locally or to the share for speed, then copy each file to a second location quickly enough that the copy lag fits inside the RPO.</p>
+
+<h3 id="storage-permissions">The Database Engine service account needs the rights</h3>
+<p>This is the cause of most "access denied" backup failures. <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/backup-devices-sql-server">Backup devices</a> says: "For SQL Server to access a remote disk file, the SQL Server service account must have access to the network share," with write permission for backups and read permission for restores. And: "As long as the Sqlservr.exe process that is writing the backup has access, it is irrelevant whether the user sending the BACKUP command has access."</p>
+<p>So the account that needs rights on <code>\\BackupServer\SQLBackups</code> is the <b>Database Engine</b> service account of <code>SQLPROD01</code> (write) and of <code>SQLDR01</code> (read), not your own login and not the SQL Server Agent account, even when an Agent job issues the <code>BACKUP</code>. The Agent account, or a proxy, matters only for job steps that run outside the engine, such as a PowerShell step that copies or deletes old files. The <a href="{{ '/guides/sql-server-logins/' | relative_url }}#service-accounts">service accounts section of the logins guide</a> covers which accounts these are and how to find them.</p>
+<p>Two more details from the same page:</p>
+<ul>
+  <li>Use the full UNC name, of the form <code>\\Systemname\ShareName\Path\FileName</code>.</li>
+  <li>Avoid mapped drive letters. When SQL Server runs as a service it "runs in a separate session that has no relation to your login session," so a drive you mapped in your own session isn't visible to it.</li>
+</ul>
+
+<h2 id="restore-sequences">Restore sequences</h2>
+<h3 id="restore-order">The standard sequence</h3>
+<p>Under the full model, <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/complete-database-restores-full-recovery-model">Complete database restores (full recovery model)</a> lists the steps to recover to the point of failure:</p>
+<ol>
+  <li>Back up the tail of the log.</li>
+  <li>Restore the most recent full backup <code>WITH NORECOVERY</code>.</li>
+  <li>If differentials exist, restore the most recent one <code>WITH NORECOVERY</code>.</li>
+  <li>Starting with the first log backup after the backup you just restored, restore the logs in sequence <code>WITH NORECOVERY</code>.</li>
+  <li>Recover the database (<code>RESTORE DATABASE ... WITH RECOVERY</code>), or combine this with the last log restore.</li>
+</ol>
+<pre>{% raw %}<code>USE master;
+-- 1. Tail of the log (database is online; this leaves it RESTORING)
+BACKUP LOG SalesDb
+    TO DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_TAIL.trn'
+    WITH NORECOVERY, CHECKSUM;
+
+-- 2. Full backup
+RESTORE DATABASE SalesDb
+    FROM DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL.bak'
+    WITH NORECOVERY, STATS = 10;
+
+-- 3. Latest differential based on that full backup
+RESTORE DATABASE SalesDb
+    FROM DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_DIFF.bak'
+    WITH NORECOVERY;
+
+-- 4. Each log backup after the differential, in order, then the tail
+RESTORE LOG SalesDb FROM DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_LOG_0915.trn' WITH NORECOVERY;
+RESTORE LOG SalesDb FROM DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_LOG_0930.trn' WITH NORECOVERY;
+RESTORE LOG SalesDb FROM DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_TAIL.trn'     WITH NORECOVERY;
+
+-- 5. Recover
+RESTORE DATABASE SalesDb WITH RECOVERY;</code>{% endraw %}</pre>
+<p><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/apply-transaction-log-backups-sql-server">Apply transaction log backups</a> calls separating step 5 "a best practice." The reason is in the same page: once a database is recovered, "no more transaction log backups can be applied," and recovering too early means starting again from the full backup. Under the simple model the sequence stops after the differential (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/restore-and-recovery-overview-sql-server">Restore and recovery overview</a>).</p>
+<p>The overview also sets a hard limit: a backup "cannot be restored to a SQL Server Database Engine version that is older than the version that created the backup," so the DR server must be on the same version or newer.</p>
+
+<h3 id="restore-recovery-options">NORECOVERY, RECOVERY and STANDBY</h3>
+<p>From <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-arguments-transact-sql">RESTORE arguments</a>:</p>
+<table><thead><tr><th>Option</th><th>What it does</th><th>Database afterwards</th></tr></thead><tbody>
+<tr><td><code>RECOVERY</code></td><td>Rolls back uncommitted transactions. The default if none of the three is given.</td><td>Online. No further backups can be applied.</td></tr>
+<tr><td><code>NORECOVERY</code></td><td>Doesn't roll back uncommitted transactions, so more backups can follow.</td><td>Restoring; not usable.</td></tr>
+<tr><td><code>STANDBY = 'file'</code></td><td>Undoes uncommitted work but saves the undo in a standby file so the effects can be reversed and more logs applied.</td><td>Readable between restores. Not allowed for online restore or when a database upgrade is needed.</td></tr>
+</tbody></table>
+<blockquote><p><b>The default is RECOVERY.</b> A restore statement with no option recovers the database. If you meant to apply more logs, you have to start again from the full backup. Always type <code>NORECOVERY</code> explicitly on every step except the last.</p></blockquote>
+
+<h3 id="restore-stopat">STOPAT: point-in-time restore</h3>
+<p><code>STOPAT</code> restores the database "to the state it was in as of the date and time specified"; only log records written before that time are applied (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-arguments-transact-sql">RESTORE arguments</a>). <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/restore-a-sql-server-database-to-a-point-in-time-full-recovery-model">Restore to a point in time</a> says to specify the target time "for each backup you restore" so you can't go past it, and that every <code>RESTORE LOG</code> in the sequence must carry "an identical STOPAT clause." Its recommendations include using <code>STANDBY</code> to find an unknown point in time: restore a little at a time, read the data, and continue.</p>
+<pre>{% raw %}<code>-- The bad DELETE ran at 14:32; restore a copy as it was at 14:31
+RESTORE DATABASE SalesDb_Recovered
+    FROM DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL.bak'
+    WITH NORECOVERY,
+         MOVE N'SalesDb'     TO N'D:\SQLData\SalesDb_Recovered.mdf',
+         MOVE N'SalesDb_log' TO N'L:\SQLLogs\SalesDb_Recovered_log.ldf';
+
+RESTORE LOG SalesDb_Recovered
+    FROM DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_LOG_1430.trn'
+    WITH NORECOVERY, STOPAT = N'2026-12-08T14:31:00';
+
+RESTORE LOG SalesDb_Recovered
+    FROM DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_LOG_1445.trn'
+    WITH RECOVERY, STOPAT = N'2026-12-08T14:31:00';</code>{% endraw %}</pre>
+<p>Restoring to a new name lets you copy the lost rows back without rolling everyone else's work back. Point-in-time restore needs <code>FULL</code> (or <code>BULK_LOGGED</code> with no bulk-logged changes in the relevant log backup) and an unbroken log chain up to the target time. <code>STOPATMARK</code> and <code>STOPBEFOREMARK</code> do the same for a named transaction mark or an LSN (<code>'lsn:...'</code>) instead of a time (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/recover-to-a-log-sequence-number-sql-server">Recover to a log sequence number</a>). The full scenario is in <a href="{{ '/tutorials/2026/12/07/point-in-time-restore/' | relative_url }}">Point-in-time restore in SQL Server, step by step</a>.</p>
+
+<h3 id="restore-move-replace">MOVE and REPLACE</h3>
+<p><b><code>MOVE</code></b> restores a data or log file, named by its logical name in the backup, to a new physical path (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-arguments-transact-sql">RESTORE arguments</a>). You need it whenever the target server's drives differ from the source, which is almost always on a DR or test server. Get the logical names first with <code>RESTORE FILELISTONLY</code>, as the <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/restore-a-database-to-a-new-location-sql-server">Restore a database to a new location</a> example does.</p>
+<p><b><code>REPLACE</code></b> turns off safety checks, so read exactly what it skips. Without it, <code>RESTORE</code> refuses to restore over an existing database whose name differs from the name recorded in the backup, and refuses to overwrite files it can't verify as belonging to the database being restored. With it, "the existing database is deleted." And "<code>REPLACE</code> also overrides the requirement that you back up the tail of the log before restoring the database." That last part is the dangerous one: <code>WITH REPLACE</code> on a production database silently throws away every transaction since the last log backup. Take the tail-log backup first, and use <code>REPLACE</code> only when you mean to discard the existing database.</p>
+<p>On a different server, logins and other server-level objects don't travel inside the backup. <a href="{{ '/tutorials/2026/12/07/restore-to-a-different-server-and-paths/' | relative_url }}">Restoring a SQL Server database to a different server and file paths</a> covers <code>FILELISTONLY</code>, <code>MOVE</code> and the clean-up afterwards.</p>
+
+<h3 id="restore-permissions">Permissions and safety</h3>
+<p>If the database doesn't exist, <code>RESTORE</code> needs <code>CREATE DATABASE</code> permission. If it exists, restore permission defaults to <code>sysadmin</code> and <code>dbcreator</code> members and the database owner. Members of <code>db_owner</code> do <i>not</i> have it, because role membership can't be checked when the database is damaged (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/restore-a-database-to-a-new-location-sql-server">Restore a database to a new location</a>).</p>
+
+<h3 id="restore-many">Restoring many databases</h3>
+<p>Hand-written restore scripts for twenty databases are where mistakes happen: a missing stripe, a log out of order, a forgotten <code>NORECOVERY</code>. The site's <a href="{{ '/tools/restore-job-generator/' | relative_url }}">Restore Job Generator</a> (<code>usp_GenerateRestoreJobs</code>, SQL Server 2017 and later) reads the source server's backup history and builds one SQL Server Agent job on the target that restores a list of databases, from the latest full backup, as current as the log backups allow, or to a point in time, with the <code>MOVE</code> clauses built from each backup's file list and a final step that checks every restore worked. <a href="{{ '/tutorials/2026/12/08/migrate-databases-with-the-restore-job-generator/' | relative_url }}">Migrate SQL Server databases with near-zero downtime</a> shows the seed-with-<code>NORECOVERY</code>, cut-over-later pattern it supports.</p>
+
+<h2 id="verifying">Verifying backups</h2>
+<p>Each check below catches something the one before misses, and only the last proves a restore works. The tutorial <a href="{{ '/tutorials/2026/12/07/verify-backups-checksum-verifyonly/' | relative_url }}">Verifying SQL Server backups with CHECKSUM and RESTORE VERIFYONLY</a> works through each rung with examples.</p>
+
+<h3 id="verify-verifyonly">RESTORE VERIFYONLY</h3>
+<p><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-verifyonly-transact-sql"><code>RESTORE VERIFYONLY</code></a> checks that the backup set is complete and all volumes are readable, checks some page header fields such as the page ID, verifies the checksum if the backup has one, and checks for enough space on the destination. It "does not attempt to verify the structure of the data contained in the backup volumes." Add <code>WITH CHECKSUM</code> so it fails if the backup was taken without checksums, rather than passing quietly (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-arguments-transact-sql">RESTORE arguments</a>).</p>
+<pre>{% raw %}<code>RESTORE VERIFYONLY
+    FROM DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL_1_of_4.bak',
+         DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL_2_of_4.bak',
+         DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL_3_of_4.bak',
+         DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL_4_of_4.bak'
+    WITH CHECKSUM;</code>{% endraw %}</pre>
+
+<h3 id="verify-headeronly">HEADERONLY, FILELISTONLY and LABELONLY</h3>
+<p>These read a backup file without restoring it. From <a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/backup-history-and-header-information-sql-server">Backup history and header information</a>:</p>
+<table><thead><tr><th>Statement</th><th>Returns</th><th>Use it to</th></tr></thead><tbody>
+<tr><td><code>RESTORE HEADERONLY</code></td><td>The header of every backup set on the device.</td><td>See backup type, dates, LSNs, <code>IsCopyOnly</code>, <code>HasBackupChecksums</code>, <code>Compressed</code> and the <code>Position</code> to pass as <code>FILE =</code>.</td></tr>
+<tr><td><code>RESTORE FILELISTONLY</code></td><td>The database and log files in the backup set.</td><td>Get logical names and sizes for <code>MOVE</code>.</td></tr>
+<tr><td><code>RESTORE LABELONLY</code></td><td>Information about the backup media.</td><td>Check which media set and family a file belongs to.</td></tr>
+</tbody></table>
+<p>These statements, and <code>VERIFYONLY</code>, need <code>CREATE DATABASE</code> permission. When several backups were appended to one file (the default <code>NOINIT</code> behaviour), <code>FILE = n</code> picks one in a restore; it defaults to 1 (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-arguments-transact-sql">RESTORE arguments</a>).</p>
+<pre>{% raw %}<code>RESTORE HEADERONLY   FROM DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL.bak';
+RESTORE FILELISTONLY FROM DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL.bak';
+RESTORE LABELONLY    FROM DISK = N'\\BackupServer\SQLBackups\SalesDb\SalesDb_FULL.bak';</code>{% endraw %}</pre>
+
+<h3 id="verify-test-restore">Test restores and DBCC CHECKDB</h3>
+<p>The top rung is the one Microsoft insists on: restore a copy on a test system, then "run <code>DBCC CHECKDB</code> against the database to confirm the backup media isn't damaged," and do it for "every type of backup that you intend to use" (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/back-up-and-restore-of-sql-server-databases">Back up and restore of SQL Server databases</a>). In practice: a scheduled job on <code>SQLDR01</code> that restores the latest full, differential and logs of each important database, runs <code>DBCC CHECKDB</code>, records the duration (your measured restore time) and drops the copy. A failure is an incident, not a warning. For what to do when <code>CHECKDB</code> reports errors, see <a href="{{ '/tutorials/2026/12/07/dbcc-checkdb-and-handling-corruption/' | relative_url }}">DBCC CHECKDB and handling corruption</a>.</p>
+<pre>{% raw %}<code>-- On SQLDR01, after restoring SalesDb as SalesDb_Verify WITH RECOVERY
+DBCC CHECKDB (SalesDb_Verify);</code>{% endraw %}</pre>
+
+<h2 id="msdb-history">msdb backup history and audit queries</h2>
+<p>Every backup and restore is recorded in <code>msdb</code>, in these tables (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/backup-history-and-header-information-sql-server">Backup history and header information</a>):</p>
+<table><thead><tr><th>Table</th><th>One row per</th></tr></thead><tbody>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/backupset-transact-sql"><code>backupset</code></a></td><td>Backup set: type, dates, LSNs, sizes, flags.</td></tr>
+<tr><td><code>backupmediaset</code></td><td>Media set.</td></tr>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/backupmediafamily-transact-sql"><code>backupmediafamily</code></a></td><td>Media family (one per stripe; a separate row for each mirror). Holds <code>physical_device_name</code>.</td></tr>
+<tr><td><code>backupfile</code>, <code>backupfilegroup</code></td><td>Data or log file, and filegroup, in a backup set.</td></tr>
+<tr><td><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/restorehistory-transact-sql"><code>restorehistory</code></a></td><td>Restore operation.</td></tr>
+<tr><td><code>restorefile</code>, <code>restorefilegroup</code></td><td>Restored file and filegroup.</td></tr>
+</tbody></table>
+<p>Join <code>backupset</code> to <code>backupmediafamily</code> on <code>media_set_id</code>; a striped backup has one row per file, numbered by <code>family_sequence_number</code>, and <code>device_type</code> 2 is disk, 7 a virtual device and 9 Azure Storage. Two cautions from the <code>backupmediafamily</code> page: <code>physical_device_name</code> is shared between backup and restore history, so it "can't be used to see the restore path used," and history describes what was written, not what still exists. A file deleted by a retention script still has its row.</p>
+<p>Each query below reads <code>msdb</code> and <code>sys.databases</code> only and changes nothing. Column names and code values come from the Microsoft Learn pages linked above.</p>
+
+<h3 id="q-last-backup">Last backup of each type per database</h3>
+<p><b>What to look for:</b> NULL in <code>last_full</code> (never backed up on this instance); full backups older than your schedule; <code>FULL</code> or <code>BULK_LOGGED</code> databases with no <code>last_log</code>. Copy-only backups are excluded because they are not part of the regular sequence.</p>
+<pre>{% raw %}<code>SELECT d.name                AS database_name,
+       d.recovery_model_desc,
+       d.state_desc,
+       MAX(CASE WHEN b.type = 'D' THEN b.backup_finish_date END) AS last_full,
+       MAX(CASE WHEN b.type = 'I' THEN b.backup_finish_date END) AS last_differential,
+       MAX(CASE WHEN b.type = 'L' THEN b.backup_finish_date END) AS last_log
+FROM sys.databases AS d
+LEFT JOIN msdb.dbo.backupset AS b
+       ON b.database_name = d.name
+      AND b.is_copy_only = 0
+WHERE d.name &lt;&gt; N'tempdb'
+  AND d.source_database_id IS NULL          -- exclude database snapshots
+GROUP BY d.name, d.recovery_model_desc, d.state_desc
+ORDER BY last_full, d.name;</code>{% endraw %}</pre>
+
+<h3 id="q-no-log-backup">FULL or BULK_LOGGED databases with no recent log backup</h3>
+<p><b>What to look for:</b> any row. Each one is a database whose log is growing unprotected and whose recovery point is older than your RPO. Set <code>@MaxMinutes</code> to your log interval plus some slack. <code>recovery_model</code> 1 is <code>FULL</code> and 2 is <code>BULK_LOGGED</code>; <code>state</code> 0 is <code>ONLINE</code> (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-databases-transact-sql">sys.databases</a>).</p>
+<pre>{% raw %}<code>DECLARE @MaxMinutes int = 60;
+
+SELECT d.name AS database_name,
+       d.recovery_model_desc,
+       d.log_reuse_wait_desc,
+       lb.last_log_backup,
+       DATEDIFF(MINUTE, lb.last_log_backup, GETDATE()) AS minutes_since_log_backup
+FROM sys.databases AS d
+OUTER APPLY (SELECT MAX(b.backup_finish_date) AS last_log_backup
+             FROM msdb.dbo.backupset AS b
+             WHERE b.database_name = d.name
+               AND b.type = 'L') AS lb
+WHERE d.recovery_model IN (1, 2)            -- FULL, BULK_LOGGED
+  AND d.state = 0                           -- ONLINE
+  AND d.source_database_id IS NULL
+  AND (lb.last_log_backup IS NULL
+       OR lb.last_log_backup &lt; DATEADD(MINUTE, -@MaxMinutes, GETDATE()))
+ORDER BY lb.last_log_backup, d.name;</code>{% endraw %}</pre>
+
+<h3 id="q-chain">Backup chain for one database</h3>
+<p><b>What to look for:</b> <code>log_gap = 1</code> (a log backup's <code>first_lsn</code> does not match the previous log backup's <code>last_lsn</code>, so a log backup is missing from history); <code>begins_log_chain = 1</code> rows you can't explain (a switch to <code>SIMPLE</code> and back); differentials whose <code>differential_base_lsn</code> matches no full backup in the list; and stripes where <code>stripe_count</code> doesn't equal the number of files you can actually find.</p>
+<pre>{% raw %}<code>DECLARE @DatabaseName sysname = N'SalesDb',
+        @Since        datetime = DATEADD(DAY, -8, GETDATE());
+
+WITH chain AS (
+    SELECT b.backup_set_id,
+           b.type,
+           b.backup_start_date,
+           b.backup_finish_date,
+           b.first_lsn,
+           b.last_lsn,
+           b.database_backup_lsn,
+           b.differential_base_lsn,
+           b.begins_log_chain,
+           b.has_bulk_logged_data,
+           b.has_backup_checksums,
+           b.is_damaged,
+           b.recovery_model,
+           LAG(b.last_lsn) OVER (PARTITION BY b.type
+                                 ORDER BY b.backup_start_date) AS prev_log_last_lsn
+    FROM msdb.dbo.backupset AS b
+    WHERE b.database_name = @DatabaseName
+      AND b.is_copy_only = 0
+      AND b.backup_start_date &gt;= @Since
+)
+SELECT c.backup_start_date,
+       c.backup_finish_date,
+       CASE c.type WHEN 'D' THEN 'Full' WHEN 'I' THEN 'Differential' WHEN 'L' THEN 'Log'
+                   WHEN 'F' THEN 'File/filegroup' WHEN 'P' THEN 'Partial' ELSE c.type END AS backup_type,
+       c.first_lsn,
+       c.last_lsn,
+       c.database_backup_lsn,
+       c.differential_base_lsn,
+       c.begins_log_chain,
+       CASE WHEN c.type = 'L'
+             AND c.prev_log_last_lsn IS NOT NULL
+             AND c.first_lsn &lt;&gt; c.prev_log_last_lsn
+            THEN 1 ELSE 0 END AS log_gap,
+       c.has_bulk_logged_data,
+       c.has_backup_checksums,
+       c.is_damaged,
+       c.recovery_model,
+       f.stripe_count,
+       f.first_file
+FROM chain AS c
+CROSS APPLY (SELECT COUNT(*) AS stripe_count,
+                    MIN(mf.physical_device_name) AS first_file
+             FROM msdb.dbo.backupset AS bs
+             JOIN msdb.dbo.backupmediafamily AS mf
+               ON mf.media_set_id = bs.media_set_id
+              AND mf.mirror = 0
+             WHERE bs.backup_set_id = c.backup_set_id) AS f
+ORDER BY c.backup_start_date;</code>{% endraw %}</pre>
+<p>A gap at the start of the window is expected: the first log backup has no predecessor inside <code>@Since</code>. Widen the window if you need to see further back. To list every file of a striped backup, join <code>backupmediafamily</code> on <code>media_set_id</code> without aggregating and order by <code>family_sequence_number</code>. For a ready-made version that also works out the restore sequence and the recoverable point, use <a href="{{ '/tools/sp-restoreready/' | relative_url }}">sp_RestoreReady</a> with <code>@DatabaseName</code>. Note that it reads history only and, as its page says, cannot tell whether a file has been deleted or moved.</p>
+
+<h3 id="q-backup-options">Backups taken without checksum, compression or encryption</h3>
+<p><b>What to look for:</b> production backups with <code>has_backup_checksums = 0</code>; any <code>is_damaged = 1</code>; uncompressed backups where you expected compression (ratio near 1); <code>key_algorithm</code> showing no encryption where your policy requires it. <code>encryptor_type</code> is NULL for unencrypted backups.</p>
+<pre>{% raw %}<code>SELECT b.database_name,
+       b.type,
+       b.backup_finish_date,
+       b.has_backup_checksums,
+       b.is_damaged,
+       b.is_copy_only,
+       CAST(b.backup_size / NULLIF(b.compressed_backup_size, 0) AS decimal(9, 2)) AS compression_ratio,
+       b.key_algorithm,
+       b.encryptor_type,
+       b.server_name
+FROM msdb.dbo.backupset AS b
+WHERE b.backup_finish_date &gt;= DATEADD(DAY, -7, GETDATE())
+  AND (b.has_backup_checksums = 0
+       OR b.is_damaged = 1
+       OR b.encryptor_type IS NULL)
+ORDER BY b.database_name, b.backup_finish_date;</code>{% endraw %}</pre>
+
+<h3 id="q-restore-history">Restore history</h3>
+<p><b>What to look for:</b> restores on production that nobody announced; <code>replace = 1</code> on a production database; and, on your test server, the absence of recent rows, which means test restores have stopped. <code>restore_type</code> codes are D database, F file, G filegroup, I differential, L log and V verifyonly; <code>recovery</code> is 1 for <code>RECOVERY</code> and 0 for <code>NORECOVERY</code> (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/restorehistory-transact-sql">restorehistory</a>).</p>
+<pre>{% raw %}<code>SELECT rh.restore_date,
+       rh.destination_database_name,
+       rh.user_name,
+       rh.restore_type,
+       rh.replace,
+       rh.recovery,
+       rh.stop_at,
+       bs.database_name      AS source_database,
+       bs.server_name        AS source_server,
+       bs.type               AS source_backup_type,
+       bs.backup_finish_date AS source_backup_taken
+FROM msdb.dbo.restorehistory AS rh
+JOIN msdb.dbo.backupset      AS bs ON bs.backup_set_id = rh.backup_set_id
+WHERE rh.restore_date &gt;= DATEADD(DAY, -30, GETDATE())
+ORDER BY rh.restore_date DESC;</code>{% endraw %}</pre>
+
+<h3 id="history-cleanup">Keeping msdb history under control</h3>
+<p>Microsoft recommends that you "periodically execute <code>sp_delete_backuphistory</code>," run from <code>msdb</code>, which deletes entries for backup sets older than <code>@oldest_date</code> from all eight history tables. The backup files themselves are not touched (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-delete-backuphistory-transact-sql">sp_delete_backuphistory</a>). Keep at least as much history as your oldest restorable backup, so the chain queries above and any restore tooling can still see every file you might need.</p>
+<pre>{% raw %}<code>USE msdb;
+DECLARE @oldest datetime = DATEADD(DAY, -60, GETDATE());
+EXECUTE dbo.sp_delete_backuphistory @oldest_date = @oldest;</code>{% endraw %}</pre>
+
+<h2 id="checklist">Checklist</h2>
+<table><thead><tr><th>Area</th><th>Check</th></tr></thead><tbody>
+<tr><td>Objectives</td><td>Each database has a written RPO and RTO, agreed with its owner.</td></tr>
+<tr><td>Recovery model</td><td>Matches the RPO. No <code>FULL</code> database without log backups. <code>BULK_LOGGED</code> used only around known bulk operations.</td></tr>
+<tr><td>Schedule</td><td>Full, differential and log frequencies derived from RPO and RTO, not copied from another server.</td></tr>
+<tr><td>Log chain</td><td>No unexplained gaps or new chains in the last week. Ad hoc backups use <code>COPY_ONLY</code>.</td></tr>
+<tr><td>Options</td><td><code>CHECKSUM</code> on every backup (explicitly, or through <code>backup checksum default</code>). Compression where CPU allows. Encryption where policy requires it.</td></tr>
+<tr><td>Keys</td><td>Backup encryption and TDE certificates backed up, stored apart from the backups, and installed on the DR server.</td></tr>
+<tr><td>Storage</td><td>Backups on a different disk from data and log, copied off the server within the RPO. UNC paths, not mapped drives.</td></tr>
+<tr><td>Permissions</td><td>The Database Engine service account of each server has write (backup) or read (restore) rights on the share. SAS tokens have a tracked expiry date.</td></tr>
+<tr><td>Stripes</td><td>Striped sets named clearly and kept together by retention and copy jobs.</td></tr>
+<tr><td>Versions</td><td>The DR and test servers run the same SQL Server version as production or newer.</td></tr>
+<tr><td>Restore scripts</td><td><code>NORECOVERY</code> typed explicitly on every step but the last. <code>REPLACE</code> only after a tail-log backup, or when the data is meant to be discarded.</td></tr>
+<tr><td>Verification</td><td>Scheduled test restores with <code>DBCC CHECKDB</code>, covering every backup type in use. Measured restore time compared with the RTO.</td></tr>
+<tr><td>Monitoring</td><td>Alerts for missing full and log backups, based on msdb history, and for failed backup jobs.</td></tr>
+<tr><td>History</td><td><code>sp_delete_backuphistory</code> scheduled, keeping at least as long as backup retention.</td></tr>
+</tbody></table>
+
+<h2 id="sources">Sources</h2>
+<p>All pages on Microsoft Learn, read on 8 December 2026.</p>
+<ul>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/back-up-and-restore-of-sql-server-databases">Back up and restore of SQL Server databases</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/recovery-models-sql-server">Recovery models (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/view-or-change-the-recovery-model-of-a-database-sql-server">Set database recovery model</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/logs/the-transaction-log-sql-server">The transaction log (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/transaction-log-backups-sql-server">Transaction log backups (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/create-a-differential-database-backup-sql-server">Create a differential database backup</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/copy-only-backups-sql-server">Copy-only backups</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/full-file-backups-sql-server">Full file backups (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/partial-backups-sql-server">Partial backups (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/tail-log-backups-sql-server">Tail-log backups (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/backup-transact-sql">BACKUP (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/enable-or-disable-backup-checksums-during-backup-or-restore-sql-server">Enable or disable backup checksums during backup or restore</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/backup-checksum-default">Server configuration: backup checksum default</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/backup-compression-sql-server">Backup compression (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/backup-encryption">Backup encryption</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/media-sets-media-families-and-backup-sets-sql-server">Media sets, media families, and backup sets (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/sql-server-backup-to-url">SQL Server backup to URL for Azure Blob Storage</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/backup-devices-sql-server">Backup devices (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/restore-and-recovery-overview-sql-server">Restore and recovery overview (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/complete-database-restores-full-recovery-model">Complete database restores (full recovery model)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/apply-transaction-log-backups-sql-server">Apply transaction log backups (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/restore-a-sql-server-database-to-a-point-in-time-full-recovery-model">Restore a SQL Server database to a point in time (full recovery model)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/recover-to-a-log-sequence-number-sql-server">Recover to a log sequence number (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/restore-a-database-to-a-new-location-sql-server">Restore a database to a new location (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-arguments-transact-sql">RESTORE arguments (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-verifyonly-transact-sql">RESTORE VERIFYONLY (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-headeronly-transact-sql">RESTORE HEADERONLY (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/backup-restore/backup-history-and-header-information-sql-server">Backup history and header information (SQL Server)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/backupset-transact-sql">backupset (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/backupmediafamily-transact-sql">backupmediafamily (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-tables/restorehistory-transact-sql">restorehistory (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-delete-backuphistory-transact-sql">sp_delete_backuphistory (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-databases-transact-sql">sys.databases (Transact-SQL)</a></li>
+</ul>
