@@ -5,6 +5,18 @@ description: A one-page record of what was decided, why, and what was given up. 
 level: Intermediate
 versions: Not version-specific
 tags: [architecture, documentation, decision-record, adr, career]
+quick:
+  points:
+    - 'An architecture decision record is one page: what was decided, in what situation, and what it cost.'
+    - 'Write one when a decision is hard to reverse, affects more than one team, or will be questioned later. Not for routine choices such as an index.'
+    - 'Use five sections: Context, Decision, Options considered, Consequences, Review. The title states the decision, not the topic.'
+    - 'Record rejected options with the reason, and include the bad consequences. Naming what you gave up is what makes it credible.'
+    - 'Never edit an accepted record to change the decision. Write a new one and mark the old one superseded.'
+  links:
+    - text: 'The template'
+      to: '#the-template'
+    - text: 'A complete example'
+      to: '#a-complete-example'
 ---
 
 Every environment has a decision nobody can explain. Why is this database on its own server? Why log shipping and not an availability group? The person who knew has left, so the choice is either treated as untouchable or undone without knowing what it protected.

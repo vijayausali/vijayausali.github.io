@@ -7,6 +7,22 @@ description: How to run integrity checks on a schedule that fits your database s
 level: Intermediate
 versions: SQL Server 2016 SP2 and later
 tags: [integrity, corruption, checkdb, restore, sql-server]
+quick:
+  points:
+    - 'Corruption usually comes from storage, stays silent until the page is read, and is copied into every backup. `DBCC CHECKDB` is how you find it.'
+    - 'Run it at least weekly. No output means the database is clean.'
+  command: |
+    DBCC CHECKDB (N'SalesDb') WITH NO_INFOMSGS, ALL_ERRORMSGS;
+  lang: sql
+  then:
+    - 'Make sure every database uses `PAGE_VERIFY CHECKSUM`, so a damaged page is detected the moment it is read.'
+    - 'When it reports errors, save the output and look at what is damaged. A nonclustered index can be re-created. Data pages need a page or full restore.'
+    - '`REPAIR_ALLOW_DATA_LOSS` is the last resort, only when no backup can be used.'
+  links:
+    - text: 'When CHECKDB reports errors'
+      to: '#when-checkdb-reports-errors'
+    - text: 'Know when each database was last checked'
+      to: '#know-when-each-database-was-last-checked'
 ---
 
 A backup protects you only if what it contains is sound. `DBCC CHECKDB` is how you find out, and it is the one maintenance task that cannot be skipped: corruption usually comes from the storage layer, stays silent until the damaged page is read, and is copied faithfully into every backup you take in the meantime.

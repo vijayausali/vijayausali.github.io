@@ -5,6 +5,25 @@ description: A step-by-step checklist for moving to SQL Server 2025, covering su
 level: Intermediate
 versions: Upgrading from SQL Server 2014 SP3 through 2022 to SQL Server 2025 (17.x)
 tags: [sql-server, upgrade, sql-server-2025, compatibility-level, query-store]
+quick:
+  points:
+    - 'Most failed upgrades fail for three reasons: a change not checked beforehand, the compatibility level raised on upgrade night, or no decision on how to go back.'
+    - 'Go through the five documented breaking changes for SQL Server 2025, including linked servers and full-text indexes.'
+    - 'Turn on Query Store on the old version for at least one full business cycle, so you have plans and timings to compare against.'
+  command: |
+    ALTER DATABASE [SalesDb]
+    SET QUERY_STORE = ON (OPERATION_MODE = READ_WRITE, QUERY_CAPTURE_MODE = AUTO, MAX_STORAGE_SIZE_MB = 2048);
+  lang: sql
+  then:
+    - 'Do not raise the compatibility level in the same change as the upgrade. Raise it to 170 later, with Query Store watching for regressions.'
+    - 'A database upgraded on SQL Server 2025 cannot be restored on an earlier version. Agree the rollback method and point of no return before the night.'
+  links:
+    - text: 'Check the documented breaking changes'
+      to: '#check-the-documented-breaking-changes'
+    - text: 'Raise the compatibility level with Query Store watching'
+      to: '#raise-the-compatibility-level-with-query-store-watching'
+    - text: 'Know what rollback means'
+      to: '#know-what-rollback-means'
 ---
 
 Most failed upgrades fail for one of three reasons: something the new version changed was not checked beforehand, the compatibility level was raised on the same night as the upgrade, or nobody had decided how to go back. This checklist takes those in order. At the end you will have a sequence you can turn into a runbook.

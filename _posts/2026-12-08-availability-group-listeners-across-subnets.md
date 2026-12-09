@@ -7,6 +7,21 @@ description: How a multi-subnet availability group listener works, the T-SQL to 
 level: Intermediate
 versions: SQL Server 2016 and later on Windows Server Failover Clustering
 tags: [network, availability-groups, high-availability, sql-server, dns, listener]
+quick:
+  points:
+    - 'Slow reconnects after a cross-subnet failover come from how the listener''s addresses are published in DNS and how the client driver uses them.'
+    - 'Set `MultiSubnetFailover=True` in every connection string. The driver then tries all listener addresses in parallel instead of one after another.'
+  command: |
+    Server=tcp:SalesAG-L,1433;Database=SalesDb;Integrated Security=SSPI;MultiSubnetFailover=True
+  lang: text
+  then:
+    - 'Microsoft.Data.SqlClient supports it, but its default is still `false`. SQL Native Client 11.0 OLE DB does not support it.'
+    - 'For clients that cannot use it, set `RegisterAllProvidersIP` to 0 and lower `HostRecordTTL`. The change drops every listener connection, so use a maintenance window.'
+  links:
+    - text: 'Clients that cannot use MultiSubnetFailover'
+      to: '#decide-what-to-do-for-clients-that-cannot-use-it'
+    - text: 'Check the listener and its addresses'
+      to: '#check-the-listener-and-its-addresses'
 ---
 
 When availability group replicas sit in different subnets, failover works but reconnecting can be slow: some clients time out, others keep a stale DNS answer for minutes. The cause is how the listener's addresses are published in DNS and how the client driver uses them. By the end you will have a listener with one address per subnet, a query to check it, connection strings that reconnect quickly, and a clear choice for clients that cannot be changed.

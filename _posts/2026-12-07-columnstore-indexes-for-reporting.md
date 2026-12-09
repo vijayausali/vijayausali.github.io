@@ -7,6 +7,30 @@ description: What a columnstore index is, why it makes aggregate queries many ti
 level: Intermediate
 versions: SQL Server 2016 SP1 and later (all editions)
 tags: [performance, columnstore, reporting, analytics, indexes, sql-server]
+quick:
+  points:
+    - 'A columnstore index stores a table by column instead of by row. For scans and aggregates over many rows it is commonly tenfold faster or more.'
+    - 'Use a clustered columnstore for fact tables. Use a nonclustered columnstore on the reporting columns of a busy transactional table.'
+    - 'Not for point lookups or tables updated row by row all day. Load in batches of 102,400 rows or more.'
+    - 'Check rowgroup health. Many small rowgroups or a high `deleted_pct` mean it needs a reorganize.'
+  command: |
+    SELECT OBJECT_NAME(object_id) AS table_name, partition_number, row_group_id, state_desc,
+           total_rows, deleted_rows,
+           CAST(100.0 * deleted_rows / NULLIF(total_rows, 0) AS decimal(5,1)) AS deleted_pct,
+           trim_reason_desc
+    FROM sys.dm_db_column_store_row_group_physical_stats
+    WHERE object_id = OBJECT_ID(N'dbo.SalesFact')
+    ORDER BY partition_number, row_group_id;
+  lang: sql
+  then:
+    - '`REORGANIZE` is online and is the normal maintenance for columnstore. A full `REBUILD` is rarely needed.'
+  links:
+    - text: 'The two types'
+      to: '#the-two-types'
+    - text: 'Loading data well'
+      to: '#loading-data-well'
+    - text: 'Check its health'
+      to: '#check-its-health'
 ---
 
 A report that sums a year of sales from a billion-row table should not take ten minutes. With the usual rowstore indexes it often does, because the engine reads every column of every row to add up one of them. A columnstore index stores the table by column instead of by row, and for this kind of query the difference is commonly tenfold or more, with the data taking a fraction of the space.

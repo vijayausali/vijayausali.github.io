@@ -7,6 +7,30 @@ description: Table partitioning is a data management feature first and a perform
 level: Advanced
 versions: SQL Server 2016 SP1 and later (all editions)
 tags: [architecture, partitioning, large-tables, maintenance, sql-server]
+quick:
+  points:
+    - 'Partitioning is a data management feature first. Its best use is deleting or archiving old data quickly, not making queries faster.'
+    - 'Queries get faster only when they filter on the partitioning column. If the complaint is slow queries, look at indexes and plans first.'
+    - 'Run this to see each partition with its boundary, row count, size and compression.'
+  command: |
+    SELECT p.partition_number, prv.value AS boundary, p.rows,
+           au.total_pages * 8 / 1024 AS size_mb, p.data_compression_desc
+    FROM sys.partitions AS p
+    JOIN sys.indexes AS i ON i.object_id = p.object_id AND i.index_id = p.index_id
+    JOIN sys.allocation_units AS au ON au.container_id = p.hobt_id
+    JOIN sys.partition_schemes AS ps ON ps.data_space_id = i.data_space_id
+    LEFT JOIN sys.partition_range_values AS prv
+           ON prv.function_id = ps.function_id AND prv.boundary_id = p.partition_number - 1
+    WHERE p.object_id = OBJECT_ID(N'dbo.Orders') AND i.index_id IN (0, 1)
+    ORDER BY p.partition_number;
+  lang: sql
+  then:
+    - 'Only ever split or merge empty partitions. Keep an empty partition at each end and automate the monthly split with a job that fails loudly.'
+  links:
+    - text: 'The sliding window'
+      to: '#the-sliding-window'
+    - text: 'Should you partition? A short test'
+      to: '#should-you-partition-a-short-test'
 ---
 
 Partitioning splits one table into pieces by the value of a column, usually a date, while queries still see a single table. It is often requested as a way to "make the big table faster". Sometimes it does. More often its real value is elsewhere: removing a year of data in milliseconds, loading without blocking, and maintaining only the part that changed.

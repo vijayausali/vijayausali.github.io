@@ -7,6 +7,34 @@ description: Read sys.dm_os_wait_stats, filter out harmless waits, and map the m
 level: Intermediate
 versions: SQL Server 2016 and later, Azure SQL
 tags: [performance, waits, troubleshooting]
+quick:
+  points:
+    - 'Wait statistics show where server time goes. They are the best first step when someone says the server is slow without saying which query.'
+    - '`sys.dm_os_wait_stats` is cumulative since the last restart, so take two snapshots and compare a known busy window.'
+  command: |
+    SELECT wait_type, wait_time_ms, waiting_tasks_count
+    INTO #waits_before
+    FROM sys.dm_os_wait_stats;
+
+    WAITFOR DELAY '00:10:00';   -- capture ten minutes of activity
+
+    SELECT a.wait_type,
+           a.wait_time_ms - b.wait_time_ms AS wait_ms_delta,
+           a.waiting_tasks_count - b.waiting_tasks_count AS waits_delta
+    FROM sys.dm_os_wait_stats AS a
+    JOIN #waits_before AS b ON b.wait_type = a.wait_type
+    WHERE a.wait_time_ms - b.wait_time_ms > 0
+    ORDER BY wait_ms_delta DESC;
+  lang: sql
+  then:
+    - 'Filter out idle waits, then map the top waits to a cause: `PAGEIOLATCH_SH` for reads from disk, `WRITELOG` for log writes, `LCK_M_*` for blocking.'
+    - 'A high signal wait share means tasks are ready but waiting for CPU.'
+    - 'Prefer snapshots to clearing the counters with `DBCC SQLPERF`, which wipes history other people may rely on.'
+  links:
+    - text: 'Query the top waits, minus the noise'
+      to: '#query-the-top-waits-minus-the-noise'
+    - text: 'Map the top waits to a cause'
+      to: '#map-the-top-waits-to-a-cause'
 ---
 
 Every time a SQL Server worker can't continue, because it needs a page from disk, a lock or a CPU, it records what it waited for and for how long. Added up across the server, these wait statistics show where time goes. They are the best first step when someone says "the server is slow" without saying which query.

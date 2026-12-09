@@ -7,6 +7,31 @@ description: Collect a small daily history of CPU, memory and storage from SQL S
 level: Intermediate
 versions: SQL Server 2019 and later, with notes for Azure SQL Database
 tags: [architecture, capacity-planning, sql-server, performance, monitoring]
+quick:
+  points:
+    - 'Forecast from a long, steady history of a few numbers sampled daily, then fit a straight-line trend in T-SQL and project twelve months.'
+    - 'Start collecting now. History you do not collect is gone, and Query Store keeps 30 days by default. First create one narrow history table.'
+  command: |
+    USE DbaUtility;
+    GO
+    CREATE TABLE dbo.CapacitySample
+    (
+        captured_at datetime2(0)  NOT NULL,
+        metric      varchar(50)   NOT NULL,
+        item        nvarchar(512) NOT NULL,   -- 'instance', a database or a volume
+        value       decimal(19,4) NOT NULL
+    );
+    CREATE CLUSTERED INDEX cx_CapacitySample ON dbo.CapacitySample (metric, item, captured_at);
+  lang: sql
+  then:
+    - 'Backfill storage history from full backup sizes in `msdb.dbo.backupset`, so you do not have to wait a year.'
+    - 'Do not size memory from a trend. Look for pressure signs instead, such as `physical_memory_low` samples of 1.'
+    - 'Headroom is your own written policy. The capacity you need is the projected peak divided by one minus your headroom fraction.'
+  links:
+    - text: 'Fit a trend and project twelve months'
+      to: '#fit-a-trend-and-project-twelve-months'
+    - text: 'Turn the projection into a decision'
+      to: '#turn-the-projection-into-a-decision'
 ---
 
 Budgets and hardware orders are set once a year, but database growth is continuous. If you cannot say how much CPU, memory and disk a server will need in twelve months, someone else will guess for you, usually after a drive fills. This post builds a small history table from SQL Server's own views, fits a straight-line trend in T-SQL, and ends with a forecast you can defend in a planning meeting.

@@ -7,6 +7,28 @@ description: How many tempdb data files to create, how to size them, and how to 
 level: Intermediate
 versions: SQL Server 2016 and later
 tags: [tempdb, configuration, performance]
+quick:
+  points:
+    - 'Use one tempdb data file per logical processor, up to 8. With more than 8, start with 8 and add files in groups of 4 only if contention continues.'
+    - 'Make every data file the same size with fixed-MB growth. A larger file gets most of the work and the benefit is lost.'
+    - 'Check the current layout and the number of logical processors.'
+  command: |
+    SELECT name, type_desc, physical_name,
+           size * 8 / 1024 AS size_mb,
+           CASE WHEN is_percent_growth = 1 THEN CAST(growth AS varchar(10)) + ' %'
+                ELSE CAST(growth * 8 / 1024 AS varchar(10)) + ' MB' END AS growth
+    FROM tempdb.sys.database_files;
+
+    SELECT cpu_count AS logical_processors FROM sys.dm_os_sys_info;
+  lang: sql
+  then:
+    - 'Size tempdb to cover your busiest normal day. It is recreated at its configured size every time SQL Server starts.'
+    - 'Contention shows as `PAGELATCH_UP` or `PAGELATCH_EX` waits on resources starting `2:`. If you see them under load, add equal-size files in groups of four.'
+  links:
+    - text: 'The right number of data files'
+      to: '#use-the-right-number-of-data-files'
+    - text: 'Spot allocation contention'
+      to: '#spot-allocation-contention'
 ---
 
 Every user and every query on an instance shares one `tempdb`. It holds temporary tables, table variables, sort and hash spills, and row versions for snapshot isolation. When it's misconfigured, the whole instance slows down. This tutorial covers the settings that matter.

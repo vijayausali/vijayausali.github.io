@@ -7,6 +7,26 @@ description: PostgreSQL shows its execution plans as text. How to read one, what
 level: Intermediate
 versions: PostgreSQL 14 through 18
 tags: [postgresql, performance, explain, execution-plans, sql-server-dba]
+quick:
+  points:
+    - 'Read a PostgreSQL plan from the most indented line outwards. Each `->` node feeds its parent, like reading a SQL Server plan from right to left.'
+    - 'Multiply actual time and rows by `loops`, and remember that a node''s time includes its children.'
+    - 'Use `EXPLAIN (ANALYZE, BUFFERS)`. It runs the query, so wrap an `UPDATE` or `DELETE` in a transaction and roll it back.'
+  command: |
+    BEGIN;
+    EXPLAIN (ANALYZE, BUFFERS) UPDATE orders SET status = 'Shipped' WHERE order_id = 42;
+    ROLLBACK;
+  lang: sql
+  then:
+    - 'Estimates far from actuals point to statistics. Fix with `ANALYZE`, a higher statistics target on the column, or extended statistics.'
+    - 'There is no plan cache. Use `pg_stat_statements` to find slow queries and `auto_explain` to log their plans.'
+  links:
+    - text: 'Patterns that point to a problem'
+      to: '#patterns-that-point-to-a-problem'
+    - text: 'Operators: the translation table'
+      to: '#operators-the-translation-table'
+    - text: 'Finding slow queries'
+      to: '#no-plan-cache-finding-slow-queries'
 ---
 
 If you can read a SQL Server execution plan, you can read a PostgreSQL one. The ideas are the same: scans, seeks, joins, sorts, estimates against actuals. The presentation differs: PostgreSQL prints an indented text tree, and there is no plan cache to pull plans from afterwards.

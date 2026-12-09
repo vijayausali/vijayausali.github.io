@@ -7,6 +7,24 @@ description: How Azure managed disks and Amazon EBS volumes are provisioned for 
 level: Intermediate
 versions: Azure managed disks and Amazon EBS, as documented on December 8, 2026
 tags: [storage, cloud, azure, aws, sql-server, postgresql, performance, architecture]
+quick:
+  points:
+    - 'Often the disks are fine and the VM is the limit. Every VM size or instance type has its own storage IOPS and throughput cap, and the lower limit wins.'
+    - 'Find the instance or VM limit before you buy. On AWS, this lists the EBS limits of every EBS-optimized instance type in the Region.'
+  command: |
+    aws ec2 describe-instance-types \
+    --filters Name=ebs-info.ebs-optimized-support,Values=default  \
+    --query 'InstanceTypes[].{InstanceType:InstanceType, "MaxBandwidth(Mb/s)":EbsInfo.EbsOptimizedInfo.MaximumBandwidthInMbps, MaxIOPS:EbsInfo.EbsOptimizedInfo.MaximumIops, "MaxThroughput(MB/s)":EbsInfo.EbsOptimizedInfo.MaximumThroughputInMBps}' \
+    --output=table
+  lang: bash
+  then:
+    - 'Size on the baseline, not the maximum. Some instances sustain maximum EBS performance only for 30 minutes at least once every 24 hours.'
+    - 'To see which limit you hit, compare disk-level and VM-level cap metrics. In Azure, 100% means you are capped by that limit.'
+  links:
+    - text: 'Check which limit you are hitting'
+      to: '#check-which-limit-you-are-hitting'
+    - text: 'Summary of documented limits'
+      to: '#summary-of-documented-limits'
 ---
 
 You buy fast cloud disks for the database and I/O is still slow. Often the disks are fine and the virtual machine is the limit: in Azure and AWS every VM size or instance type has its own storage IOPS and throughput cap. Here is how each disk type is provisioned, where to find the VM's cap, and how to tell which one you hit.

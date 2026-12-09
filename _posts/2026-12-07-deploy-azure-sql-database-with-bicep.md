@@ -5,6 +5,26 @@ description: Define an Azure SQL logical server, database and firewall rule in o
 level: Intermediate
 versions: Azure CLI 2.53.0 or later, Bicep CLI 0.22 or later, Microsoft.Sql API 2025-01-01 (December 2026)
 tags: [devops, automation, infrastructure-as-code, bicep, azure, azure-sql]
+quick:
+  points:
+    - 'One Bicep file creates the logical server, the database and a firewall rule, so every environment is built the same way.'
+    - 'Keep the admin password out of `main.bicepparam`. Read it with `readEnvironmentVariable()` or `getSecret()`, because parameters files are plain text.'
+    - 'Deploy with `--confirm-with-what-if` so you see every planned change before anything runs.'
+  command: |
+    az deployment group create \
+      --name sales-sql \
+      --resource-group rg-sales-dev \
+      --parameters main.bicepparam \
+      --confirm-with-what-if
+  lang: bash
+  then:
+    - 'Do not add `--template-file`. The `using` line already points at `main.bicep`.'
+    - 'Never add a `0.0.0.0` firewall rule. It allows connections from all Azure services, including other customers'' subscriptions.'
+  links:
+    - text: 'Keep the password out of the parameters file'
+      to: '#keep-the-password-out-of-the-parameters-file'
+    - text: 'Change something and redeploy'
+      to: '#change-something-and-redeploy'
 ---
 
 Clicking through the portal works once. The second environment never quite matches the first, and nobody remembers which box was ticked. Bicep is Microsoft's language for describing Azure resources as code. By the end of this post you will have one Bicep file that creates a logical server, a database and a firewall rule, a parameters file that reads the admin password from the environment instead of storing it, and a deployment command that shows you every change before it runs.

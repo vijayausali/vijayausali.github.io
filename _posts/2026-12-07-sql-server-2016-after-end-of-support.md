@@ -7,6 +7,26 @@ description: Extended support for SQL Server 2016 ended on July 14, 2026. What t
 level: Advanced
 versions: SQL Server 2016, 2022, 2025
 tags: [architecture, upgrade, end-of-support, sql-server-2016, migration]
+quick:
+  points:
+    - 'Extended support for SQL Server 2016 ended on July 14, 2026. The servers still run, but get no security updates, fixes or support cases.'
+    - 'Go to 2025 where the application vendor supports it, and 2022 where they do not yet. Buy ESU only for servers truly blocked, with an end date.'
+    - 'Start with an inventory of each instance and its databases.'
+  command: |
+    SELECT SERVERPROPERTY('ProductVersion') AS build, SERVERPROPERTY('ProductLevel') AS level,
+           SERVERPROPERTY('Edition') AS edition;
+    SELECT name, compatibility_level, recovery_model_desc FROM sys.databases ORDER BY name;
+  lang: sql
+  then:
+    - 'Turn on Query Store on 2016 now for a baseline. Keep compatibility level 130 at cutover, then raise it as a separate, later step.'
+    - 'Side by side is usually right for production, because rollback is pointing the application back at the old server.'
+  links:
+    - text: 'The four options'
+      to: '#the-four-options'
+    - text: 'In place or side by side'
+      to: '#in-place-or-side-by-side'
+    - text: 'The upgrade plan'
+      to: '#the-upgrade-plan'
 ---
 
 Extended support for SQL Server 2016 ended on **July 14, 2026**. [Microsoft support blog](https://techcommunity.microsoft.com/blog/azuredbsupport/sql-server-2016-reaches-end-of-support-a-customer-engineers-perspective-on-whats/4538321) Nothing switched off that day: the servers still run and applications still connect. What ended is security updates, fixes and the right to open a support case. Every month since, the gap between your server and a patched one has widened. November's Patch Tuesday alone fixed 53 SQL Server flaws, none of them for 2016 unless you are paying for them.

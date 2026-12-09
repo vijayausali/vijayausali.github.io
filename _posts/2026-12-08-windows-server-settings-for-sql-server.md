@@ -7,6 +7,32 @@ description: Five operating system settings that change how SQL Server performs 
 level: Beginner
 versions: SQL Server 2016 SP1 and later on Windows Server
 tags: [os, windows-server, configuration, memory, instant-file-initialization, antivirus, sql-server]
+quick:
+  points:
+    - 'Five Windows settings change how SQL Server performs without showing in a query plan: power plan, max server memory, lock pages in memory, instant file initialization and antivirus exclusions.'
+    - 'The default `max server memory (MB)` of 2,147,483,647 in practice means take everything. Check it against the machine''s memory.'
+  command: |
+    SELECT [name], [value], [value_in_use]
+    FROM sys.configurations
+    WHERE [name] = 'max server memory (MB)'
+       OR [name] = 'min server memory (MB)';
+
+    SELECT physical_memory_kb / 1024 AS physical_memory_mb,
+           committed_kb / 1024       AS sql_committed_mb,
+           committed_target_kb / 1024 AS sql_target_mb
+    FROM sys.dm_os_sys_info;
+  lang: sql
+  then:
+    - 'Set `max server memory` to a specific value before you grant lock pages in memory, never the other way round.'
+    - '`instant_file_initialization_enabled` in `sys.dm_server_services` should be `Y` on the Database Engine row.'
+    - 'Decide on the High Performance power plan per server, with the hardware owner, not by script everywhere.'
+  links:
+    - text: 'Set max server memory'
+      to: '#set-max-server-memory'
+    - text: 'Decide on lock pages in memory'
+      to: '#decide-on-lock-pages-in-memory'
+    - text: 'Agree antivirus exclusions with the security team'
+      to: '#agree-antivirus-exclusions-with-the-security-team'
 ---
 
 A SQL Server can pass every database check and still run slower than it should, because of settings that live in Windows. The CPU runs at a reduced clock speed, memory is left at its default, every file growth writes zeros, and antivirus scans each data file. None of this shows up in a query plan. By the end you will have five settings, a way to check each one on SQLPROD01, and Microsoft's guidance for each.

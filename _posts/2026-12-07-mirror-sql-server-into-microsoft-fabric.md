@@ -7,6 +7,25 @@ description: Fabric Mirroring keeps a continuously updated, read-only copy of SQ
 level: Intermediate
 versions: SQL Server 2016 to 2025, Microsoft Fabric
 tags: [data-engineering, fabric, mirroring, cdc, sql-server, analytics]
+quick:
+  points:
+    - 'Fabric Mirroring keeps a read-only, near-real-time copy of selected SQL Server tables in OneLake, with no pipeline code.'
+    - 'SQL Server 2016 to 2022 uses CDC and needs SQL Server Agent. SQL Server 2025 uses a new change feed, needs Azure Arc, and cannot mirror a database with CDC enabled.'
+    - 'On the CDC path, the log cannot truncate past what CDC has not read. Check that the capture job keeps up.'
+  command: |
+    -- Is the capture job keeping up? (run in the mirrored database)
+    SELECT TOP (10) start_time, end_time, duration, tran_count, latency, error_count
+    FROM sys.dm_cdc_log_scan_sessions
+    ORDER BY start_time DESC;
+  lang: sql
+  then:
+    - 'A `latency` that keeps climbing means changes arrive faster than they are captured.'
+    - 'Every mirrored table needs a primary key. On 2016 to 2022, changing a mirrored table''s definition breaks mirroring for it.'
+  links:
+    - text: 'Limits to know before promising it'
+      to: '#limits-to-know-before-promising-it'
+    - text: 'What it costs the source server'
+      to: '#what-it-costs-the-source-server'
 ---
 
 Reporting queries on the production database are a familiar problem, and the familiar answer, a nightly extract into a warehouse, means building and babysitting pipelines. Fabric Mirroring is Microsoft's alternative: point Fabric at a SQL Server database, choose tables, and it maintains a read-only, near-real-time copy in OneLake that analytics tools can query. No pipeline code. For the DBA, the interesting part is what it does to the source.

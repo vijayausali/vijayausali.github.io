@@ -7,6 +7,31 @@ description: What full, differential and log backups each capture, how recovery 
 level: Beginner
 versions: SQL Server 2016 and later
 tags: [backup, restore, recovery-model]
+quick:
+  points:
+    - 'Full backups hold the whole database, differentials hold changes since the last full, and log backups hold log records since the previous log backup.'
+    - 'The recovery model decides what is possible. SIMPLE allows no log backups. FULL lets you restore to a point in time.'
+    - 'Run this to see each database''s most recent backup of each type.'
+  command: |
+    -- Most recent backup of each type per database
+    SELECT d.name,
+           MAX(CASE WHEN b.type = 'D' THEN b.backup_finish_date END) AS last_full,
+           MAX(CASE WHEN b.type = 'I' THEN b.backup_finish_date END) AS last_diff,
+           MAX(CASE WHEN b.type = 'L' THEN b.backup_finish_date END) AS last_log
+    FROM sys.databases AS d
+    LEFT JOIN msdb.dbo.backupset AS b ON b.database_name = d.name
+    WHERE d.database_id > 4
+    GROUP BY d.name
+    ORDER BY d.name;
+  lang: sql
+  then:
+    - 'A common start: weekly full, nightly differential, log every 15 minutes, all `WITH CHECKSUM`.'
+    - 'A backup you have never restored is a hope, not a plan. Test restores and run `DBCC CHECKDB` on the result.'
+  links:
+    - text: 'Choose a schedule from your recovery targets'
+      to: '#choose-a-schedule-from-your-recovery-targets'
+    - text: 'Check each database''s recovery model'
+      to: '#check-each-databases-recovery-model'
 ---
 
 A backup plan is only as good as the restore it allows. Before choosing a schedule, decide two things for each database: how much data you can afford to lose (the recovery point objective) and how long a restore may take (the recovery time objective). This tutorial explains the three main backup types and turns those two answers into a schedule.

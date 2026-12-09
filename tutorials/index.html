@@ -4,11 +4,11 @@ title: Tutorials
 description: Step-by-step database, cloud, data and AI tutorials, newest first.
 ---
 <h1>Tutorials</h1>
-<p class="lead">Step-by-step guides on databases, cloud, data engineering and AI, newest first. Each one lists the versions it applies to and the exact commands.</p>
+<p class="lead">Step-by-step guides on databases, cloud, data engineering and AI, newest first. Each one lists the versions it applies to and the exact commands. Quick fixes are short answers to one error or symptom.</p>
 <div class="filters" id="filters" role="group" aria-label="Filter tutorials by topic" hidden></div>
 <p class="meta" id="filter-count" aria-live="polite"></p>
 <ul class="list" id="tutorial-list">
-{% assign tutorials = site.posts | where_exp: "p", "p.series == nil" %}
+{% assign tutorials = site.posts | where_exp: "p", "p.series == nil or p.series == 'quick-fix'" %}
 {% for post in tutorials %}
   {% include topic.html p=post %}
   <li class="{{ topic_class }}" data-topic="{{ topic_label }}" data-level="{{ post.level }}"><span class="chip">{{ topic_label }}</span><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }}{% if post.level %} · {{ post.level }}{% endif %} · {{ post.description }}</p></li>

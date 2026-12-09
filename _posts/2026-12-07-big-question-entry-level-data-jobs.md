@@ -8,6 +8,18 @@ series: big-questions
 level: "Big question"
 versions: "Written December 7, 2026"
 tags: [big-questions, job-market, career, entry-level]
+quick:
+  points:
+    - 'Yes. Entry-level jobs have not disappeared, but there are fewer, and the ones that remain expect more, including working with AI.'
+    - 'Indeed counts entry-level postings down 7.5% over the year while senior postings rose 14.7%.'
+    - 'AI is one of several contributors to weaker entry-level hiring, and they have not been cleanly separated.'
+    - 'The junior job of running reports and writing simple queries is shrinking. The one being advertised is checking, directing and explaining AI-produced work.'
+    - 'Come in from the side. Support, development and systems administration roles still hire and put you next to the databases.'
+  links:
+    - text: 'Realistic ways in'
+      to: '#realistic-ways-in'
+    - text: 'Where the evidence disagrees'
+      to: '#where-the-evidence-disagrees'
 ---
 
 > **Short answer:** yes. Entry-level jobs have not disappeared, but there are fewer, the largest tech employers have cut them hardest, and the ones that remain increasingly expect skills that used to belong to the second job, including working with AI.

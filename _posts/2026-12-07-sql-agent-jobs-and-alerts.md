@@ -7,6 +7,31 @@ description: Set up Database Mail, an operator, failure notifications on every j
 level: Beginner
 versions: SQL Server 2016 and later (not Express)
 tags: [everyday-dba, sql-agent, alerts, monitoring, sql-server]
+quick:
+  points:
+    - 'Agent can tell you when jobs fail or the server logs a serious error, but none of that is configured by default. A new instance fails silently.'
+    - 'Set up Database Mail, tick Enable mail profile in Agent''s Alert System, restart Agent, and create an operator for a team mailbox.'
+    - 'Then find the jobs that would fail silently and fix each one.'
+  command: |
+    -- Jobs that would fail silently
+    SELECT j.name, j.enabled
+    FROM msdb.dbo.sysjobs AS j
+    WHERE j.notify_level_email = 0 OR j.notify_email_operator_id = 0;
+
+    -- Fix one
+    EXEC msdb.dbo.sp_update_job
+         @job_name = N'Backup - FULL',
+         @notify_level_email = 2,                       -- 2 = on failure
+         @notify_email_operator_name = N'DBA Team';
+  lang: sql
+  then:
+    - 'Add alerts for severities 17 to 25 and errors 823, 824 and 825. Error 825 is often the first sign of a failing disk.'
+    - 'Test it with a harmless `RAISERROR ... WITH LOG` at severity 17 and confirm the email arrives.'
+  links:
+    - text: 'Alerts for serious errors'
+      to: '#alerts-for-serious-errors'
+    - text: 'Habits that keep jobs dependable'
+      to: '#habits-that-keep-jobs-dependable'
 ---
 
 SQL Server Agent runs your backups, integrity checks and maintenance. It is also able to tell you when any of them fail, or when the server logs a serious error, but none of that is configured by default. A new instance will fail silently for months. This setup takes about twenty minutes and should be on every server.

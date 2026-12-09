@@ -5,6 +5,27 @@ description: The three ways to run SQL Server in Azure differ in who manages wha
 level: Intermediate
 versions: Azure SQL (December 2026)
 tags: [cloud, azure, azure-sql, managed-instance, migration, architecture]
+quick:
+  points:
+    - 'Need OS access or software beside SQL Server: a VM. Need instance-level features like Agent jobs or linked servers: Managed Instance. One self-contained database: SQL Database.'
+    - 'Do not rely on memory. Check which instance-level features the server uses.'
+  command: |
+    -- Agent jobs
+    SELECT COUNT(*) AS jobs FROM msdb.dbo.sysjobs WHERE enabled = 1;
+
+    -- Linked servers
+    SELECT name, product, provider FROM sys.servers WHERE is_linked = 1;
+  lang: sql
+  then:
+    - 'Also check CLR, cross-database references and Database Mail, then run Microsoft''s migration assessment for each candidate target.'
+    - 'Do not choose by price list alone, and size from measured use, not the on-premises specification.'
+  links:
+    - text: 'The questions, in order'
+      to: '#the-questions-in-order'
+    - text: 'How to find out which features you use'
+      to: '#how-to-find-out-which-features-you-use'
+    - text: 'Common mistakes'
+      to: '#common-mistakes'
 ---
 
 "Move it to Azure" is three different projects depending on where it lands. Microsoft offers the SQL Server engine in three forms, and the choice decides how much you still manage, which features still work, and how hard the migration is.

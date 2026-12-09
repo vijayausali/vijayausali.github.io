@@ -5,6 +5,37 @@ description: Practical SQL Server steps to find, shrink, mask, filter, restrict 
 level: Intermediate
 versions: SQL Server 2019 and later (granular UNMASK needs SQL Server 2022 or later)
 tags: [security, privacy, sql-server, data-protection]
+quick:
+  points:
+    - 'You cannot control how attackers get in, but you can control how much a customer table gives away: find, label, minimise, mask, filter, restrict and audit.'
+    - 'Start with a name search for personal-data columns in each database. It will not find everything, but it finds most of it in minutes.'
+  command: |
+    SELECT OBJECT_SCHEMA_NAME(c.object_id) AS schema_name,
+           t.name AS table_name,
+           c.name AS column_name
+    FROM sys.columns AS c
+    JOIN sys.tables AS t ON t.object_id = c.object_id
+    WHERE c.name LIKE N'%email%'
+       OR c.name LIKE N'%phone%'
+       OR c.name LIKE N'%mobile%'
+       OR c.name LIKE N'%address%'
+       OR c.name LIKE N'%postcode%'
+       OR c.name LIKE N'%zip%'
+       OR c.name LIKE N'%birth%'
+       OR c.name LIKE N'%firstname%'
+       OR c.name LIKE N'%lastname%'
+    ORDER BY schema_name, table_name, column_name;
+  lang: sql
+  then:
+    - 'Masking is not access control. Users who can run ad hoc queries can infer masked values, so pair it with permissions and auditing.'
+    - 'Do not grant `SELECT` on `dbo.Customers` to application or support roles. Give them a stored procedure that returns one customer.'
+  links:
+    - text: 'Mask what people do not need to see'
+      to: '#mask-what-people-do-not-need-to-see'
+    - text: 'Make bulk export hard'
+      to: '#make-bulk-export-hard'
+    - text: 'Audit who reads customer tables'
+      to: '#audit-who-reads-customer-tables'
 ---
 
 On December 7, 2026, TechCrunch reported that data from a November breach at DoorDash covers more than 273 million customers, according to Have I Been Pwned: names, email addresses, phone numbers and drop-off addresses. DoorDash said the hackers "used AI tools to gain access to information about our users" and that it has shut off the access and patched the affected systems. It did not say which weakness was used. You cannot control how attackers get in, but you can control how much a customer table gives away when they do. This tutorial walks through SQL Server steps to find personal data, keep less of it, mask it, filter it, limit bulk reads and audit who reads it.

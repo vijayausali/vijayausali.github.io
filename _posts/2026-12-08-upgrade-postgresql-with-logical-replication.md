@@ -5,6 +5,32 @@ description: A step-by-step major version upgrade from PostgreSQL 14 to 18 or 19
 level: Intermediate
 versions: Old server PostgreSQL 14; new server PostgreSQL 18 or 19
 tags: [postgresql, upgrade, logical-replication, migration, end-of-life]
+quick:
+  points:
+    - 'Build the new version as a separate server, keep it in sync with logical replication, and switch over when ready. Downtime can drop to several seconds.'
+    - 'Logical replication does not copy schema, roles or sequence values. Each needs a step of its own.'
+    - 'First find tables with no primary key and default replica identity. Once published, their `UPDATE` and `DELETE` fail on the old server.'
+  command: |
+    SELECT c.oid::regclass AS table_name
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind IN ('r', 'p')
+      AND c.relreplident = 'd'
+      AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+      AND NOT EXISTS (
+            SELECT 1 FROM pg_constraint k
+            WHERE k.conrelid = c.oid AND k.contype = 'p');
+  lang: sql
+  then:
+    - 'While the slot exists, the old server keeps every WAL file the subscriber has not confirmed. Watch `active` and disk space daily until cutover.'
+    - 'At cutover, set sequence values with `setval` on the new server, or the first insert that uses one hits a duplicate key.'
+  links:
+    - text: 'Watch the initial copy and the lag'
+      to: '#watch-the-initial-copy-and-the-lag'
+    - text: 'Cut over'
+      to: '#cut-over'
+    - text: 'Checklist'
+      to: '#checklist'
 ---
 
 `pg_upgrade` needs the database down while it runs, and a dump and restore needs it down for longer. When the database is large and the business will not accept that, build the new version as a separate server, keep it in sync with logical replication, and switch over when you are ready. The PostgreSQL documentation describes this route and says it can cut upgrade downtime to "several seconds". By the end you will have the exact commands for a 14 to 18 or 19 move, the three things logical replication does not copy, and a cutover checklist.

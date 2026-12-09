@@ -7,6 +7,22 @@ description: How Azure SQL Database IP firewall rules, the Allow Azure services 
 level: Intermediate
 versions: Azure SQL Database, Azure SQL Managed Instance, Amazon RDS (docs checked December 2026)
 tags: [firewall, network, azure-sql, aws, rds, security, private-endpoint]
+quick:
+  points:
+    - 'In the cloud the database has a public DNS name from day one. Firewall rules, private endpoints and security groups decide who can reach it.'
+    - 'Start by listing the server-level rules in `master`, and look for a `0.0.0.0` row.'
+  command: |
+    SELECT * FROM sys.firewall_rules ORDER BY name;
+  lang: sql
+  then:
+    - '"Allow Azure services" admits connections from all Azure resources, including other customers'' subscriptions. Replace it with specific rules or private endpoints.'
+    - 'For production, use a private endpoint, then deny public network access. A private endpoint alone does not block the public path.'
+    - 'On Amazon RDS the security group is the firewall. Reference the application''s security group and keep `PubliclyAccessible` off.'
+  links:
+    - text: 'Private endpoint, then turn off public access'
+      to: '#private-endpoint-then-turn-off-public-access'
+    - text: 'Recommended pattern'
+      to: '#recommended-pattern'
 ---
 
 On premises, a SQL Server is reachable only if the network routes to it and the host firewall opens 1433. In the cloud, the database has a public DNS name from day one, and teams often add one firewall rule to get started and never come back. By the end of this post you will know each network control on Azure SQL Database and Amazon RDS, the documented commands to set them, and a pattern for dev/test and production.

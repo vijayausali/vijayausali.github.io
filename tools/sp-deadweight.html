@@ -7,10 +7,49 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <h1>sp_DeadWeight</h1>
 <p class="lead"><b>What on this server is nobody using, and how much space would it give back?</b> <code>sp_DeadWeight</code> checks databases, tables, indexes, procedures and functions, Agent jobs, logins, database users and linked servers in one call, and shows the evidence behind every answer.</p>
 <blockquote><p><b>Preview (version 0.5).</b> This release has not yet been run on a live server. Try it on a non-production instance first and report problems.</p></blockquote>
-<p><a class="btn" href="{{ '/downloads/sp_DeadWeight.sql' | relative_url }}">Download sp_DeadWeight.sql</a></p>
+<section class="run" id="quick-start" aria-labelledby="run-h">
+  <h2 id="run-h">Run it in three steps</h2>
+  <ol>
+    <li><div><p><b>Download</b> the script.</p><p><a class="btn" href="{{ '/downloads/sp_DeadWeight.sql' | relative_url }}">Download sp_DeadWeight.sql</a></p></div></li>
+    <li><div><p><b>Install</b> it once: run the script in your DBA or utility database, not <code>master</code>. Then start the nightly collector, once per server, so evidence builds up across restarts.</p>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight_CollectSetup</code>{% endraw %}</pre></div></li>
+    <li><div><p><b>Run</b> it. It looks back 30 days and changes nothing on the server.</p>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight</code>{% endraw %}</pre></div></li>
+  </ol>
+</section>
 <p>Pure T-SQL and read-only. It never drops, disables, renames or shrinks anything; the staged script only prints commands for you to run. No xp_cmdshell. Every check is isolated, so one failing check never stops the rest. Requires SQL Server 2016 or later, or Azure SQL Managed Instance, and VIEW SERVER STATE with read access to msdb; sysadmin gives full coverage. Azure SQL Database is not supported.</p>
 
-<h2 id="quick-start">How to use it</h2>
+<h2 id="output">What you get back</h2>
+<p>The first result set is one row of run information. Read the uptime first: it tells you how far the answers can be trusted. These are its columns:</p>
+<table><thead><tr><th>ServerName</th><th>RunAt</th><th>LookbackDays</th><th>UnusedSince</th><th>ServerStarted</th><th>UptimeDays</th><th>EvidenceSince</th><th>CollectorRuns</th><th>CollectorLastRun</th><th>Mode</th><th>EvidenceNote</th></tr></thead><tbody>
+<tr><td class="ph" colspan="11">A real first run goes here. The tool has not been run on a server yet, so there is no honest sample to show.</td></tr>
+</tbody></table>
+<p>Four more result sets follow: a summary by object type, the space report, a breakdown by database, and the candidates by name. <a href="#results">What it returns</a> lists them all.</p>
+
+<h2 id="common-runs">Common runs</h2>
+<ul class="recipes">
+  <li><b>Every candidate, with reasons</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
+@Output = 'DETAIL'</code>{% endraw %}</pre></li>
+  <li><b>One database, large objects only</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
+@DatabaseName = N'SalesDb',
+@MinSizeMB = 100,
+@Output = 'DETAIL'</code>{% endraw %}</pre></li>
+  <li><b>The commands to disable, then remove, what was found. Nothing is run.</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
+@Output = 'SCRIPT'</code>{% endraw %}</pre></li>
+  <li><b>Email the HTML report</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
+@Output = 'HTML',
+@EmailTo = N'dba-team@example.com',
+@MailProfile = N'DBA Mail'</code>{% endraw %}</pre></li>
+</ul>
+<p>All 21 are under <a href="#examples">Examples</a>.</p>
+
+<h2 id="reference">Reference</h2>
+<p>Everything below is folded. Open a section, or follow a link into it.</p>
+<details class="ref"><summary>How to use it <span>· every step, which run to pick, common mistakes</span></summary><div>
 <h3>Step 1. Install it</h3>
 <p>Download the script, open it in SSMS connected to the server, switch to your DBA or utility database (for example <code>DBAdmin</code>), and run it once. It creates <code>dbo.sp_DeadWeight</code>, <code>dbo.sp_DeadWeight_Setup</code>, <code>dbo.sp_DeadWeight_Collect</code> and <code>dbo.sp_DeadWeight_CollectSetup</code> in that database. Avoid <code>master</code>: HTML runs save a history table next to the procedure.</p>
 <p>To check which version is installed:</p>
@@ -47,8 +86,9 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td>No "By database" grid, no Signals column, or <code>@TopRows = 0</code> still shows 50</td><td>An older version is installed. Check with <code>@Help = 1</code> and run the current script.</td></tr>
 <tr><td>Almost everything is "Not enough evidence"</td><td>The server restarted recently, so usage counters are short. Start the <a href="#collector">nightly collector</a>; after as many nights as your window (30 by default) the verdicts are firm. Meanwhile, start with the rows that have <a href="#signals">signals</a>.</td></tr>
 </tbody></table>
+</div></details>
 
-<h2 id="collector">Keeping evidence across restarts</h2>
+<details class="ref" id="collector"><summary>Keeping evidence across restarts <span>· the nightly collector</span></summary><div>
 <p>SQL Server keeps its usage counters in memory only. A restart clears them, so a server that restarts every week never has more than a week of evidence. The collector fixes this by saving the counters to a table every night.</p>
 <h3>Set it up</h3>
 <pre><code>EXECUTE dbo.sp_DeadWeight_CollectSetup
@@ -72,16 +112,18 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <li>Procedures that run and leave the plan cache between collections. Query Store, when it is on, covers this.</li>
 <li>Logins that connect and disconnect between collections. The login check is a nightly sample, not a log. Members of a Windows group show up under their own name, not the group's.</li>
 </ul>
+</div></details>
 
-<h2 id="evidence">How it decides something is unused</h2>
+<details class="ref" id="evidence"><summary>How it decides something is unused <span>· the two verdicts</span></summary><div>
 <p>SQL Server does not keep a history of when objects were used. Its usage counters start again at every restart. A tool that ignores this will call a table unused on a server that was patched last week. <code>sp_DeadWeight</code> shows the days of evidence behind every row and gives one of two verdicts:</p>
 <table><thead><tr><th>Verdict</th><th>Meaning</th></tr></thead><tbody>
 <tr><td>UNUSED</td><td>No use was seen, and the evidence covers the whole window you asked for.</td></tr>
 <tr><td>NOT ENOUGH EVIDENCE</td><td>No use was seen, but the evidence is shorter than the window. Wait, or ask for fewer days.</td></tr>
 </tbody></table>
 <p>Each row also has a confidence: High, Medium, Low or None. The first result set tells you the server's uptime, so you know at once how far the answers can be trusted.</p>
+</div></details>
 
-<h2 id="checks">What it checks</h2>
+<details class="ref" id="checks"><summary>What it checks <span>· 9 kinds of object</span></summary><div>
 <table><thead><tr><th>Object</th><th>Listed when</th><th>Evidence</th></tr></thead><tbody>
 <tr><td>Databases</td><td>No reads or writes in the window and no user sessions now; also OFFLINE databases and old snapshots.</td><td>Index usage counters (since restart), sessions.</td></tr>
 <tr><td>Tables</td><td>No reads or writes in the window. Empty tables and names that look like backup copies (<code>_bak</code>, <code>_old</code>, a date) are pointed out.</td><td>Index usage counters.</td></tr>
@@ -94,8 +136,9 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td>Linked servers</td><td>Not referenced by any view, procedure, function, synonym or job step.</td><td>Dependency scan. Always Low confidence.</td></tr>
 </tbody></table>
 <p>Left out on purpose: primary keys and unique indexes (they enforce rules even when never read), system objects, replicated and CDC-tracked tables, memory-optimized tables, temporal history tables, and databases for which this server is a secondary replica.</p>
+</div></details>
 
-<h2 id="results">What it returns</h2>
+<details class="ref" id="results"><summary>What it returns <span>· result sets and signals</span></summary><div>
 <table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
 <tr><td>1. Run information</td><td>Server, window, when the server started, uptime in days, where the evidence starts (<code>EvidenceSince</code>), collector runs and the last one, and a plain-language note on how much evidence there is.</td></tr>
 <tr><td>2. Summary</td><td>One row per object type: how many are unused and their MB, and how many lack evidence.</td></tr>
@@ -118,18 +161,20 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 </tbody></table>
 <p>Signals are hints for review, not proof, and they never turn a row into UNUSED. For procedures and functions whose name appears in an Agent job step, the reason says so, because they may run on a schedule.</p>
 <p>With <code>@Output = 'HTML'</code> the procedure builds one report instead of result sets. See <a href="#html">the HTML report</a>.</p>
+</div></details>
 
-<h2 id="space">Reading the space report</h2>
+<details class="ref" id="space"><summary>Reading the space report</summary><div>
 <p>"Space you can get back" means three different things, so the report never adds them into one number:</p>
 <ul>
 <li><b>Frees disk space when dropped.</b> Dropping a database deletes its files.</li>
 <li><b>Frees space inside data files.</b> Dropping a table or index makes the space reusable inside the database. The files only get smaller if you shrink them, which has its own costs.</li>
 <li><b>Already empty.</b> Free space in data and log files today. Some of it is room for growth and should stay.</li>
 </ul>
+</div></details>
 
 <style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px;margin-top:40px;padding-top:10px;border-top:1px solid var(--line)}.prm p{margin:6px 0}.prm .map{color:var(--muted);font-size:15px}.prm .def{font-size:15px}.prm .def b{color:var(--ink)}.ptable td:first-child{white-space:nowrap}.prm h3.proc{font-size:22px;margin-top:56px;border-top:2px solid var(--ink)}</style>
+<details class="ref"><summary>Parameters <span>· all four procedures</span></summary><div>
 <section id="parameters" class="prm">
-  <h2>Parameters</h2>
   <p>The script installs four procedures. Each has its own reference below:</p>
   <ul>
   <li><a href="#ref-sp_DeadWeight">dbo.sp_DeadWeight</a>: the report. Every parameter is optional.</li>
@@ -423,9 +468,10 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
   <p class="def">The default is <b>1</b>.</p>
   <p class="map">The first collection runs in your session, before the call returns.</p>
 </section>
+</div></details>
 
+<details class="ref"><summary>Examples (21)</summary><div>
 <section id="examples">
-  <h2>Examples</h2>
   <p>Run these in the database where you installed the script. Each parameter of the four procedures appears at least once.</p>
 
   <h3>A. Summary and named candidates for the last 30 days</h3>
@@ -544,8 +590,9 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 @ScriptConfidence = 'MEDIUM'</code>{% endraw %}</pre>
   <p>Runs on the 1st of each month through the default mail profile. A longer window catches quarter-end work.</p>
 </section>
+</div></details>
 
-<h2 id="redundant">Redundant indexes</h2>
+<details class="ref" id="redundant"><summary>Redundant indexes</summary><div>
 <p>An index can be dead weight even when queries read it. If another index holds the same columns, the engine could use that one, and you are paying to store and maintain both. With indexes in scope, every enabled nonclustered rowstore index that is not unique is compared with the other nonclustered indexes on its table.</p>
 <table><thead><tr><th>Kind</th><th>Meaning</th><th>Confidence</th></tr></thead><tbody>
 <tr><td>Duplicate</td><td>Same key columns in the same order and direction, same included columns, same filter.</td><td>High</td></tr>
@@ -558,8 +605,9 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <li>Partitioning, compression and fill factor are not compared. Two indexes with the same columns but different compression are reported as duplicates.</li>
 <li>A query with a hint that names the index will fail once it is disabled or dropped.</li>
 </ul>
+</div></details>
 
-<h2 id="script">The staged script</h2>
+<details class="ref" id="script"><summary>The staged script <span>· what @Output = 'SCRIPT' returns</span></summary><div>
 <p><code>@Output = 'SCRIPT'</code> turns the findings into commands. <b>It runs none of them.</b> You copy the lines you agree with and run them yourself.</p>
 <p>Every object gets up to two stages. Stage 1 is reversible and comes with its undo command. Stage 2 removes the object, and should wait until stage 1 has been in place for a full business cycle, including month-end, quarter-end and year-end work.</p>
 <table><thead><tr><th>Object</th><th>Stage 1 (reversible)</th><th>Undo</th><th>Stage 2</th></tr></thead><tbody>
@@ -583,8 +631,9 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <li>Objects already disabled or offline skip stage 1.</li>
 </ul>
 <p>Each row has <code>Stage</code>, the object, its verdict and confidence, <code>Command</code>, <code>UndoCommand</code> and a <code>Note</code>. Sort or filter the grid, then copy the <code>Command</code> column.</p>
+</div></details>
 
-<h2 id="html">The HTML report</h2>
+<details class="ref" id="html"><summary>The HTML report</summary><div>
 <p>One email with everything in it:</p>
 <ol>
 <li><b>Header:</b> server, run time, lookback, when the server started, uptime, and the evidence note.</li>
@@ -597,8 +646,9 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 </ol>
 <p>Mail programs cut off very long messages, so each section shows 50 rows (change it with <code>@TopRows</code>, or 0 for no limit) and says how many there are in total. The full list is saved to <code>dbo.DeadWeightHistory</code> on every HTML run. No file is written to disk, so xp_cmdshell stays off.</p>
 <p>Install the procedure in a DBA or utility database, not <code>master</code>, so the history table lives there.</p>
+</div></details>
 
-<h2 id="job">Scheduling it as a job</h2>
+<details class="ref" id="job"><summary>Scheduling it as a job</summary><div>
 <h3>Before you start</h3>
 <ol>
 <li>Database Mail is configured and a test email arrives.</li>
@@ -639,16 +689,18 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td>The email is cut off</td><td>Lower <code>@TopRows</code>. The full list is in <code>dbo.DeadWeightHistory</code>.</td></tr>
 <tr><td>"A job named ... already exists"</td><td>Run the setup again with <code>@Replace = 1</code>.</td></tr>
 </tbody></table>
+</div></details>
 
-<h2 id="before-you-drop">Before you remove anything</h2>
+<details class="ref" id="before-you-drop" open><summary>Before you remove anything <span>· four rules</span></summary><div>
 <ol>
 <li><b>Check the calendar.</b> Month-end, quarter-end and year-end work looks unused for most of the year. Use a window that covers it, or ask the owner.</li>
 <li><b>Disable or rename first.</b> Disable a job, login or index; rename a table; take a database offline. Wait a full business cycle. Then drop. <a href="#script">The staged script</a> writes these commands for you.</li>
 <li><b>Keep a way back.</b> Script the object, and take a backup, before the final step.</li>
 <li><b>Treat Low and Medium confidence as a question,</b> not an answer.</li>
 </ol>
+</div></details>
 
-<h2 id="limits">Limits</h2>
+<details class="ref" id="limits"><summary>Limits</summary><div>
 <ul>
 <li>Usage counters reset at restart, and for a database when it is taken offline, detached or closed by AUTO_CLOSE. The <a href="#collector">collector</a> carries them across restarts, except for the time between the last collection and the restart.</li>
 <li>A newly created index has no reads yet. SQL Server does not record when an index was created, so check before dropping a recent one.</li>
@@ -658,17 +710,20 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <li>Linked server calls made by applications or dynamic SQL cannot be seen.</li>
 <li>Jobs failing on every run are covered by <a href="{{ '/tools/sp-jobpulse/' | relative_url }}">sp_JobPulse</a>, not here.</li>
 </ul>
+</div></details>
 
-<h2 id="roadmap">Coming next</h2>
+<details class="ref" id="roadmap"><summary>Coming next</summary><div>
 <ul>
 <li>An automated test run on SQL Server 2019, 2022 and 2025, so "preview, untested" can come off this page.</li>
 <li>Redundant indexes in the HTML summary and headline numbers (0.5 lists them in their own section).</li>
 </ul>
+</div></details>
 
-<h2 id="credits">Related work</h2>
+<details class="ref" id="credits"><summary>Related work</summary><div>
 <p>Others have solved parts of this well, and they are worth knowing: <a href="https://github.com/erikdarlingdata/DarlingData">sp_IndexCleanup</a> by Erik Darling for unused and duplicate indexes; <a href="https://dbatools.io/Find-DbaDbUnusedIndex/">dbatools</a> for unused indexes and orphaned users from PowerShell; and the <a href="https://github.com/ericcobb/SQL-Server-Metrics-Pack">SQL Server Metrics Pack</a> for keeping index usage across restarts. <code>sp_DeadWeight</code> is written from scratch. Its aim is one report across every kind of object, with the evidence shown.</p>
+</div></details>
 
-<h2 id="history">Version history</h2>
+<details class="ref" id="history"><summary>Version history</summary><div>
 <table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
 <tr><td>0.5</td><td>2026-12-09</td><td>Redundant indexes: exact duplicates and indexes covered by another get the verdict REDUNDANT. <code>@Output = 'SCRIPT'</code> returns staged commands (reversible stage 1 with undo, then removal) and runs none of them; <code>@ScriptConfidence</code> chooses which confidence levels are included.</td></tr>
 <tr><td>0.4</td><td>2026-12-08</td><td>Nightly collector: <code>sp_DeadWeight_Collect</code> saves usage to <code>dbo.DeadWeightUsage</code>, and <code>sp_DeadWeight_CollectSetup</code> creates the Agent job. <code>sp_DeadWeight</code> counts evidence from the first collection, so servers that restart often still get firm verdicts. New <code>@UseCollector</code> parameter and evidence columns in the run information.</td></tr>
@@ -676,5 +731,6 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td>0.2</td><td>2026-12-07</td><td>HTML report with email, history table, <code>sp_DeadWeight_Setup</code> to create the Agent job, a readable last-seen value, and a statistics-date hint for tables.</td></tr>
 <tr><td>0.1</td><td>2026-12-07</td><td>First preview: on-demand summary, detail and space report.</td></tr>
 </tbody></table>
+</div></details>
 
 {% include comments.html %}

@@ -5,6 +5,24 @@ description: Install dbatools, connect safely under its newer encryption default
 level: Beginner
 versions: dbatools 2.x (December 2026); Windows PowerShell 3 or later on Windows, PowerShell 7 on Linux and macOS
 tags: [powershell, dbatools, automation, sql-server, devops]
+quick:
+  points:
+    - 'dbatools is a free, open-source PowerShell module that answers routine DBA questions for one server or fifty from one prompt. Install it with `Install-Module dbatools -Scope CurrentUser`.'
+    - 'If connecting fails with a certificate error, fix the certificate, or use `-TrustServerCertificate` on one connection where you accept the risk.'
+    - 'Start with a backup exception report. `Get-DbaLastBackup` returns a `Status` for every database.'
+  command: |
+    Get-DbaLastBackup -SqlInstance SQLPROD01 |
+        Where-Object Status -ne 'OK' |
+        Select-Object SqlInstance, Database, RecoveryModel, LastFullBackup, LastLogBackup, Status
+  lang: powershell
+  then:
+    - 'Prove backups restore with `Test-DbaLastBackup` on a separate test server, not production. Use `-Destination` and `-MaxSize`.'
+    - 'Preview copies and repairs with `-WhatIf`. `Repair-DbaDbOrphanUser` matches by name, not by SID.'
+  links:
+    - text: 'Connect, and understand the encryption defaults'
+      to: '#connect-and-understand-the-encryption-defaults'
+    - text: 'Run the checks against a list of servers'
+      to: '#run-the-checks-against-a-list-of-servers'
 ---
 
 Most DBA routines are the same few questions asked of many servers: when was the last backup, does it restore, are the logins and jobs on the new server, and which users lost their login. Answering them in SQL Server Management Studio means one window per server. dbatools is a free, open-source PowerShell module that answers them from one prompt. By the end of this post you will have the module installed, a connection that works with its encryption defaults, and a short set of commands you can run against one server or a list of fifty.

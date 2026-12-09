@@ -7,6 +7,29 @@ description: Why data files, log files, tempdb and backups belong on separate st
 level: Intermediate
 versions: SQL Server 2016 and later; SQL Server on Azure VMs
 tags: [storage, sql-server, tempdb, azure, architecture, configuration]
+quick:
+  points:
+    - 'Put data, log, tempdb and backups on separate storage. Data and log on one device can cause contention, and backups on the same disk are lost with it.'
+    - 'Find databases whose data and log files share a volume. The query returns no rows when the layout is right.'
+  command: |
+    SELECT DB_NAME(f.database_id) AS database_name,
+           vs.volume_mount_point
+    FROM sys.master_files AS f
+    CROSS APPLY sys.dm_os_volume_stats(f.database_id, f.file_id) AS vs
+    WHERE f.type_desc IN (N'ROWS', N'LOG')
+    GROUP BY f.database_id, vs.volume_mount_point
+    HAVING COUNT(DISTINCT f.type_desc) = 2
+    ORDER BY database_name;
+  lang: sql
+  then:
+    - 'To move a user database file: `MODIFY FILE`, take the database offline, move the file, then bring it online.'
+    - 'Moving tempdb takes a restart. Check the service account''s permissions on the new folder first, or the instance does not start.'
+    - 'On Azure VMs, never put anything you need to keep on the temporary `D:` drive.'
+  links:
+    - text: 'Move a user database file'
+      to: '#move-a-user-database-file'
+    - text: 'Move tempdb'
+      to: '#move-tempdb'
 ---
 
 Many SQL Server instances put everything on one drive: data, log, tempdb and the backups meant to save them. It works until the drive gets busy or fails. This post explains the layout Microsoft recommends, shows where every file lives today, and gives the documented steps to move a user database file and tempdb. At the end you will have an inventory and a plan.

@@ -7,6 +7,29 @@ description: The difference between blocking and a deadlock, the query that find
 level: Intermediate
 versions: SQL Server 2016 and later
 tags: [performance, blocking, deadlocks, locking, sql-server]
+quick:
+  points:
+    - 'Blocking is one session waiting for another''s lock and ends when the holder commits. A deadlock is two sessions waiting on each other, and SQL Server kills one (error 1205).'
+    - 'For blocking, find the head blocker: the session blocking others that is not blocked itself.'
+  command: |
+    -- Head blockers: blocking others, not blocked themselves
+    SELECT s.session_id, s.login_name, s.host_name, s.program_name, s.status,
+           s.open_transaction_count, s.last_request_end_time, ib.event_info AS last_statement
+    FROM sys.dm_exec_sessions AS s
+    CROSS APPLY sys.dm_exec_input_buffer(s.session_id, NULL) AS ib
+    WHERE s.session_id IN (SELECT blocking_session_id FROM sys.dm_exec_requests WHERE blocking_session_id <> 0)
+      AND s.session_id NOT IN (SELECT session_id FROM sys.dm_exec_requests WHERE blocking_session_id <> 0);
+  lang: sql
+  then:
+    - 'A `sleeping` head blocker with `open_transaction_count` above zero is the classic case: a transaction that was never committed.'
+    - 'Avoid `NOLOCK` as a fix. Consider read committed snapshot isolation, and make applications retry on error 1205.'
+  links:
+    - text: 'Blocking: fix the cause'
+      to: '#blocking-fix-the-cause'
+    - text: 'Deadlocks: get the report'
+      to: '#deadlocks-get-the-report'
+    - text: 'Deadlocks: read the report'
+      to: '#deadlocks-read-the-report'
 ---
 
 "The database is slow" very often means "my query is waiting for someone else's lock". Blocking and deadlocks are both about locks, but they are different problems with different fixes.

@@ -7,6 +7,23 @@ description: What backup checksums and VERIFYONLY really check, what they miss, 
 level: Beginner
 versions: SQL Server 2016 and later
 tags: [backup, verification, corruption]
+quick:
+  points:
+    - 'Three checks catch most bad backups before a disaster does: backup checksums, `RESTORE VERIFYONLY`, and regular test restores. Each catches something the others miss.'
+    - 'Take every backup `WITH CHECKSUM`, then read the file back without restoring it.'
+  command: |
+    RESTORE VERIFYONLY
+    FROM DISK = N'\\BackupServer\SQLBackups\SalesDb_FULL_20261207.bak'
+    WITH CHECKSUM;
+  lang: sql
+  then:
+    - '`VERIFYONLY` does not verify the structure of the data inside the backup. A backup can pass and still restore logical corruption.'
+    - 'Only a real restore followed by `DBCC CHECKDB` proves the backup. It also tells you the real restore time.'
+  links:
+    - text: 'Schedule test restores'
+      to: '#schedule-test-restores'
+    - text: 'Find backups taken without checksums'
+      to: '#find-backups-taken-without-checksums'
 ---
 
 Every DBA has heard of a backup that "succeeded" for months and failed on the day it was needed. Three checks catch most of those problems before a disaster does: backup checksums, `RESTORE VERIFYONLY`, and regular test restores. Each catches something the others miss.

@@ -32,13 +32,47 @@ Read this before drafting a post. Every post is reviewed by Vijay before it goes
 ## Format
 
 - File: `_posts/YYYY-MM-DD-short-slug.md`, dated the day it is drafted.
-- Front matter: `layout: post`, `title`, `description` (one sentence), `level` (Beginner / Intermediate / Advanced), `versions`, `tags`.
-- Open with one short paragraph: the problem and what the reader will have at the end.
-- Numbered `##` steps, each with the exact commands in fenced code blocks tagged with their language.
+- Front matter: `layout: post`, `title`, `description` (one sentence), `level` (Beginner / Intermediate / Advanced), `versions`, `tags`, and `quick` (see below). Every post needs `quick`.
+- Answer first. Open with one short paragraph that gives the answer or the cause, not background.
+- Numbered `##` steps (`## 1. Ask SQL Server why`), each with the exact commands in fenced code blocks tagged with their language. The page folds them to one line each, with only step 1 open, and builds the "On this page" list from the `##` headings, so give each step a short, plain title.
 - Use a `>` block for one key warning only.
 - End with a short checklist or summary table and the reference links.
-- Plain words, short sentences, no filler, no emoji. 700 to 1,500 words.
+- Plain words, short sentences, no filler, no emoji. 500 to 900 words. If a topic needs more, split it into two posts or a guide.
 - Code that contains `{{` or `{%` must be wrapped in `{% raw %}` ... `{% endraw %}`.
+
+## Quick answer (required on every post)
+
+The `quick` field becomes the "Quick answer" box at the top of the post and the quick answer line in search results. A reader who stops after the box should know what to do.
+
+```yaml
+quick:
+  points:
+    - 'The answer in one sentence.'
+    - 'Run this. `column_name` tells you what to do next.'
+  command: |
+    SELECT name, log_reuse_wait_desc
+    FROM sys.databases;
+  lang: sql
+  then:
+    - 'What to do with the most common result.'
+  links:
+    - text: 'Log is full now (error 9002)'
+      to: '#when-the-log-is-full-error-9002'
+```
+
+- `points` is required. `command`, `lang`, `then` and `links` are optional. `points` and `then` together hold three to five bullets.
+- Every fact in the box must be in the post itself. The command is copied exactly from a code block in the post, at most about 12 lines.
+- Each bullet is one plain sentence or two, under 40 words, with no links and no em dashes. Wrap each bullet in single quotes; double any `'` inside it.
+- `links` jump to a heading in the post: `to` is the heading's anchor (Kramdown drops leading numbers, so `## 6. When the log is full (error 9002)` is `#when-the-log-is-full-error-9002`). A link may also point to another post's path, such as `/tutorials/2026/12/07/managing-transaction-log-growth/`. Check that every anchor exists and appears once.
+
+## Quick fix
+
+A short post for one error or symptom, for readers who arrive from a search with something broken right now.
+
+- Front matter as for a tutorial, plus `series: quick-fix` and a `quick` block. The description starts with "Quick fix:".
+- 150 to 300 words. In this order: **Symptom** (the exact error text, checked against the vendor's documentation), **Cause** (one or two sentences), **Fix** (the command, and a short table when the fix depends on what the command shows), then a link to the full tutorial and the references.
+- Title it with the error number or the symptom people search for, for example "Error 9002: the transaction log is full".
+- Quick fixes are listed on `/tutorials/` with a "Quick fix" chip. They are not added to `start-here.html`.
 
 ## Review
 

@@ -5,6 +5,25 @@ description: What the Hyperscale service tier changes underneath, the limits tha
 level: Intermediate
 versions: Azure SQL Database, Hyperscale service tier (documentation as of December 9, 2026)
 tags: [cloud, azure, azure-sql, hyperscale, migration]
+quick:
+  points:
+    - 'Hyperscale separates compute from storage, so backups, restores and scaling stop depending on database size, and storage reaches 128 TB.'
+    - 'Check the limits first: `DBCC CHECKDB` and memory-optimized tables are not supported, and restores do not cross tiers.'
+    - 'Convert while connected to `master` on the logical server. The copy runs online and the cutover is usually less than a minute.'
+  command: |
+    ALTER DATABASE [SalesDb]
+    MODIFY (EDITION = 'Hyperscale', SERVICE_OBJECTIVE = 'HS_Gen5_4');
+  lang: sql
+  then:
+    - 'Azure Hybrid Benefit is not available for new Hyperscale databases. Redo the price comparison without it.'
+    - 'Reverse migration to General Purpose is offered only within 45 days of the conversion. Put that date in a calendar.'
+  links:
+    - text: 'Check the limits before anything else'
+      to: '#check-the-limits-before-anything-else'
+    - text: 'Decide whether it fits'
+      to: '#decide-whether-it-fits'
+    - text: 'If you need to go back'
+      to: '#if-you-need-to-go-back'
 ---
 
 General Purpose and Business Critical databases in Azure SQL Database stop at 4 TB, and their backups, restores and scaling slow down as the data grows. Hyperscale removes that ceiling by changing how storage works. This post gives you a way to decide whether a database belongs there, the limits to check first, and the steps to convert one and to go back if it does not work out.

@@ -8,6 +8,18 @@ series: big-questions
 level: "Big question"
 versions: "Written December 7, 2026"
 tags: [big-questions, job-market, layoffs, ai]
+quick:
+  points:
+    - 'Tech companies are cutting costs after years of over-hiring while spending record sums on AI infrastructure. Across the whole economy, layoffs are actually low.'
+    - 'Economic and market conditions are the reason employers give most often. That explanation is well supported.'
+    - 'AI is the reason growing fastest in announcements, but the evidence that AI is doing the eliminated work is thin.'
+    - 'Where AI''s effect does show up is in hiring, not firing: fewer junior openings and slower replacement of people who leave.'
+    - 'Cost is the common thread. Being able to show what you save is the most direct protection.'
+  links:
+    - text: 'Explanation 4: AI is doing the work'
+      to: '#explanation-4-ai-is-doing-the-work'
+    - text: 'What this means for you'
+      to: '#what-this-means-for-you'
 ---
 
 > **Short answer:** in technology, layoffs are high because companies are cutting costs after years of over-hiring while spending record sums on AI infrastructure. AI is the reason most often announced lately, but the evidence that AI is *doing* the eliminated work is thin. Across the whole economy, layoffs are actually low.

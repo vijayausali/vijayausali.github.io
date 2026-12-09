@@ -5,6 +5,18 @@ description: What a cloud database bill is made of, how to estimate it from meas
 level: Intermediate
 versions: Azure SQL and Amazon RDS (December 2026); principles apply to any cloud
 tags: [cloud, cost, finops, azure-sql, rds, architecture]
+quick:
+  points:
+    - 'Compute and licence are usually the bulk of a cloud database bill. Start there.'
+    - 'Estimate from at least two weeks of measurements, including month-end. Size for the 95th percentile, not the peak or the average.'
+    - 'Right-size first. Running fewer vCores is nearly always the largest saving.'
+    - 'Commit to reserved capacity only for the proven baseline, after right-sizing. Committing first locks in the waste.'
+    - 'Non-production is where the easy money is: smaller sizes, no high availability, and off at night and weekends.'
+  links:
+    - text: 'The levers, in order'
+      to: '#the-levers-in-the-order-that-usually-pays-most'
+    - text: 'Estimate from measurements'
+      to: '#estimate-from-measurements'
 ---
 
 On your own hardware, an oversized database server costs nothing extra once it is bought. In the cloud it costs money every hour. That makes cost a design property, and it makes the DBA, who knows what the workload really needs, the person best placed to control it.

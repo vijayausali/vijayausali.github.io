@@ -8,6 +8,17 @@ series: big-questions
 level: "Big question"
 versions: "Written December 7, 2026"
 tags: [big-questions, ai, security, encryption]
+quick:
+  points:
+    - 'AI has changed the speed and cost of attacks, not what gets exploited: leaked credentials, missing authentication and unpatched systems.'
+    - 'Some intrusions went from first targeting to privileged access in under three hours. A patch window measured in weeks is now too slow.'
+    - 'The new risk is inside: agents with too much access. Give each agent its own login, read-only by default, with no path to backups.'
+    - 'Encryption algorithms will change more often. Inventory certificates and keys, and practise re-keying.'
+  links:
+    - text: 'What a DBA should do about it'
+      to: '#what-a-dba-should-do-about-it'
+    - text: 'Encryption now has a deadline'
+      to: '#encryption-now-has-a-deadline'
 ---
 
 > **Short answer:** AI has changed the *speed* and *cost* of attacks, added a new kind of accident (agents with too much access), and turned the move to new encryption from a plan into a deadline. It has not changed *what* gets exploited: leaked credentials, missing authentication and unpatched systems.

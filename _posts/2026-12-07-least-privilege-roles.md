@@ -7,6 +7,32 @@ description: How to replace db_owner and sysadmin grants with roles that match t
 level: Intermediate
 versions: SQL Server 2016 and later (SQL Server 2022 roles noted)
 tags: [security, permissions, roles, least-privilege, sql-server]
+quick:
+  points:
+    - 'Least privilege means every account can do what its job needs and nothing else. Replace `db_owner` and `sysadmin` grants with roles that match the job.'
+    - 'Grant to roles, never directly to users. A custom role scoped to a schema is nearly always better than a fixed role.'
+    - 'Create a role per job, grant it schema permissions, then add the accounts.'
+  command: |
+    USE SalesDb;
+    
+    CREATE ROLE sales_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::Sales TO sales_app;
+    GRANT EXECUTE ON SCHEMA::Sales TO sales_app;
+    
+    CREATE ROLE sales_reporting;
+    GRANT SELECT ON SCHEMA::Sales TO sales_reporting;
+    
+    ALTER ROLE sales_app ADD MEMBER app_user;
+    ALTER ROLE sales_reporting ADD MEMBER report_user;
+  lang: sql
+  then:
+    - 'Add the account to the new role before removing `db_owner`, then watch for error 229 in the application log.'
+    - 'Treat `securityadmin` as equivalent to `sysadmin`, because it can grant permissions.'
+  links:
+    - text: 'Check what an account can really do'
+      to: '#check-what-an-account-can-really-do'
+    - text: 'Reducing an over-privileged account safely'
+      to: '#reducing-an-over-privileged-account-safely'
 ---
 
 Most over-privileged accounts were not a decision. An application failed with a permissions error during a deployment, someone added it to `db_owner` to get past the deadline, and it stayed. Least privilege means undoing that: every account can do what its job needs and nothing else, so a stolen password or a misbehaving AI agent can only reach so far.

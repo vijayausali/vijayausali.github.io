@@ -9,6 +9,30 @@ description: A repeatable runbook for moving many databases at once, from invent
 level: Intermediate
 versions: SQL Server 2017 and later
 tags: [migration, backup, restore]
+quick:
+  points:
+    - 'The target must run the same SQL Server version as the source or a newer one. A backup cannot be restored to an older version.'
+    - 'Start with an inventory of every user database. Save it, because the last step compares the target against it.'
+  command: |
+    SELECT d.name,
+           d.recovery_model_desc,
+           d.compatibility_level,
+           SUSER_SNAME(d.owner_sid)               AS owner,
+           CAST(SUM(mf.size) * 8 / 1024.0 AS decimal(12,1)) AS size_mb
+    FROM sys.databases AS d
+    JOIN sys.master_files AS mf ON mf.database_id = d.database_id
+    WHERE d.database_id > 4
+    GROUP BY d.name, d.recovery_model_desc, d.compatibility_level, d.owner_sid
+    ORDER BY size_mb DESC;
+  lang: sql
+  then:
+    - 'Split the databases into groups of about ten to fifteen by application, so one slow database does not delay the rest.'
+    - 'A restore does not move server-level objects. Copy logins, fix orphaned users, script jobs, run `DBCC CHECKDB` and schedule backups.'
+  links:
+    - text: 'Build the restore jobs'
+      to: '#build-the-restore-jobs'
+    - text: 'Fix what a restore leaves behind'
+      to: '#fix-what-a-restore-leaves-behind'
 ---
 
 Moving one database is a single `RESTORE` command. Moving sixty is a project: hundreds of file paths, backups split into many files, logins that don't come along, and a change window that leaves no time for typos. This runbook breaks the move into six steps you can repeat on every migration.

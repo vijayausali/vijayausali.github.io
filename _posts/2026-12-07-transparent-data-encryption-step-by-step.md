@@ -7,6 +7,29 @@ description: The full working life of TDE on SQL Server (turning it on, watching
 level: Intermediate
 versions: SQL Server 2016 and later (Standard edition from 2019)
 tags: [security, encryption, tde, restore, sql-server]
+quick:
+  points:
+    - 'TDE encrypts a database''s data and log files on disk. The certificate in `master` protects the encryption key; lose the certificate and nothing can open that key.'
+    - 'Back up the certificate and private key before `SET ENCRYPTION ON`, and store the files somewhere other than the backup share.'
+    - 'Run this report every quarter. A certificate that protects a database and has `NULL` in `pvt_key_last_backup_date` is a disaster waiting for a hardware failure.'
+  command: |
+    SELECT c.name, c.expiry_date, c.pvt_key_last_backup_date,
+           DB_NAME(dek.database_id) AS protects_database
+    FROM master.sys.certificates AS c
+    LEFT JOIN sys.dm_database_encryption_keys AS dek ON dek.encryptor_thumbprint = c.thumbprint
+    WHERE c.name NOT LIKE N'##%'
+    ORDER BY c.expiry_date;
+  lang: sql
+  then:
+    - 'To restore on another server, create the certificate from its files first. Without it the restore fails with error 33111.'
+    - 'When rotating, create the new certificate on every replica first, and keep the old one as long as any backup taken under it might be restored.'
+  links:
+    - text: 'Enable'
+      to: '#enable'
+    - text: 'Restore on another server'
+      to: '#restore-on-another-server'
+    - text: 'Rotate the certificate'
+      to: '#rotate-the-certificate'
 ---
 
 Transparent Data Encryption (TDE) encrypts a database's data and log files on disk. Turning it on takes five statements. Living with it means knowing three more procedures: restoring somewhere else, rotating the certificate, and recovering when the certificate is missing. For what TDE does and does not protect, see [Database encryption explained]({{ '/tutorials/2026/12/07/database-encryption-explained/' | relative_url }}).

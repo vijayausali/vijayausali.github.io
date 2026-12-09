@@ -5,6 +5,28 @@ description: Build an Azure SQL logical server, database and firewall rule and a
 level: Intermediate
 versions: Terraform 1.11 or later (docs checked against 1.17), azurerm provider 5.16, aws provider 6.75 (December 2026)
 tags: [devops, terraform, azure, aws, infrastructure-as-code]
+quick:
+  points:
+    - 'One Terraform configuration can build an Azure SQL server, database and firewall rule plus an Amazon RDS for SQL Server instance, with no password in code, state or plan files.'
+    - '`sensitive = true` only hides a value in output; it is still stored in state. Pass the Azure password through an `ephemeral` variable to `administrator_login_password_wo`.'
+    - 'Save the plan, read it in full, then apply exactly that plan.'
+  command: |
+    terraform init
+    terraform fmt
+    terraform validate
+    terraform plan -var-file=dev.tfvars -out=tfplan
+    terraform apply tfplan
+  lang: bash
+  then:
+    - 'Set `manage_master_user_password = true` so RDS generates the master password and keeps it in Secrets Manager.'
+    - 'Never commit `terraform.tfstate` or plan files to Git. Store state in an encrypted remote backend with restricted access.'
+  links:
+    - text: 'Describe the Azure resources'
+      to: '#describe-the-azure-resources'
+    - text: 'Describe the RDS instance'
+      to: '#describe-the-rds-instance'
+    - text: 'Move state off your laptop'
+      to: '#move-state-off-your-laptop'
 ---
 
 Many teams now run SQL Server in more than one cloud, and each cloud has its own tool: Bicep or the portal for Azure, CloudFormation or the console for AWS. Terraform gives you one language and one workflow for both. By the end of this post you will have one Terraform configuration that creates an Azure SQL logical server, a database and a firewall rule, plus an Amazon RDS for SQL Server instance, with the Azure admin password kept out of the state file and the RDS password managed by AWS Secrets Manager.

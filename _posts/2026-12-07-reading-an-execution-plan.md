@@ -9,6 +9,27 @@ description: Capture estimated and actual plans, read them in the right order, a
 level: Beginner
 versions: SQL Server 2016 and later, Azure SQL
 tags: [performance, execution-plans, tuning]
+quick:
+  points:
+    - 'An execution plan shows which indexes SQL Server reads, in what order, and how it joins the results. When a query is slow, the plan usually shows why.'
+    - 'Use the actual plan whenever you can. The gap between estimated and actual rows is often the answer.'
+    - 'For queries already running in production, read the cached plan. Cached plans are estimated plans without actual row counts.'
+  command: |
+    SELECT TOP (10) qs.total_worker_time / qs.execution_count AS avg_cpu_us,
+           qs.execution_count, st.text, qp.query_plan
+    FROM sys.dm_exec_query_stats AS qs
+    CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) AS st
+    CROSS APPLY sys.dm_exec_query_plan(qs.plan_handle) AS qp
+    ORDER BY avg_cpu_us DESC;
+  lang: sql
+  then:
+    - 'Read the plan right to left, following the thickest arrows, and compare estimated and actual rows on the costly operators.'
+    - 'Cost percentages are estimates. Treat them as a hint about where to look, not proof of where time is spent.'
+  links:
+    - text: 'The five usual suspects'
+      to: '#look-for-the-five-usual-suspects'
+    - text: 'Compare estimated and actual rows'
+      to: '#compare-estimated-and-actual-rows'
 ---
 
 An execution plan is SQL Server's recipe for running a query: which indexes it reads, in what order, and how it joins the results. When a query is slow, the plan usually shows why. This tutorial covers how to capture a plan and what to look at first.

@@ -5,6 +5,27 @@ description: Keep the schema in an SDK-style SQL project, build it to a .dacpac,
 level: Intermediate
 versions: SqlPackage 170.6.60, Microsoft.Build.Sql SDK-style projects, .NET SDK 8 or later, GitHub Actions (December 2026)
 tags: [devops, ci-cd, github-actions, sqlpackage, sql-server]
+quick:
+  points:
+    - 'Keep the schema in an SDK-style SQL project, build it once to a `.dacpac`, and deploy that same file to each environment.'
+    - 'Review the exact T-SQL from `/Action:Script` before approving. Then publish with the safe values stated explicitly.'
+  command: |
+    sqlpackage /Action:Publish /SourceFile:SalesDb.dacpac \
+        /TargetConnectionString:"$TARGET" \
+        /p:BlockOnPossibleDataLoss=True \
+        /p:DropObjectsNotInSource=False \
+        /p:BackupDatabaseBeforeChanges=True \
+        /DeployReportPath:published/SalesDb.published.xml \
+        /DeployScriptPath:published/SalesDb.published.sql
+  lang: bash
+  then:
+    - 'Never set `BlockOnPossibleDataLoss=False` to force a stuck deployment through. Move data with a reviewed script across releases instead.'
+    - 'Keep the deploy connection in a `production` environment secret with required reviewers, and catch drift with a scheduled deploy report.'
+  links:
+    - text: 'Write the workflow'
+      to: '#write-the-workflow'
+    - text: 'Check for drift'
+      to: '#check-for-drift'
 ---
 
 Application code goes through pull requests, builds and approvals. Schema changes often still go out as a script someone runs by hand on a Friday evening. That is how a column gets dropped in the wrong database, or a change made in production never reaches source control. This post builds the database equivalent of an application pipeline: the schema lives in a SQL project, every push builds a `.dacpac`, the pipeline shows a reviewer the exact T-SQL it will run, and nothing reaches the server until someone approves it.

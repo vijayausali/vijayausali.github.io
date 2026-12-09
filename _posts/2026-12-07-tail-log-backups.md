@@ -7,6 +7,26 @@ description: What the tail of the log is, when to back it up, and the NORECOVERY
 level: Intermediate
 versions: SQL Server 2016 and later
 tags: [backup, restore, transaction-log]
+quick:
+  points:
+    - 'The tail of the log holds the transactions committed since your last log backup. If you cannot back it up, they are lost, so always try before you restore over a database.'
+    - 'Pick the option by state: `NORECOVERY` if the database is online, `NO_TRUNCATE` if it is offline, `CONTINUE_AFTER_ERROR` if it is damaged.'
+    - 'For an online database you are about to restore over, run this.'
+  command: |
+    USE master;
+
+    BACKUP LOG SalesDb
+    TO DISK = N'\\BackupServer\SQLBackups\SalesDb_TAIL_20261207_1012.trn'
+    WITH NORECOVERY, CHECKSUM;
+  lang: sql
+  then:
+    - 'Restore the full, differential and log backups with `NORECOVERY`, then the tail last `WITH RECOVERY`.'
+    - 'Error 3159 means the tail has not been backed up. Back it up, or use `REPLACE` or `STOPAT` only if you mean to discard those transactions.'
+  links:
+    - text: 'Decide which situation you are in'
+      to: '#decide-which-situation-you-are-in'
+    - text: 'Restore to the point of failure'
+      to: '#restore-to-the-point-of-failure'
 ---
 
 Your last log backup ran at 10:00. The database fails at 10:12. The twelve minutes of committed transactions in between live only in the active transaction log, which is called the tail of the log. A tail-log backup captures it, so a restore can reach the moment of failure instead of 10:00.

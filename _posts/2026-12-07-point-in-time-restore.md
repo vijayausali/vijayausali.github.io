@@ -7,6 +7,26 @@ description: Recover a database to the moment before a bad delete or deployment 
 level: Intermediate
 versions: SQL Server 2016 and later
 tags: [restore, recovery, transaction-log]
+quick:
+  points:
+    - 'A point-in-time restore brings a database back to the moment before the damage, using full, differential and log backups with `STOPAT`.'
+    - 'It needs the FULL recovery model and an unbroken chain of log backups. SIMPLE recovery cannot do it.'
+    - 'Restore to a new database name. Restore the full and differential `WITH NORECOVERY`, then each log in order, stopping inside the last one.'
+  command: |
+    RESTORE LOG SalesDb_Recovered
+    FROM DISK = N'\\BackupServer\SQLBackups\SalesDb_LOG_20261207_1445.trn'
+    WITH STOPAT = '2026-12-07T14:31:00', RECOVERY;
+  lang: sql
+  then:
+    - 'Not sure of the exact time? Restore with `STANDBY` instead of `RECOVERY`, query the copy, and repeat with a later `STOPAT`.'
+    - 'With the recovered copy online, copy only the damaged rows back into production.'
+  links:
+    - text: 'Find the backups you need'
+      to: '#find-the-backups-you-need'
+    - text: 'Not sure of the exact time? Use STANDBY'
+      to: '#not-sure-of-the-exact-time-use-standby'
+    - text: 'Limits to know'
+      to: '#limits-to-know'
 ---
 
 Someone ran a `DELETE` without a `WHERE` clause at 14:32. You don't want last night's backup; you want the database as it was at 14:31. That is a point-in-time restore. It works only for databases in the FULL recovery model (or BULK_LOGGED, with limits) that have an unbroken chain of log backups.

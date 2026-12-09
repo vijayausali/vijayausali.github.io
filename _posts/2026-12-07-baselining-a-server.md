@@ -5,6 +5,24 @@ description: You cannot say a server is slow without knowing how it behaves when
 level: Intermediate
 versions: SQL Server 2016 and later
 tags: [performance, baseline, monitoring, wait-stats, capacity, sql-server]
+quick:
+  points:
+    - 'A baseline is a small, regular sample of how the server behaves, kept long enough to compare today with last Tuesday.'
+    - 'Most DMVs are cumulative since the last restart. Snapshot counters, waits and file stats every 15 minutes, then subtract.'
+    - 'Query Store is the per-query baseline, and it is built in. Turn it on for the important databases.'
+  command: |
+    ALTER DATABASE SalesDb SET QUERY_STORE = ON (OPERATION_MODE = READ_WRITE, QUERY_CAPTURE_MODE = AUTO);
+  lang: sql
+  then:
+    - 'During an incident, compare with the same hour last week. Higher workload and the same workload running slower are different problems.'
+    - 'Alert on departure from this server''s normal, not on a figure from a blog.'
+  links:
+    - text: 'The collection step'
+      to: '#the-collection-step'
+    - text: 'What did the server wait on in a window?'
+      to: '#reading-it-what-did-the-server-wait-on-in-a-window'
+    - text: 'Using the baseline'
+      to: '#using-the-baseline'
 ---
 
 "The server is slow today." Compared with what? Without a record of normal behavior, every investigation starts from nothing, and every number looks suspicious. A baseline is that record: a small, regular sample of how the server behaves, kept long enough to compare today with last Tuesday.

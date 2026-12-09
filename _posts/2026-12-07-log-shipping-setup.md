@@ -7,6 +7,27 @@ description: How log shipping works, how to set it up with the wizard and initia
 level: Intermediate
 versions: SQL Server 2016 and later (all editions except Express)
 tags: [high-availability, disaster-recovery, log-shipping, sql-server]
+quick:
+  points:
+    - 'Log shipping keeps a warm copy of a database on another server: back up the log, copy the file, restore it, on a schedule.'
+    - 'Failover is manual, and data loss is up to one backup interval plus copy time. Logins and jobs are not shipped.'
+    - 'Run this on the secondary to see how far behind it is.'
+  command: |
+    -- On the secondary (or the monitor server)
+    SELECT secondary_server, secondary_database,
+           last_copied_date, last_restored_date,
+           DATEDIFF(MINUTE, last_restored_date, GETDATE()) AS minutes_behind,
+           last_restored_file, restore_threshold
+    FROM msdb.dbo.log_shipping_monitor_secondary;
+  lang: sql
+  then:
+    - 'Allow no other log backup job on the database. A second job splits the chain and log shipping stops.'
+    - 'When it falls behind, check in pipeline order: backup job, copy job, then restore job.'
+  links:
+    - text: 'Fail over'
+      to: '#fail-over'
+    - text: 'Common problems'
+      to: '#common-problems'
 ---
 
 Log shipping is the oldest disaster recovery feature in SQL Server and still one of the most useful. It keeps a warm copy of a database on another server by doing three ordinary things on a schedule: back up the log, copy the file, restore it. It needs no cluster, works in Standard edition, crosses domains and slow links comfortably, and is easy to reason about when something breaks.

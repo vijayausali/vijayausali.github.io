@@ -5,6 +5,20 @@ description: Both clouds run SQL Server as a managed service, but they are built
 level: Intermediate
 versions: Amazon RDS for SQL Server; Azure SQL (December 2026)
 tags: [cloud, aws, rds, azure-sql, managed-instance, architecture]
+quick:
+  points:
+    - 'On AWS, managed SQL Server means RDS for SQL Server. On Azure it means Managed Instance or SQL Database. Same problem, different designs.'
+    - 'RDS runs a specific SQL Server version you choose, like your own server. You schedule the upgrades. Azure SQL is kept current by Microsoft.'
+    - 'RDS gives no `sysadmin`, no `xp_cmdshell` and no OS access. Backups go to and from Amazon S3 through stored procedures.'
+    - 'Keep the database in the same cloud and region as the application. This usually decides it.'
+    - 'Check every feature you use against the target''s unsupported list, and test backup, restore and failover on the target.'
+  links:
+    - text: 'What RDS restricts'
+      to: '#what-rds-restricts'
+    - text: 'How to choose'
+      to: '#how-to-choose'
+    - text: 'Translating between the two'
+      to: '#translating-between-the-two'
 ---
 
 If your organisation is on AWS, "managed SQL Server" means Amazon RDS for SQL Server. On Azure it means Azure SQL Managed Instance or Azure SQL Database. They solve the same problem with different designs, and a DBA moving between them should know where the differences bite.

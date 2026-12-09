@@ -7,6 +7,26 @@ description: How PostgreSQL versions and patches work, the steps for a minor upd
 level: Intermediate
 versions: PostgreSQL 14 to 18
 tags: [postgresql, patching, upgrade, security, end-of-life]
+quick:
+  points:
+    - 'Apply the November minor release now. A minor update replaces the binaries for the same major version and needs only a restart.'
+    - 'PostgreSQL 14 is end of life. 14.25 was its last release, so plan the move to 17 or 18.'
+    - 'Before upgrading with `pg_upgrade`, run it with `--check`. The check changes nothing and catches most problems.'
+  command: |
+    /usr/lib/postgresql/18/bin/pg_upgrade --check \
+      --old-bindir=/usr/lib/postgresql/14/bin --new-bindir=/usr/lib/postgresql/18/bin \
+      --old-datadir=/var/lib/postgresql/14/main --new-datadir=/var/lib/postgresql/18/main
+  lang: bash
+  then:
+    - 'PostgreSQL 18 enables data checksums by default, and `pg_upgrade` needs both clusters to match. A default version 14 cluster has them off.'
+    - 'Afterwards run `vacuumdb --all --analyze-in-stages`. With `--link`, you cannot go back to the old cluster once the new one has started.'
+  links:
+    - text: 'Apply the minor update'
+      to: '#part-1-apply-the-minor-update'
+    - text: 'pg_upgrade, step by step'
+      to: '#pgupgrade-step-by-step'
+    - text: 'A plan that fits on one page'
+      to: '#a-plan-that-fits-on-one-page'
 ---
 
 On November 12, 2026 the PostgreSQL project released 18.7, 17.12, 16.16, 15.20 and 14.25. It was a large security release, and 14.25 was the last release PostgreSQL 14 will ever get. [PostgreSQL announcement](https://www.postgresql.org/about/news/postgresql-1871712161615201425-19-rc-2-3442/) That leaves two separate jobs: patch everything, and plan the move off 14.

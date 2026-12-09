@@ -7,6 +7,30 @@ description: How SQL Server decides statistics are stale, how to check them, and
 level: Beginner
 versions: SQL Server 2016 and later, Azure SQL
 tags: [maintenance, statistics, performance]
+quick:
+  points:
+    - 'Leave `AUTO_CREATE_STATISTICS` and `AUTO_UPDATE_STATISTICS` on. Step in yourself after loading or deleting large amounts of data, and where sampled statistics give bad estimates.'
+    - 'Find stale statistics: look for a high `modification_counter`, an old `last_updated` on busy tables, and a low `sample_pct` on large tables.'
+  command: |
+    SELECT OBJECT_SCHEMA_NAME(s.object_id) AS schema_name,
+           OBJECT_NAME(s.object_id) AS table_name,
+           s.name AS stats_name,
+           sp.last_updated, sp.rows, sp.rows_sampled,
+           CAST(100.0 * sp.rows_sampled / NULLIF(sp.rows, 0) AS decimal(5,1)) AS sample_pct,
+           sp.modification_counter
+    FROM sys.stats AS s
+    CROSS APPLY sys.dm_db_stats_properties(s.object_id, s.stats_id) AS sp
+    WHERE OBJECTPROPERTY(s.object_id, 'IsUserTable') = 1
+    ORDER BY sp.modification_counter DESC;
+  lang: sql
+  then:
+    - 'Use `FULLSCAN` only on the few large tables where sampled statistics give bad estimates. On large databases, a targeted job is gentler than `sp_updatestats`.'
+    - 'Do not update statistics right after an index rebuild. The rebuild already refreshed them with a full scan.'
+  links:
+    - text: 'Update them yourself'
+      to: '#update-them-yourself'
+    - text: 'Schedule it sensibly'
+      to: '#schedule-it-sensibly'
 ---
 
 The optimizer never looks at your data directly when it plans a query. It looks at statistics: summaries of how values are distributed in a column or index. When statistics are out of date, row estimates are wrong, and wrong estimates produce slow plans. Keeping statistics current is one of the cheapest performance wins available.

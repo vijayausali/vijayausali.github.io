@@ -7,6 +7,27 @@ description: What a vector is, how to store embeddings in the new VECTOR type an
 level: Intermediate
 versions: SQL Server 2025 (17.x)
 tags: [ai, vector-search, sql-server-2025, t-sql, embeddings]
+quick:
+  points:
+    - 'SQL Server 2025 stores embeddings natively in the `VECTOR` type, beside the rows they describe, under the same backups, permissions and transactions.'
+    - '`VECTOR` and `VECTOR_DISTANCE` are generally available. `CREATE VECTOR INDEX` and `VECTOR_SEARCH` are preview and need `PREVIEW_FEATURES` turned on.'
+    - 'Start with an exact search. Smaller distance means more similar.'
+  command: |
+    DECLARE @question VECTOR(3) = CAST('[0.88, 0.12, 0.07]' AS VECTOR(3));
+
+    SELECT TOP (2) article_id, title,
+           VECTOR_DISTANCE('cosine', embedding, @question) AS distance
+    FROM dbo.Articles
+    ORDER BY distance;
+  lang: sql
+  then:
+    - 'Exact search is a scan, reasonable below about 50,000 vectors. If a normal filter narrows the candidates, you may never need a vector index.'
+    - 'Plan for size: a 1,536-dimension vector is about 6 KB per row before the index.'
+  links:
+    - text: 'Approximate search with a vector index'
+      to: '#approximate-search-with-a-vector-index-preview'
+    - text: 'What a DBA should watch for'
+      to: '#what-a-dba-should-watch-for'
 ---
 
 Sooner or later a development team will ask to "store embeddings" in your database. SQL Server 2025 can do it natively, which means the vectors sit beside the rows they describe, under the same backups, permissions and transactions. This tutorial covers what they are and what you need to know to say yes sensibly.

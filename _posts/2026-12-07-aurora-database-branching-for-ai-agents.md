@@ -5,6 +5,18 @@ description: AWS previewed copy-on-write branches of production Aurora PostgreSQ
 level: Intermediate
 versions: Amazon Aurora PostgreSQL (preview, December 2026)
 tags: [cloud, aws, aurora, postgresql, ai-agents, security]
+quick:
+  points:
+    - 'Aurora PostgreSQL branching, in preview, gives each developer, AI agent or pull request its own copy-on-write copy of the production database.'
+    - 'A branch inherits the parent''s users, roles and masking policies that already exist. If production has no masking, the agent sees real data.'
+    - 'Mask sensitive columns before you branch, and test it as the role agents will use.'
+    - 'Restrict who may create branches, give agents their own role, and enforce a short time to live.'
+    - 'It is a preview. Do not enable it on anything regulated yet.'
+  links:
+    - text: 'Five controls to have in place first'
+      to: '#five-controls-to-have-in-place-first'
+    - text: 'What a branch inherits'
+      to: '#what-a-branch-inherits'
 ---
 
 On December 2, 2026, at re:Invent, AWS put [database branching for Aurora PostgreSQL into preview](https://aws.amazon.com/about-aws/whats-new/2026/12/aurora-postgresql-branching-preview/). The pitch is that every developer, AI coding agent and pull request gets its own isolated copy of the production database to test schema changes against real data. For a DBA the feature is welcome and the question is immediate: an agent is about to get a copy of production. What exactly is in it, and who decides?
