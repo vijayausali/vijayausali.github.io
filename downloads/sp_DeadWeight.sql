@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    sp_DeadWeight                                         Version 0.4 (preview)
+    sp_DeadWeight                                         Version 0.5 (preview)
     ===========================================================================
     Purpose : Finds the objects on a SQL Server instance that nothing appears
               to use (databases, tables, indexes, procedures and functions,
@@ -45,6 +45,28 @@
       Signals are hints for review, not proof. References from other
       databases, applications and dynamic SQL cannot be seen.
 
+    Redundant indexes (0.5)
+      An index can be dead weight even when it is read. With INDEXES in
+      scope, every enabled nonclustered rowstore index that is not unique is
+      compared with the other nonclustered indexes on its table:
+        DUPLICATE  same key columns in the same order and direction, same
+                   included columns, same filter            (confidence High)
+        COVERED    another index starts with the same key columns and holds
+                   every column of this one                 (confidence Medium)
+      These rows get the verdict REDUNDANT. Primary keys, unique indexes and
+      unique constraints are never listed. Of two identical indexes, the one
+      created later is listed. Partitioning, compression and fill factor are
+      not compared.
+
+    Staged script (0.5)
+      @Output = 'SCRIPT' returns commands; it runs none of them.
+        Stage 1  reversible: disable, rename, take offline or deny, each with
+                 its undo command
+        Stage 2  removal, to run only after stage 1 has been in place for a
+                 full business cycle
+      Only UNUSED and REDUNDANT rows are scripted, and by default only those
+      with High confidence (@ScriptConfidence).
+
     Parameters
       @Days          Lookback window in days (default 30)
       @ObjectTypes   NULL = everything, or a comma-separated list of
@@ -52,7 +74,9 @@
                      LINKEDSERVERS
       @DatabaseName  NULL = all user databases, or one database name
       @MinSizeMB     Hide tables and indexes smaller than this (default 0)
-      @Output        SUMMARY (default), DETAIL or HTML
+      @Output        SUMMARY (default), DETAIL, HTML or SCRIPT
+      @ScriptConfidence  SCRIPT only: HIGH (default) scripts High confidence
+                     rows; MEDIUM adds Medium; LOW adds Low
       @EmailTo       HTML only: send the report to these addresses
                      (semicolon-separated) through Database Mail. When NULL,
                      the HTML is returned as a single value instead.
@@ -76,7 +100,7 @@
          already empty.
       4. By database: counts and MB per database, and how many NOT ENOUGH
          EVIDENCE rows have at least one signal.
-      5. Candidates, by name: every UNUSED row, then the NOT ENOUGH EVIDENCE
+      5. Candidates, by name: every UNUSED row, every REDUNDANT index, then the NOT ENOUGH EVIDENCE
          rows with signals first, largest first (SUMMARY: the
          first @TopRows of them; DETAIL: all). Columns include size, rows,
          writes since restart, last seen, statistics date, create and
@@ -87,6 +111,8 @@
       6. Free space inside the data and log files of each database.
       Last: checks that could not run (only if any).
       HTML returns one report (or sends it) instead of result sets.
+      SCRIPT returns two result sets: a one-row notice, then one row per
+      command with Stage, Command, UndoCommand and Note.
 
     Scheduling
       EXEC dbo.sp_DeadWeight_Setup @EmailTo = N'dba-team@example.com';
@@ -107,6 +133,7 @@ CREATE OR ALTER PROCEDURE dbo.sp_DeadWeight
     @TopRows      int           = 50,
     @SaveHistory  bit           = NULL,
     @UseCollector bit           = 1,
+    @ScriptConfidence varchar(10) = 'HIGH',
     @Help         bit           = 0
 AS
 BEGIN
@@ -116,7 +143,7 @@ BEGIN
 
     IF @Help = 1
     BEGIN
-        PRINT N'sp_DeadWeight 0.4  ·  https://vijayausali.github.io/tools/sp-deadweight/';
+        PRINT N'sp_DeadWeight 0.5  ·  https://vijayausali.github.io/tools/sp-deadweight/';
         PRINT N'EXEC dbo.sp_DeadWeight;                                   -- summary and named candidates, last 30 days';
         PRINT N'EXEC dbo.sp_DeadWeight @TopRows = 200;                      -- list more NOT ENOUGH EVIDENCE rows';
         PRINT N'EXEC dbo.sp_DeadWeight @Output = ''DETAIL'';                -- every candidate, plus file space';
@@ -126,6 +153,8 @@ BEGIN
         PRINT N'EXEC dbo.sp_DeadWeight @Output = ''HTML'', @EmailTo = N''dba-team@example.com'';   -- email the report';
         PRINT N'EXEC dbo.sp_DeadWeight_Setup @EmailTo = N''dba-team@example.com'';               -- create the Agent job';
         PRINT N'EXEC dbo.sp_DeadWeight_CollectSetup;                                              -- nightly usage collector';
+        PRINT N'EXEC dbo.sp_DeadWeight @Output = ''SCRIPT'';                                        -- staged commands, nothing is run';
+        PRINT N'EXEC dbo.sp_DeadWeight @Output = ''SCRIPT'', @ScriptConfidence = ''MEDIUM'';';
         PRINT N'Object types: DATABASES, TABLES, INDEXES, CODE, JOBS, LOGINS, USERS, LINKEDSERVERS';
         RETURN;
     END;
@@ -140,9 +169,16 @@ BEGIN
     SET @MinSizeMB = CASE WHEN ISNULL(@MinSizeMB, 0) < 0 THEN 0 ELSE ISNULL(@MinSizeMB, 0) END;
     SET @Output    = UPPER(LTRIM(RTRIM(ISNULL(@Output, 'SUMMARY'))));
 
-    IF @Output NOT IN ('SUMMARY', 'DETAIL', 'HTML')
+    IF @Output NOT IN ('SUMMARY', 'DETAIL', 'HTML', 'SCRIPT')
     BEGIN
-        RAISERROR(N'@Output must be SUMMARY, DETAIL or HTML.', 16, 1);
+        RAISERROR(N'@Output must be SUMMARY, DETAIL, HTML or SCRIPT.', 16, 1);
+        RETURN;
+    END;
+
+    SET @ScriptConfidence = UPPER(LTRIM(RTRIM(ISNULL(@ScriptConfidence, 'HIGH'))));
+    IF @ScriptConfidence NOT IN ('HIGH', 'MEDIUM', 'LOW')
+    BEGIN
+        RAISERROR(N'@ScriptConfidence must be HIGH, MEDIUM or LOW.', 16, 1);
         RETURN;
     END;
 
@@ -229,6 +265,9 @@ BEGIN
     CREATE TABLE #LinkedRefs (ServerName sysname NOT NULL, DatabaseName sysname NOT NULL);
     CREATE TABLE #Invalid    (PrincipalSid varbinary(85) NULL, LoginName sysname NULL);
     CREATE TABLE #Errors     (CheckName nvarchar(100) NOT NULL, DatabaseName sysname NULL, ErrorMessage nvarchar(2048) NULL);
+    CREATE TABLE #Redundant  (DatabaseName sysname NOT NULL, ParentName nvarchar(520) NOT NULL, IndexName sysname NOT NULL,
+                              SizeMB decimal(18,1) NOT NULL, Kind nvarchar(10) NOT NULL, OtherIndex sysname NOT NULL,
+                              LastRead datetime NULL, Writes bigint NOT NULL);
 
     /* Collector history is used when the collector tables exist here and hold runs for this server. */
     DECLARE @HistOn bit = 0;
@@ -454,6 +493,57 @@ BEGIN
                             AND f.DatabaseName COLLATE DATABASE_DEFAULT = DB_NAME() COLLATE DATABASE_DEFAULT
                             AND f.ObjectName COLLATE DATABASE_DEFAULT = (QUOTENAME(s.name) + N''.'' + QUOTENAME(t.name)) COLLATE DATABASE_DEFAULT);';
 
+    /* Redundant indexes: a non-unique nonclustered index whose keys are the leading keys of another nonclustered
+       index on the same table, with the same filter, and whose included columns all exist in that other index. */
+    DECLARE @SqlRedundant nvarchar(max) = N'
+        ;WITH ix AS
+        (
+            SELECT i.object_id, i.index_id, i.name, i.is_unique, i.is_primary_key, i.is_unique_constraint,
+                   ISNULL(i.filter_definition, N'''') AS filter_def,
+                   (SELECT COUNT(*) FROM sys.index_columns AS c
+                    WHERE c.object_id = i.object_id AND c.index_id = i.index_id AND c.key_ordinal > 0) AS key_cnt,
+                   (SELECT COUNT(*) FROM sys.index_columns AS c
+                    WHERE c.object_id = i.object_id AND c.index_id = i.index_id AND c.is_included_column = 1) AS inc_cnt
+            FROM sys.indexes AS i
+            JOIN sys.tables AS t ON t.object_id = i.object_id
+            WHERE i.type = 2 AND i.is_disabled = 0 AND i.is_hypothetical = 0
+              AND t.is_ms_shipped = 0 AND t.is_memory_optimized = 0
+        )
+        INSERT #Redundant (DatabaseName, ParentName, IndexName, SizeMB, Kind, OtherIndex, LastRead, Writes)
+        SELECT DB_NAME(), QUOTENAME(s.name) + N''.'' + QUOTENAME(t.name), a.name, ISNULL(sz.size_mb, 0),
+               CASE WHEN o.key_cnt = a.key_cnt AND o.inc_cnt = a.inc_cnt THEN N''DUPLICATE'' ELSE N''COVERED'' END,
+               o.name, r.last_read, ISNULL(u.user_updates, 0)
+        FROM ix AS a
+        JOIN sys.tables AS t ON t.object_id = a.object_id
+        JOIN sys.schemas AS s ON s.schema_id = t.schema_id
+        CROSS APPLY (SELECT TOP (1) b.name, b.key_cnt, b.inc_cnt
+                     FROM ix AS b
+                     WHERE b.object_id = a.object_id AND b.index_id <> a.index_id
+                       AND b.filter_def = a.filter_def
+                       AND b.key_cnt >= a.key_cnt
+                       AND NOT EXISTS (SELECT 1 FROM sys.index_columns AS ca
+                                       WHERE ca.object_id = a.object_id AND ca.index_id = a.index_id AND ca.key_ordinal > 0
+                                         AND NOT EXISTS (SELECT 1 FROM sys.index_columns AS cb
+                                                         WHERE cb.object_id = b.object_id AND cb.index_id = b.index_id
+                                                           AND cb.key_ordinal = ca.key_ordinal AND cb.column_id = ca.column_id
+                                                           AND cb.is_descending_key = ca.is_descending_key))
+                       AND NOT EXISTS (SELECT 1 FROM sys.index_columns AS ca
+                                       WHERE ca.object_id = a.object_id AND ca.index_id = a.index_id AND ca.is_included_column = 1
+                                         AND NOT EXISTS (SELECT 1 FROM sys.index_columns AS cb
+                                                         WHERE cb.object_id = b.object_id AND cb.index_id = b.index_id
+                                                           AND cb.column_id = ca.column_id))
+                       AND (b.key_cnt > a.key_cnt OR b.inc_cnt > a.inc_cnt OR b.is_unique = 1 OR b.index_id < a.index_id)
+                     ORDER BY CASE WHEN b.key_cnt = a.key_cnt AND b.inc_cnt = a.inc_cnt THEN 0 ELSE 1 END, b.index_id) AS o
+        OUTER APPLY (SELECT SUM(ps.used_page_count) * 8 / 1024.0 AS size_mb
+                     FROM sys.dm_db_partition_stats AS ps
+                     WHERE ps.object_id = a.object_id AND ps.index_id = a.index_id) AS sz
+        LEFT JOIN sys.dm_db_index_usage_stats AS u
+               ON u.database_id = DB_ID() AND u.object_id = a.object_id AND u.index_id = a.index_id
+        OUTER APPLY (SELECT MAX(v) AS last_read
+                     FROM (VALUES (u.last_user_seek), (u.last_user_scan), (u.last_user_lookup)) AS x(v)) AS r
+        WHERE a.is_unique = 0 AND a.is_primary_key = 0 AND a.is_unique_constraint = 0
+          AND ISNULL(sz.size_mb, 0) >= @MinSizeMB;';
+
     DECLARE @SqlCode nvarchar(max) = N'
         DECLARE @QsDays int = NULL;
         IF EXISTS (SELECT 1 FROM sys.database_query_store_options WHERE actual_state IN (1, 2))
@@ -614,6 +704,9 @@ BEGIN
                 BEGIN
                     BEGIN TRY EXEC @Exec @SqlIndexes, @Params, @Cutoff = @Cutoff, @MinSizeMB = @MinSizeMB; END TRY
                     BEGIN CATCH INSERT #Errors VALUES (N'Indexes', @Db, ERROR_MESSAGE()); END CATCH;
+
+                    BEGIN TRY EXEC @Exec @SqlRedundant, @Params, @Cutoff = @Cutoff, @MinSizeMB = @MinSizeMB; END TRY
+                    BEGIN CATCH INSERT #Errors VALUES (N'Redundant indexes', @Db, ERROR_MESSAGE()); END CATCH;
                 END;
 
                 IF @DoCode = 1
@@ -841,6 +934,43 @@ BEGIN
                           WHEN ISNULL(EvidenceDays, 0) >= 30 THEN 'High'
                           ELSE 'Medium' END
     WHERE Confidence IS NULL;
+
+    /* Redundant indexes. An index already listed keeps UNUSED (the stronger finding) and gains a note;
+       one that only lacked evidence becomes REDUNDANT; one that is read is added as REDUNDANT. */
+    IF EXISTS (SELECT 1 FROM #Redundant)
+    BEGIN
+        UPDATE f
+        SET Verdict    = CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' THEN 'REDUNDANT' ELSE f.Verdict END,
+            Confidence = CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE'
+                              THEN CASE WHEN r.Kind = N'DUPLICATE' THEN 'High' ELSE 'Medium' END
+                              ELSE f.Confidence END,
+            Reason     = CONCAT(w.Why, f.Reason)
+        FROM #Found AS f
+        JOIN #Redundant AS r
+          ON r.DatabaseName = f.DatabaseName AND r.ParentName = f.ParentName AND r.IndexName = f.ObjectName
+        CROSS APPLY (SELECT CASE WHEN r.Kind = N'DUPLICATE'
+                                 THEN N'Exact duplicate of ' + QUOTENAME(r.OtherIndex) + N': same keys, included columns and filter. '
+                                 ELSE N'Covered by ' + QUOTENAME(r.OtherIndex) + N', which starts with the same key columns and holds every column of this index. '
+                                      + N'A narrower index can still be cheaper to scan, so compare their use before removing it. ' END AS Why) AS w
+        WHERE f.ObjectType = N'INDEX' AND f.Verdict IN ('UNUSED', 'NOT ENOUGH EVIDENCE')
+          AND f.Reason NOT LIKE N'Disabled index.%';
+
+        INSERT #Found (ObjectType, DatabaseName, ParentName, ObjectName, SizeMB, LastUsed, EvidenceDays, Verdict, Confidence, Reason, Writes)
+        SELECT N'INDEX', r.DatabaseName, r.ParentName, r.IndexName, r.SizeMB, r.LastRead, @EvidenceBaseDays, 'REDUNDANT',
+               CASE WHEN r.Kind = N'DUPLICATE' THEN 'High' ELSE 'Medium' END,
+               CONCAT(CASE WHEN r.Kind = N'DUPLICATE'
+                           THEN N'Exact duplicate of ' + QUOTENAME(r.OtherIndex) + N': same keys, included columns and filter. '
+                           ELSE N'Covered by ' + QUOTENAME(r.OtherIndex) + N', which starts with the same key columns and holds every column of this index. '
+                                + N'A narrower index can still be cheaper to scan, so compare their use before removing it. ' END,
+                      CASE WHEN r.LastRead IS NULL THEN N'No reads recorded since the last restart. '
+                           ELSE N'It is read (last ' + CONVERT(nchar(10), r.LastRead, 120) + N'), so those queries would move to the other index. ' END,
+                      N'Written to ' + CONVERT(nvarchar(20), r.Writes) + N' times since the last restart. '),
+               r.Writes
+        FROM #Redundant AS r
+        WHERE NOT EXISTS (SELECT 1 FROM #Found AS f
+                          WHERE f.ObjectType = N'INDEX' AND f.DatabaseName = r.DatabaseName
+                            AND f.ParentName = r.ParentName AND f.ObjectName = r.IndexName);
+    END;
 
     /* A readable "last seen": the date when there is one, otherwise the earliest date the evidence reaches. */
     UPDATE #Found
@@ -1079,6 +1209,34 @@ BEGIN
         END;
         CLOSE secs;   /* reopened below for the NOT ENOUGH EVIDENCE sections */
 
+        /* Redundant indexes: duplicates and indexes covered by another, whether or not they are read */
+        SET @Cnt = (SELECT COUNT(*) FROM #Found WHERE Verdict = 'REDUNDANT');
+        IF @Cnt > 0
+        BEGIN
+            SET @Sec = CONVERT(nvarchar(max), (
+                SELECT TOP (@TopN)
+                       td = ISNULL(f.DatabaseName, N''), N'',
+                       td = ISNULL(f.ParentName, N'') + N' : ' + f.ObjectName, N'',
+                       [td/@align] = N'right', [td/@style] = N'white-space:nowrap;',
+                       td = CASE WHEN f.SizeMB >= 1024 THEN FORMAT(f.SizeMB / 1024.0, 'N1') + N' GB' ELSE FORMAT(f.SizeMB, 'N0') + N' MB' END, N'',
+                       [td/@style] = N'white-space:nowrap;', td = ISNULL(f.LastSeen, N'-'), N'',
+                       [td/@bgcolor] = CASE f.Confidence WHEN 'High' THEN N'#d4edda' WHEN 'Medium' THEN N'#fff3cd' ELSE N'#fde2c8' END,
+                       td = f.Confidence, N'',
+                       td = ISNULL(f.Reason, N'')
+                FROM #Found AS f
+                WHERE f.Verdict = 'REDUNDANT'
+                ORDER BY f.SizeMB DESC, f.DatabaseName, f.ParentName, f.ObjectName
+                FOR XML PATH('tr'), TYPE));
+
+            SET @Html += @H2 + N'Redundant indexes (' + FORMAT(@Cnt, 'N0') + N')</h2>'
+                + @P + N'Exact duplicates of another index, and indexes whose columns are all held by another index that starts with the same keys. '
+                + N'They cost space and slow every write, even when they are read. '
+                + FORMAT(ISNULL((SELECT SUM(SizeMB) FROM #Found WHERE Verdict = 'REDUNDANT'), 0) / 1024.0, 'N1') + N' GB in total.'
+                + CASE WHEN @Cnt > @TopN THEN N' Showing the largest ' + CONVERT(nvarchar(10), @TopN) + N'.' ELSE N'' END + N'</p>'
+                + @TableOpen + N'<tr>' + @Th + N'Database</th>' + @Th + N'Index</th>' + @Th + N'Size</th>' + @Th + N'Last used</th>'
+                + @Th + N'Confidence</th>' + @Th + N'Reason</th></tr>' + ISNULL(@Sec, N'') + N'</table>';
+        END;
+
         /* Not enough evidence, kept apart from the unused list: one section per type, rows with signals first, largest first. */
         IF @WeakCount > 0
         BEGIN
@@ -1157,7 +1315,7 @@ BEGIN
         SET @Html += @P + N'<br>UNUSED means no use was seen and the evidence covers the whole window. Confidence: High, Medium or Low. '
             + N'Before removing anything: check for month-end and year-end work, disable or rename first, wait a full business cycle, then drop. '
             + N'Nothing on the server was changed by this report.</p>'
-            + @P + N'sp_DeadWeight 0.4 &middot; https://vijayausali.github.io/tools/sp-deadweight/</p></body></html>';
+            + @P + N'sp_DeadWeight 0.5 &middot; https://vijayausali.github.io/tools/sp-deadweight/</p></body></html>';
 
         IF @EmailTo IS NOT NULL
             EXEC msdb.dbo.sp_send_dbmail
@@ -1173,7 +1331,208 @@ BEGIN
     END;
 
     /* ------------------------------------------------------------------
-       9. Results
+       9. Staged script (nothing is executed)
+       ------------------------------------------------------------------ */
+    IF @Output = 'SCRIPT'
+    BEGIN
+        DECLARE @Stamp nchar(8) = CONVERT(nchar(8), @Now, 112);
+
+        SELECT f.ObjectType, f.DatabaseName, f.ParentName, f.ObjectName, f.Verdict, f.Confidence, f.SizeMB, f.Reason,
+               N'USE ' + QUOTENAME(f.DatabaseName) + N'; '      AS UseDb,
+               REPLACE(f.ObjectName, N'''', N'''''')            AS LitName,
+               PARSENAME(f.ObjectName, 2)                       AS SchemaPart,
+               PARSENAME(f.ObjectName, 1)                       AS NamePart,
+               LEFT(PARSENAME(f.ObjectName, 1), 112) + N'_dw' + @Stamp AS NewName,
+               CASE f.ObjectType WHEN N'DATABASE' THEN 1 WHEN N'TABLE' THEN 2 WHEN N'INDEX' THEN 3 WHEN N'PROCEDURE' THEN 4
+                                 WHEN N'FUNCTION' THEN 5 WHEN N'AGENT JOB' THEN 6 WHEN N'LOGIN' THEN 7
+                                 WHEN N'DATABASE USER' THEN 8 ELSE 9 END AS SortType
+        INTO #Cand
+        FROM #Found AS f
+        WHERE f.Verdict IN ('UNUSED', 'REDUNDANT')
+          AND (@ScriptConfidence = 'LOW'
+               OR f.Confidence = 'High'
+               OR (@ScriptConfidence = 'MEDIUM' AND f.Confidence = 'Medium'));
+
+        CREATE TABLE #Script
+        (
+            Stage        tinyint        NOT NULL,
+            SortType     int            NOT NULL,
+            ObjectType   nvarchar(20)   NOT NULL,
+            DatabaseName sysname        NULL,
+            ObjectName   nvarchar(1100) NOT NULL,
+            Verdict      varchar(20)    NOT NULL,
+            Confidence   varchar(10)    NOT NULL,
+            SizeMB       decimal(18,1)  NOT NULL,
+            Command      nvarchar(max)  NULL,
+            UndoCommand  nvarchar(max)  NULL,
+            Note         nvarchar(600)  NULL
+        );
+
+        /* Databases. Dropping an OFFLINE database leaves its files on disk, so stage 2 brings it online first. */
+        INSERT #Script
+        SELECT 1, c.SortType, c.ObjectType, c.DatabaseName, c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               N'ALTER DATABASE ' + QUOTENAME(c.ObjectName) + N' SET OFFLINE WITH ROLLBACK IMMEDIATE;',
+               N'ALTER DATABASE ' + QUOTENAME(c.ObjectName) + N' SET ONLINE;',
+               N'Take a full backup and test that it restores before this step. Offline frees no space; it proves nobody needs the database.'
+        FROM #Cand AS c
+        WHERE c.ObjectType = N'DATABASE' AND c.Reason NOT LIKE N'Database is OFFLINE%' AND c.Reason NOT LIKE N'Database snapshot of%';
+
+        INSERT #Script
+        SELECT 2, c.SortType, c.ObjectType, c.DatabaseName, c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               CASE WHEN c.Reason LIKE N'Database snapshot of%'
+                    THEN N'DROP DATABASE ' + QUOTENAME(c.ObjectName) + N';'
+                    ELSE N'ALTER DATABASE ' + QUOTENAME(c.ObjectName) + N' SET ONLINE; DROP DATABASE ' + QUOTENAME(c.ObjectName) + N';' END,
+               CASE WHEN c.Reason LIKE N'Database snapshot of%'
+                    THEN N'-- None: a dropped snapshot cannot be brought back. Create a new one if it is needed.'
+                    ELSE N'-- Restore the database from the full backup taken before stage 1.' END,
+               CASE WHEN c.Reason LIKE N'Database snapshot of%' THEN N'A database snapshot. Dropping it removes its sparse files.'
+                    WHEN c.Reason LIKE N'Database is OFFLINE%'
+                    THEN N'Already offline: find out why first. It is brought online before the drop because dropping an OFFLINE database leaves its files on disk. Back it up while online if no backup exists.'
+                    ELSE N'It is brought online before the drop because dropping an OFFLINE database leaves its files on disk.' END
+        FROM #Cand AS c
+        WHERE c.ObjectType = N'DATABASE';
+
+        /* Tables: rename, then drop under the new name */
+        INSERT #Script
+        SELECT 1, c.SortType, c.ObjectType, c.DatabaseName, c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               c.UseDb + N'EXEC sp_rename N''' + c.LitName + N''', N''' + REPLACE(c.NewName, N'''', N'''''') + N''';',
+               c.UseDb + N'EXEC sp_rename N''' + REPLACE(QUOTENAME(c.SchemaPart) + N'.' + QUOTENAME(c.NewName), N'''', N'''''')
+                       + N''', N''' + REPLACE(c.NamePart, N'''', N'''''') + N''';',
+               CONCAT(N'Anything that still uses the table now fails with "Invalid object name". That is the test. ',
+                      CASE WHEN c.Reason LIKE N'%foreign key%' THEN N'A foreign key from another table references it. ' END)
+        FROM #Cand AS c
+        WHERE c.ObjectType = N'TABLE' AND c.SchemaPart IS NOT NULL AND c.NamePart IS NOT NULL;
+
+        INSERT #Script
+        SELECT 2, c.SortType, c.ObjectType, c.DatabaseName, c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               c.UseDb + N'DROP TABLE ' + QUOTENAME(c.SchemaPart) + N'.' + QUOTENAME(c.NewName) + N';',
+               N'-- Restore the table from a backup taken before the drop.',
+               CONCAT(N'Uses the name given in stage 1. ',
+                      CASE WHEN c.Reason LIKE N'%foreign key%' THEN N'Drop the foreign key that references it first. ' END)
+        FROM #Cand AS c
+        WHERE c.ObjectType = N'TABLE' AND c.SchemaPart IS NOT NULL AND c.NamePart IS NOT NULL;
+
+        /* Indexes: disable, then drop */
+        INSERT #Script
+        SELECT 1, c.SortType, c.ObjectType, c.DatabaseName, c.ParentName + N' : ' + c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               c.UseDb + N'ALTER INDEX ' + QUOTENAME(c.ObjectName) + N' ON ' + c.ParentName + N' DISABLE;',
+               c.UseDb + N'ALTER INDEX ' + QUOTENAME(c.ObjectName) + N' ON ' + c.ParentName + N' REBUILD;',
+               N'Disabling keeps the definition and frees the space at once. A query with a hint naming this index will fail. Rebuilding to undo takes time and log space on a large index.'
+        FROM #Cand AS c
+        WHERE c.ObjectType = N'INDEX' AND c.Reason NOT LIKE N'%Disabled index.%';
+
+        INSERT #Script
+        SELECT 2, c.SortType, c.ObjectType, c.DatabaseName, c.ParentName + N' : ' + c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               c.UseDb + N'DROP INDEX ' + QUOTENAME(c.ObjectName) + N' ON ' + c.ParentName + N';',
+               N'-- Recreate it from its CREATE INDEX script.',
+               N'Script the index (right-click, Script Index as, CREATE) before dropping it.'
+        FROM #Cand AS c
+        WHERE c.ObjectType = N'INDEX';
+
+        /* Procedures: deny, then drop. Functions have no safe reversible step. */
+        INSERT #Script
+        SELECT 1, c.SortType, c.ObjectType, c.DatabaseName, c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               c.UseDb + N'DENY EXECUTE ON OBJECT::' + c.ObjectName + N' TO public;',
+               c.UseDb + N'REVOKE EXECUTE ON OBJECT::' + c.ObjectName + N' FROM public;',
+               N'DENY does not stop callers that are sysadmin, db_owner or the owner of the procedure. If the application connects that way, this step proves nothing.'
+        FROM #Cand AS c
+        WHERE c.ObjectType = N'PROCEDURE';
+
+        INSERT #Script
+        SELECT 2, c.SortType, c.ObjectType, c.DatabaseName, c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               c.UseDb + CASE WHEN c.ObjectType = N'PROCEDURE' THEN N'DROP PROCEDURE ' ELSE N'DROP FUNCTION ' END + c.ObjectName + N';',
+               N'-- Recreate it from its scripted definition and reapply permissions.',
+               CASE WHEN c.ObjectType = N'FUNCTION'
+                    THEN N'There is no safe reversible step for a function. Script it and check what references it before dropping.'
+                    ELSE N'Script the procedure and its permissions before dropping it.' END
+        FROM #Cand AS c
+        WHERE c.ObjectType IN (N'PROCEDURE', N'FUNCTION');
+
+        /* Agent jobs */
+        INSERT #Script
+        SELECT 1, c.SortType, c.ObjectType, c.DatabaseName, c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               N'EXEC msdb.dbo.sp_update_job @job_name = N''' + c.LitName + N''', @enabled = 0;',
+               N'EXEC msdb.dbo.sp_update_job @job_name = N''' + c.LitName + N''', @enabled = 1;',
+               N'A disabled job can still be started by hand or by another job.'
+        FROM #Cand AS c
+        WHERE c.ObjectType = N'AGENT JOB' AND c.Reason NOT LIKE N'%Disabled.%';
+
+        INSERT #Script
+        SELECT 2, c.SortType, c.ObjectType, c.DatabaseName, c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               N'EXEC msdb.dbo.sp_delete_job @job_name = N''' + c.LitName + N''';',
+               N'-- Recreate it from the job script.',
+               N'Script the job (right-click, Script Job as, CREATE) before deleting it. Deleting also removes its history.'
+        FROM #Cand AS c
+        WHERE c.ObjectType = N'AGENT JOB';
+
+        /* Logins */
+        INSERT #Script
+        SELECT 1, c.SortType, c.ObjectType, c.DatabaseName, c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               N'ALTER LOGIN ' + QUOTENAME(c.ObjectName) + N' DISABLE;',
+               N'ALTER LOGIN ' + QUOTENAME(c.ObjectName) + N' ENABLE;',
+               N'A Windows user whose own login is disabled may still connect through a Windows group.'
+        FROM #Cand AS c
+        WHERE c.ObjectType = N'LOGIN' AND c.Reason NOT LIKE N'%Disabled login.%';
+
+        INSERT #Script
+        SELECT 2, c.SortType, c.ObjectType, c.DatabaseName, c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               N'DROP LOGIN ' + QUOTENAME(c.ObjectName) + N';',
+               N'-- Recreate it with the same SID (and password hash for a SQL login).',
+               N'Script the login with its SID first. The drop fails while the login owns a database, job or endpoint.'
+        FROM #Cand AS c
+        WHERE c.ObjectType = N'LOGIN';
+
+        /* Orphaned database users: nobody can connect as them, so there is no stage 1 */
+        INSERT #Script
+        SELECT 2, c.SortType, c.ObjectType, c.DatabaseName, c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               c.UseDb + N'DROP USER ' + QUOTENAME(c.ObjectName) + N';',
+               N'-- Recreate the user and its permissions from a script.',
+               CONCAT(N'Script the user''s permissions and role memberships first. ',
+                      CASE WHEN c.Reason LIKE N'%Owns one or more schemas%' THEN N'It owns a schema: change the schema owner first or the drop fails. ' END)
+        FROM #Cand AS c
+        WHERE c.ObjectType = N'DATABASE USER';
+
+        /* Linked servers */
+        INSERT #Script
+        SELECT 1, c.SortType, c.ObjectType, c.DatabaseName, c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               N'EXEC sp_serveroption @server = N''' + c.LitName + N''', @optname = N''data access'', @optvalue = N''false'';',
+               N'EXEC sp_serveroption @server = N''' + c.LitName + N''', @optname = N''data access'', @optvalue = N''true'';',
+               N'Queries through the linked server now fail, which shows whether anything uses it. Remote procedure calls are a separate option (rpc out).'
+        FROM #Cand AS c
+        WHERE c.ObjectType = N'LINKED SERVER';
+
+        INSERT #Script
+        SELECT 2, c.SortType, c.ObjectType, c.DatabaseName, c.ObjectName, c.Verdict, c.Confidence, c.SizeMB,
+               N'EXEC sp_dropserver @server = N''' + c.LitName + N''', @droplogins = N''droplogins'';',
+               N'-- Recreate it from its script, including the login mappings and passwords.',
+               N'Script the linked server first. Stored remote passwords cannot be scripted out; have them to hand.'
+        FROM #Cand AS c
+        WHERE c.ObjectType = N'LINKED SERVER';
+
+        SELECT @@SERVERNAME AS ServerName, @Now AS RunAt, @Days AS LookbackDays, @ScriptConfidence AS ScriptConfidence,
+               (SELECT COUNT(*) FROM #Cand) AS ObjectsScripted,
+               (SELECT COUNT(*) FROM #Found WHERE Verdict IN ('UNUSED', 'REDUNDANT')) - (SELECT COUNT(*) FROM #Cand) AS LeftOutByConfidence,
+               (SELECT COUNT(*) FROM #Found WHERE Verdict = 'NOT ENOUGH EVIDENCE') AS NotScriptedNotEnoughEvidence,
+               N'Nothing has been run. Review every line. Take backups, then run stage 1 for the objects you choose, '
+             + N'wait a full business cycle (include month-end, quarter-end and year-end work), and only then run stage 2. '
+             + N'UndoCommand reverses stage 1. Stage 2 can only be undone from a backup or a script.' AS ReadThisFirst;
+
+        SELECT s.Stage, s.ObjectType, s.DatabaseName, s.ObjectName, s.Verdict, s.Confidence, s.SizeMB,
+               s.Command, s.UndoCommand, s.Note
+        FROM #Script AS s
+        WHERE s.Command IS NOT NULL
+        ORDER BY s.Stage, s.SortType, s.SizeMB DESC, s.DatabaseName, s.ObjectName;
+
+        IF EXISTS (SELECT 1 FROM #Errors)
+            SELECT e.CheckName, e.DatabaseName, e.ErrorMessage
+            FROM #Errors AS e
+            ORDER BY e.CheckName, e.DatabaseName;
+
+        RETURN;
+    END;
+
+    /* ------------------------------------------------------------------
+       10. Results
        ------------------------------------------------------------------ */
     SELECT @@SERVERNAME AS ServerName,
            @Now         AS RunAt,
@@ -1191,7 +1550,9 @@ BEGIN
            SUM(CASE WHEN f.Verdict = 'UNUSED' THEN 1 ELSE 0 END) AS Unused,
            CONVERT(decimal(18,1), SUM(CASE WHEN f.Verdict = 'UNUSED' THEN f.SizeMB ELSE 0 END)) AS UnusedMB,
            SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' THEN 1 ELSE 0 END) AS NotEnoughEvidence,
-           CONVERT(decimal(18,1), SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' THEN f.SizeMB ELSE 0 END)) AS NotEnoughEvidenceMB
+           CONVERT(decimal(18,1), SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' THEN f.SizeMB ELSE 0 END)) AS NotEnoughEvidenceMB,
+           SUM(CASE WHEN f.Verdict = 'REDUNDANT' THEN 1 ELSE 0 END) AS Redundant,
+           CONVERT(decimal(18,1), SUM(CASE WHEN f.Verdict = 'REDUNDANT' THEN f.SizeMB ELSE 0 END)) AS RedundantMB
     FROM #Found AS f
     GROUP BY f.ObjectType
     ORDER BY CASE f.ObjectType WHEN N'DATABASE' THEN 1 WHEN N'TABLE' THEN 2 WHEN N'INDEX' THEN 3 WHEN N'PROCEDURE' THEN 4
@@ -1208,11 +1569,15 @@ BEGIN
                (SELECT SUM(SizeMB) FROM #Found WHERE ObjectType IN (N'TABLE', N'INDEX') AND Verdict = 'UNUSED'),
                N'Unused tables and indexes. The space becomes reusable inside the database; the files only get smaller if you shrink them.'
         UNION ALL
-        SELECT 3, N'Already empty inside data files',
+        SELECT 3, N'Frees space inside data files (redundant indexes)',
+               (SELECT SUM(SizeMB) FROM #Found WHERE Verdict = 'REDUNDANT'),
+               N'Duplicate indexes and indexes covered by another. Removing one also makes every write to the table cheaper.'
+        UNION ALL
+        SELECT 4, N'Already empty inside data files',
                (SELECT SUM(DataFreeMB) FROM #FileSpace),
                N'Free space in data files today. Leave room for growth before considering a shrink.'
         UNION ALL
-        SELECT 4, N'Already empty inside log files',
+        SELECT 5, N'Already empty inside log files',
                (SELECT SUM(LogFreeMB) FROM #FileSpace),
                N'Unused log space today. A log sized for the largest transaction is not waste.'
     ) AS x
@@ -1225,7 +1590,9 @@ BEGIN
            SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' THEN 1 ELSE 0 END) AS NotEnoughEvidence,
            CONVERT(decimal(18,1), SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' THEN f.SizeMB ELSE 0 END)) AS NotEnoughEvidenceMB,
            SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' AND f.SignalCount > 0 THEN 1 ELSE 0 END) AS WithSignals,
-           CONVERT(decimal(18,1), SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' AND f.SignalCount > 0 THEN f.SizeMB ELSE 0 END)) AS WithSignalsMB
+           CONVERT(decimal(18,1), SUM(CASE WHEN f.Verdict = 'NOT ENOUGH EVIDENCE' AND f.SignalCount > 0 THEN f.SizeMB ELSE 0 END)) AS WithSignalsMB,
+           SUM(CASE WHEN f.Verdict = 'REDUNDANT' THEN 1 ELSE 0 END) AS Redundant,
+           CONVERT(decimal(18,1), SUM(CASE WHEN f.Verdict = 'REDUNDANT' THEN f.SizeMB ELSE 0 END)) AS RedundantMB
     FROM #Found AS f
     GROUP BY f.DatabaseName
     ORDER BY SUM(f.SizeMB) DESC, COUNT(*) DESC, f.DatabaseName;
@@ -1246,9 +1613,9 @@ BEGIN
            r.CreateDate, r.ModifyDate, r.EvidenceDays, r.Confidence,
            r.SignalCount, r.Signals, r.Reason, r.LastUsed
     FROM ranked AS r
-    WHERE r.Verdict = 'UNUSED' OR @Output = 'DETAIL' OR r.RankInVerdict <= @TopN
-    ORDER BY CASE r.Verdict WHEN 'UNUSED' THEN 1 ELSE 2 END,
-             CASE WHEN r.Verdict = 'UNUSED'
+    WHERE r.Verdict IN ('UNUSED', 'REDUNDANT') OR @Output = 'DETAIL' OR r.RankInVerdict <= @TopN
+    ORDER BY CASE r.Verdict WHEN 'UNUSED' THEN 1 WHEN 'REDUNDANT' THEN 2 ELSE 3 END,
+             CASE WHEN r.Verdict IN ('UNUSED', 'REDUNDANT')
                   THEN CASE r.ObjectType WHEN N'DATABASE' THEN 1 WHEN N'TABLE' THEN 2 WHEN N'INDEX' THEN 3 WHEN N'PROCEDURE' THEN 4
                                          WHEN N'FUNCTION' THEN 5 WHEN N'AGENT JOB' THEN 6 WHEN N'LOGIN' THEN 7
                                          WHEN N'DATABASE USER' THEN 8 ELSE 9 END
@@ -1275,7 +1642,7 @@ GO
 
 /*
     ===========================================================================
-    sp_DeadWeight_Setup                                   Version 0.4 (preview)
+    sp_DeadWeight_Setup                                   Version 0.5 (preview)
     ===========================================================================
     Purpose : Creates the SQL Server Agent job that emails the sp_DeadWeight
               HTML report on a schedule.
@@ -1400,7 +1767,7 @@ GO
 
 /*
     ===========================================================================
-    sp_DeadWeight_Collect                                 Version 0.4 (preview)
+    sp_DeadWeight_Collect                                 Version 0.5 (preview)
     ===========================================================================
     Purpose : Saves SQL Server's usage counters to a table, so sp_DeadWeight
               can judge "unused" across restarts. Run it nightly with the job
@@ -1435,7 +1802,7 @@ BEGIN
 
     IF @Help = 1
     BEGIN
-        PRINT N'sp_DeadWeight_Collect 0.4  ·  https://vijayausali.github.io/tools/sp-deadweight/#collector';
+        PRINT N'sp_DeadWeight_Collect 0.5  ·  https://vijayausali.github.io/tools/sp-deadweight/#collector';
         PRINT N'EXEC dbo.sp_DeadWeight_Collect;          -- save usage now';
         PRINT N'EXEC dbo.sp_DeadWeight_CollectSetup;     -- create the nightly job (23:00)';
         RETURN;
@@ -1625,7 +1992,7 @@ GO
 
 /*
     ===========================================================================
-    sp_DeadWeight_CollectSetup                            Version 0.4 (preview)
+    sp_DeadWeight_CollectSetup                            Version 0.5 (preview)
     ===========================================================================
     Purpose : Creates the SQL Server Agent job that runs sp_DeadWeight_Collect
               every night, and runs the first collection straight away.

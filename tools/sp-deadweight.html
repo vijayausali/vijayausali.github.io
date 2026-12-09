@@ -6,9 +6,9 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 ---
 <h1>sp_DeadWeight</h1>
 <p class="lead"><b>What on this server is nobody using, and how much space would it give back?</b> <code>sp_DeadWeight</code> checks databases, tables, indexes, procedures and functions, Agent jobs, logins, database users and linked servers in one call, and shows the evidence behind every answer.</p>
-<blockquote><p><b>Preview (version 0.4).</b> This release has not yet been run on a live server. Try it on a non-production instance first and report problems.</p></blockquote>
+<blockquote><p><b>Preview (version 0.5).</b> This release has not yet been run on a live server. Try it on a non-production instance first and report problems.</p></blockquote>
 <p><a class="btn" href="{{ '/downloads/sp_DeadWeight.sql' | relative_url }}">Download sp_DeadWeight.sql</a></p>
-<p>Pure T-SQL and read-only. It never drops, disables, renames or shrinks anything. No xp_cmdshell. Every check is isolated, so one failing check never stops the rest. Requires SQL Server 2016 or later, or Azure SQL Managed Instance, and VIEW SERVER STATE with read access to msdb; sysadmin gives full coverage. Azure SQL Database is not supported.</p>
+<p>Pure T-SQL and read-only. It never drops, disables, renames or shrinks anything; the staged script only prints commands for you to run. No xp_cmdshell. Every check is isolated, so one failing check never stops the rest. Requires SQL Server 2016 or later, or Azure SQL Managed Instance, and VIEW SERVER STATE with read access to msdb; sysadmin gives full coverage. Azure SQL Database is not supported.</p>
 
 <h2 id="quick-start">How to use it</h2>
 <h3>Step 1. Install it</h3>
@@ -32,6 +32,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td>See every candidate, plus file free space, in SSMS</td><td><code>EXECUTE dbo.sp_DeadWeight @Output = 'DETAIL'</code></td></tr>
 <tr><td>See more of the "not enough evidence" list without everything</td><td><code>EXECUTE dbo.sp_DeadWeight @TopRows = 500</code></td></tr>
 <tr><td>Look at one database, big objects only</td><td><code>EXECUTE dbo.sp_DeadWeight @DatabaseName = N'SalesDb', @MinSizeMB = 100, @Output = 'DETAIL'</code></td></tr>
+<tr><td>Get the commands to disable, then remove, what was found</td><td><code>EXECUTE dbo.sp_DeadWeight @Output = 'SCRIPT'</code> (see <a href="#script">The staged script</a>). Nothing is run.</td></tr>
 <tr><td>Get the report by email</td><td><code>EXECUTE dbo.sp_DeadWeight @Output = 'HTML', @EmailTo = N'you@example.com', @MailProfile = N'DBA Mail'</code></td></tr>
 <tr><td>Get a longer email (more rows per section)</td><td>Add <code>@TopRows = 500</code> to the email line. <code>0</code> means every row, which can make the email too large to deliver.</td></tr>
 <tr><td>Keep usage across restarts (servers that restart often)</td><td><code>EXECUTE dbo.sp_DeadWeight_CollectSetup</code>, or with a time: <code>@RunTime = '21:00'</code></td></tr>
@@ -85,6 +86,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td>Databases</td><td>No reads or writes in the window and no user sessions now; also OFFLINE databases and old snapshots.</td><td>Index usage counters (since restart), sessions.</td></tr>
 <tr><td>Tables</td><td>No reads or writes in the window. Empty tables and names that look like backup copies (<code>_bak</code>, <code>_old</code>, a date) are pointed out.</td><td>Index usage counters.</td></tr>
 <tr><td>Indexes</td><td>Never read in the window but still maintained on every write; disabled indexes.</td><td>Index usage counters.</td></tr>
+<tr><td>Redundant indexes</td><td>An exact duplicate of another index, or an index whose columns are all held by another index that starts with the same keys. Listed whether or not it is read. See <a href="#redundant">Redundant indexes</a>.</td><td>Index definitions. Verdict REDUNDANT.</td></tr>
 <tr><td>Procedures and functions</td><td>No execution in the window.</td><td>Query Store when it is on, otherwise the plan cache (weak).</td></tr>
 <tr><td>Agent jobs</td><td>No run in the window: disabled, without a schedule, never run, or simply rare.</td><td>Last run recorded in msdb, which survives restarts.</td></tr>
 <tr><td>Logins</td><td>Disabled; the Windows account no longer exists; or no database user, server role, permission or ownership anywhere.</td><td>Catalog views. SQL Server does not record last login time.</td></tr>
@@ -97,9 +99,9 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
 <tr><td>1. Run information</td><td>Server, window, when the server started, uptime in days, where the evidence starts (<code>EvidenceSince</code>), collector runs and the last one, and a plain-language note on how much evidence there is.</td></tr>
 <tr><td>2. Summary</td><td>One row per object type: how many are unused and their MB, and how many lack evidence.</td></tr>
-<tr><td>3. Space</td><td>Four lines, kept separate: what frees disk when dropped, what frees space inside data files, and what is already empty in data and log files.</td></tr>
+<tr><td>3. Space</td><td>Five lines, kept separate: what frees disk when dropped, what frees space inside data files (unused tables and indexes, then redundant indexes), and what is already empty in data and log files.</td></tr>
 <tr><td>4. By database</td><td>For each database: how many objects are unused and their MB, how many lack evidence and their MB, and how many of those have at least one <a href="#signals">signal</a>.</td></tr>
-<tr><td>5. Candidates, by name</td><td>Every UNUSED object, then the NOT ENOUGH EVIDENCE objects: those with signals first, largest first. The default run lists the first 50 of these (<code>@TopRows</code>); DETAIL lists all. Columns: verdict, type, database, parent, name, size, rows, writes since restart, last seen, statistics date, create and modify dates, evidence days, confidence, signals, reason.</td></tr>
+<tr><td>5. Candidates, by name</td><td>Every UNUSED object, every REDUNDANT index, then the NOT ENOUGH EVIDENCE objects: those with signals first, largest first. The default run lists the first 50 of these (<code>@TopRows</code>); DETAIL lists all. Columns: verdict, type, database, parent, name, size, rows, writes since restart, last seen, statistics date, create and modify dates, evidence days, confidence, signals, reason.</td></tr>
 <tr><td>6. File space (DETAIL only)</td><td>Size and free space of the data and log files of each database.</td></tr>
 <tr><td>Last. Check errors</td><td>Only if a check could not run or a database was skipped.</td></tr>
 </tbody></table>
@@ -144,12 +146,13 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
   <tr><td><a href="#ObjectTypes">@ObjectTypes</a></td><td>nvarchar(200)</td><td>NULL</td><td>Which kinds of object to check</td></tr>
   <tr><td><a href="#DatabaseName">@DatabaseName</a></td><td>sysname</td><td>NULL</td><td>All user databases, or one</td></tr>
   <tr><td><a href="#MinSizeMB">@MinSizeMB</a></td><td>int</td><td>0</td><td>Hide small tables and indexes</td></tr>
-  <tr><td><a href="#Output">@Output</a></td><td>varchar(10)</td><td>SUMMARY</td><td>Result sets, every candidate, or one HTML report</td></tr>
+  <tr><td><a href="#Output">@Output</a></td><td>varchar(10)</td><td>SUMMARY</td><td>Result sets, every candidate, one HTML report, or a staged script</td></tr>
   <tr><td><a href="#EmailTo">@EmailTo</a></td><td>nvarchar(max)</td><td>NULL</td><td>Email the HTML report to these addresses</td></tr>
   <tr><td><a href="#MailProfile">@MailProfile</a></td><td>sysname</td><td>NULL</td><td>Database Mail profile for the email</td></tr>
   <tr><td><a href="#TopRows">@TopRows</a></td><td>int</td><td>50</td><td>How many rows a list or section shows</td></tr>
   <tr><td><a href="#SaveHistory">@SaveHistory</a></td><td>bit</td><td>NULL</td><td>Save every candidate to <code>dbo.DeadWeightHistory</code></td></tr>
   <tr><td><a href="#UseCollector">@UseCollector</a></td><td>bit</td><td>1</td><td>Use the nightly collector's history</td></tr>
+  <tr><td><a href="#ScriptConfidence">@ScriptConfidence</a></td><td>varchar(10)</td><td>HIGH</td><td>Which confidence levels the staged script includes</td></tr>
   <tr><td><a href="#Help">@Help</a></td><td>bit</td><td>0</td><td>Print usage and exit</td></tr></tbody></table>
 
   <h3 id="Days">Days</h3>
@@ -200,9 +203,10 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
   <tr><td><code>'SUMMARY'</code></td><td>Result sets 1 to 5: run information, summary, space, by database, and candidates by name. Every UNUSED row is listed; NOT ENOUGH EVIDENCE rows are capped at <code>@TopRows</code>.</td></tr>
   <tr><td><code>'DETAIL'</code></td><td>The same, but every candidate is listed, and a sixth result set shows the size and free space of each database's data and log files.</td></tr>
   <tr><td><code>'HTML'</code></td><td>One HTML report instead of result sets. It is emailed when <code>@EmailTo</code> is set, or returned as one value in a column named <code>Html</code>.</td></tr>
+  <tr><td><code>'SCRIPT'</code></td><td>Two result sets: a one-row notice, then one row per command with its stage, undo command and a note. Nothing is run. See <a href="#script">The staged script</a>.</td></tr>
   <tr><td>NULL</td><td>Same as <code>'SUMMARY'</code>.</td></tr></tbody></table>
   <p class="def">The default is <b>SUMMARY</b>.</p>
-  <p class="map">Any other value stops the call with "@Output must be SUMMARY, DETAIL or HTML". Set it once per call; SQL Server rejects a parameter given twice. When SUMMARY leaves rows out, a message says how many were listed. A grid of checks that could not run is added at the end when there are any. See <a href="#results">What it returns</a> and <a href="#html">The HTML report</a>.</p>
+  <p class="map">Any other value stops the call with "@Output must be SUMMARY, DETAIL, HTML or SCRIPT". Set it once per call; SQL Server rejects a parameter given twice. When SUMMARY leaves rows out, a message says how many were listed. A grid of checks that could not run is added at the end when there are any. See <a href="#results">What it returns</a> and <a href="#html">The HTML report</a>.</p>
 
   <h3 id="EmailTo">EmailTo</h3>
   <p>Send the HTML report by Database Mail.</p>
@@ -247,13 +251,23 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
   <p class="def">The default is <b>1</b>.</p>
   <p class="map">With history, evidence starts at the server start time of the first collection instead of the last restart (<code>EvidenceSince</code> in the run information). Anything the collector saw in use inside the window is left out, and when the history holds a later last use than the live counters, it is used for <code>LastSeen</code>. Catalog facts such as an offline database, a disabled index or an orphaned user are kept. When there is no history, 1 behaves like 0. NULL also behaves like 0. See <a href="#collector">Keeping evidence across restarts</a>.</p>
 
+  <h3 id="ScriptConfidence">ScriptConfidence</h3>
+  <p>Which rows the staged script includes, by confidence. Used only with <code>@Output = 'SCRIPT'</code>.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td><code>'HIGH'</code></td><td>Only UNUSED and REDUNDANT rows with High confidence.</td></tr>
+  <tr><td><code>'MEDIUM'</code></td><td>High and Medium. This adds procedures, covered indexes and jobs that are enabled but have not run.</td></tr>
+  <tr><td><code>'LOW'</code></td><td>Everything with a verdict of UNUSED or REDUNDANT, including linked servers.</td></tr>
+  <tr><td>NULL</td><td>Same as <code>'HIGH'</code>.</td></tr></tbody></table>
+  <p class="def">The default is <b>HIGH</b>.</p>
+  <p class="map">NOT ENOUGH EVIDENCE rows are never scripted, whatever this is set to. The notice row says how many objects were left out. Any other value stops the call with "@ScriptConfidence must be HIGH, MEDIUM or LOW".</p>
+
   <h3 id="Help">Help</h3>
   <p>Print the version and example calls, then stop.</p>
   <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
   <tr><td>0</td><td>Run the report.</td></tr>
   <tr><td>1</td><td>Print usage to the Messages tab and exit. Nothing is checked.</td></tr></tbody></table>
   <p class="def">The default is <b>0</b>.</p>
-  <p class="map">The first line printed is the version, for example <code>sp_DeadWeight 0.4</code>. Other parameters are ignored.</p>
+  <p class="map">The first line printed is the version, for example <code>sp_DeadWeight 0.5</code>. Other parameters are ignored.</p>
 
   <h3 class="proc" id="ref-Setup">dbo.sp_DeadWeight_Setup</h3>
   <p>Creates one SQL Server Agent job that runs <code>sp_DeadWeight</code> with <code>@Output = 'HTML'</code> and emails the report on a schedule. Run it as sysadmin, in the database where <code>sp_DeadWeight</code> is installed.</p>
@@ -518,8 +532,57 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 @RunTime = '06:30',
 @JobName = N'DBA - Dead weight monthly',
 @Replace = 1</code>{% endraw %}</pre>
+
+  <h3>T. The staged script for High confidence findings</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
+@Output = 'SCRIPT'</code>{% endraw %}</pre>
+
+  <h3>U. The staged script for one database, including Medium confidence</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_DeadWeight
+@DatabaseName = N'SalesDb',
+@Output = 'SCRIPT',
+@ScriptConfidence = 'MEDIUM'</code>{% endraw %}</pre>
   <p>Runs on the 1st of each month through the default mail profile. A longer window catches quarter-end work.</p>
 </section>
+
+<h2 id="redundant">Redundant indexes</h2>
+<p>An index can be dead weight even when queries read it. If another index holds the same columns, the engine could use that one, and you are paying to store and maintain both. With indexes in scope, every enabled nonclustered rowstore index that is not unique is compared with the other nonclustered indexes on its table.</p>
+<table><thead><tr><th>Kind</th><th>Meaning</th><th>Confidence</th></tr></thead><tbody>
+<tr><td>Duplicate</td><td>Same key columns in the same order and direction, same included columns, same filter.</td><td>High</td></tr>
+<tr><td>Covered</td><td>Another index starts with the same key columns and holds every column of this one, as a key or an included column.</td><td>Medium</td></tr>
+</tbody></table>
+<p>These rows get the verdict <b>REDUNDANT</b> and name the other index in the reason. An index that is both unused and redundant stays UNUSED, with the duplicate noted.</p>
+<ul>
+<li>Primary keys, unique indexes and unique constraints are never listed. Of two identical indexes, the one created later is listed.</li>
+<li>A covered index is narrower than the one that covers it, so it can still be the cheaper one to scan. That is why it is Medium: compare how the two are used before removing it.</li>
+<li>Partitioning, compression and fill factor are not compared. Two indexes with the same columns but different compression are reported as duplicates.</li>
+<li>A query with a hint that names the index will fail once it is disabled or dropped.</li>
+</ul>
+
+<h2 id="script">The staged script</h2>
+<p><code>@Output = 'SCRIPT'</code> turns the findings into commands. <b>It runs none of them.</b> You copy the lines you agree with and run them yourself.</p>
+<p>Every object gets up to two stages. Stage 1 is reversible and comes with its undo command. Stage 2 removes the object, and should wait until stage 1 has been in place for a full business cycle, including month-end, quarter-end and year-end work.</p>
+<table><thead><tr><th>Object</th><th>Stage 1 (reversible)</th><th>Undo</th><th>Stage 2</th></tr></thead><tbody>
+<tr><td>Database</td><td>Set OFFLINE</td><td>Set ONLINE</td><td>Set ONLINE, then DROP DATABASE</td></tr>
+<tr><td>Table</td><td>Rename with a <code>_dw</code> and date suffix</td><td>Rename back</td><td>DROP TABLE under the new name</td></tr>
+<tr><td>Index</td><td>ALTER INDEX ... DISABLE</td><td>ALTER INDEX ... REBUILD</td><td>DROP INDEX</td></tr>
+<tr><td>Procedure</td><td>DENY EXECUTE to public</td><td>REVOKE the deny</td><td>DROP PROCEDURE</td></tr>
+<tr><td>Function</td><td>None</td><td></td><td>DROP FUNCTION</td></tr>
+<tr><td>Agent job</td><td>Disable the job</td><td>Enable it</td><td>Delete the job</td></tr>
+<tr><td>Login</td><td>ALTER LOGIN ... DISABLE</td><td>ENABLE</td><td>DROP LOGIN</td></tr>
+<tr><td>Orphaned database user</td><td>None: nobody can connect as it</td><td></td><td>DROP USER</td></tr>
+<tr><td>Linked server</td><td>Turn off data access</td><td>Turn it on</td><td>sp_dropserver</td></tr>
+</tbody></table>
+<p>Things the script is careful about, and that you should know:</p>
+<ul>
+<li><b>Only UNUSED and REDUNDANT rows are scripted,</b> and by default only High confidence ones. NOT ENOUGH EVIDENCE rows never are. The first result set says how many were left out.</li>
+<li><b>Dropping an OFFLINE database leaves its files on disk.</b> Stage 2 brings the database online first so the drop deletes them.</li>
+<li><b>Disabling an index frees its space at once</b> and keeps the definition. Undoing it is a rebuild, which takes time and log space on a large index.</li>
+<li><b>DENY does not stop sysadmin, db_owner or the owner.</b> If the application connects with those rights, stage 1 for a procedure proves nothing.</li>
+<li><b>Stage 2 can only be undone from a backup or a script.</b> The note on each line says what to script first.</li>
+<li>Objects already disabled or offline skip stage 1.</li>
+</ul>
+<p>Each row has <code>Stage</code>, the object, its verdict and confidence, <code>Command</code>, <code>UndoCommand</code> and a <code>Note</code>. Sort or filter the grid, then copy the <code>Command</code> column.</p>
 
 <h2 id="html">The HTML report</h2>
 <p>One email with everything in it:</p>
@@ -580,7 +643,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <h2 id="before-you-drop">Before you remove anything</h2>
 <ol>
 <li><b>Check the calendar.</b> Month-end, quarter-end and year-end work looks unused for most of the year. Use a window that covers it, or ask the owner.</li>
-<li><b>Disable or rename first.</b> Disable a job, login or index; rename a table; take a database offline. Wait a full business cycle. Then drop.</li>
+<li><b>Disable or rename first.</b> Disable a job, login or index; rename a table; take a database offline. Wait a full business cycle. Then drop. <a href="#script">The staged script</a> writes these commands for you.</li>
 <li><b>Keep a way back.</b> Script the object, and take a backup, before the final step.</li>
 <li><b>Treat Low and Medium confidence as a question,</b> not an answer.</li>
 </ol>
@@ -598,8 +661,8 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 
 <h2 id="roadmap">Coming next</h2>
 <ul>
-<li>A staged script: disable or rename first, drop later, with the undo for each step.</li>
-<li>Full duplicate and overlapping index analysis (0.3 only flags a shared leading key).</li>
+<li>An automated test run on SQL Server 2019, 2022 and 2025, so "preview, untested" can come off this page.</li>
+<li>Redundant indexes in the HTML summary and headline numbers (0.5 lists them in their own section).</li>
 </ul>
 
 <h2 id="credits">Related work</h2>
@@ -607,6 +670,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 
 <h2 id="history">Version history</h2>
 <table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.5</td><td>2026-12-09</td><td>Redundant indexes: exact duplicates and indexes covered by another get the verdict REDUNDANT. <code>@Output = 'SCRIPT'</code> returns staged commands (reversible stage 1 with undo, then removal) and runs none of them; <code>@ScriptConfidence</code> chooses which confidence levels are included.</td></tr>
 <tr><td>0.4</td><td>2026-12-08</td><td>Nightly collector: <code>sp_DeadWeight_Collect</code> saves usage to <code>dbo.DeadWeightUsage</code>, and <code>sp_DeadWeight_CollectSetup</code> creates the Agent job. <code>sp_DeadWeight</code> counts evidence from the first collection, so servers that restart often still get firm verdicts. New <code>@UseCollector</code> parameter and evidence columns in the run information.</td></tr>
 <tr><td>0.3</td><td>2026-12-07</td><td>The default run lists candidates by name, plus a breakdown by database. NOT ENOUGH EVIDENCE rows carry signals (empty, backup-style name, old statistics, not referenced, written but never read, shared leading key), rows, writes, statistics, create and modify dates, and are listed with signals first, largest first. HTML report adds a by-database section and per-type NOT ENOUGH EVIDENCE sections. <code>@TopRows = 0</code> means no limit.</td></tr>
 <tr><td>0.2</td><td>2026-12-07</td><td>HTML report with email, history table, <code>sp_DeadWeight_Setup</code> to create the Agent job, a readable last-seen value, and a statistics-date hint for tables.</td></tr>
