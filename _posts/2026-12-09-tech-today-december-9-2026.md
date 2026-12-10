@@ -1,11 +1,11 @@
 ---
 layout: post
 series: news
-title: "Tech today, December 9, 2026: SQL Server's December security updates, a linked server fix, and limits on AI code-breaking research"
-description: "The news from December 8 and 9, 2026 for people who run data: security updates for every supported SQL Server version, a Windows fix for linked server connections, NSA limits on AI cryptography research, and PostgreSQL 19 on Aurora."
+title: "Tech today, December 9, 2026: SQL Server's December security updates, a linked server fix, Gemini agent and new Claude features"
+description: "The news from December 8 and 9, 2026 for people who run data: security updates for every supported SQL Server version, a Windows fix for linked server connections, Google's Gemini agent with Snowflake and Databricks queries, new Claude features, and limits on AI cryptography research."
 level: All levels
 versions: News roundup, December 9, 2026
-tags: [news, sql-server, security, patching, linked-servers, postgresql, aurora, encryption, post-quantum]
+tags: [news, sql-server, security, patching, linked-servers, gemini, claude, ai-agents, postgresql, aurora, encryption]
 quick:
   points:
     - 'Microsoft released security updates on December 8 for SQL Server 2017, 2019, 2022 and 2025. Each version''s update lists between 58 and 93 security advisories.'
@@ -17,14 +17,17 @@ quick:
   then:
     - 'The CU-line updates for SQL Server 2022 and 2025 have a known issue with sys.dm_exec_requests during database recovery. Read it before patching servers where monitoring tools query that view.'
     - 'The December Windows updates fix linked server connections that stayed open after queries finished. Patch Windows on SQL Server hosts that use linked servers.'
+    - 'Google''s Gemini agent can now query Snowflake and Databricks in preview, and new Claude features widen what AI agents can write in Microsoft 365. Review which data your agents can reach.'
   links:
     - text: 'Which build to install'
       to: '#which-build-to-install'
+    - text: 'Gemini and Claude releases'
+      to: '#gemini-and-claude-releases'
     - text: 'What this means for you'
       to: '#what-this-means-for-you'
 ---
 
-This week's Patch Tuesday is the main story for SQL Server DBAs. Microsoft shipped security updates for every supported SQL Server version on December 8, and the December Windows updates fix a linked server problem that has been building up connections on database servers since October. Outside Microsoft, the US government is weighing limits on AI research into code-breaking, and PostgreSQL 19 is now available to try on Aurora.
+This week's Patch Tuesday is the main story for SQL Server DBAs. Microsoft shipped security updates for every supported SQL Server version on December 8, and the December Windows updates fix a linked server problem that has been building up connections on database servers since October. In AI, Google opened its Gemini agent to businesses worldwide with direct queries into Snowflake and Databricks, and Claude added a company page for shared AI-built tools. The US government is weighing limits on AI research into code-breaking, and PostgreSQL 19 is now available to try on Aurora.
 
 > **Act this week:** patch SQL Server and the Windows host under it. Test the CU-line update first if your monitoring queries `sys.dm_exec_requests`, because of the known issue below.
 
@@ -64,13 +67,27 @@ FROM sys.servers
 WHERE is_linked = 1;
 ```
 
-## 4. Limits on AI code-breaking research
+## 4. Gemini and Claude releases
+
+**Gemini agent goes global.** Google started a phased global rollout of its Gemini agent for businesses on December 9. You give it a goal and it works across Workspace apps and connected tools such as Jira, Microsoft 365, Salesforce, ServiceNow and Slack. For data teams the key part is that it connects to BigQuery without moving the data, and, in preview, can query Snowflake and Databricks in plain language. A Knowledge Catalog, on by default in preview, gives it business context and limits it to records the user may see. Administrators can also switch on Claude Opus 5.5 and Claude Sonnet 5.5 inside the agent, and Google says OpenAI models follow in preview next week. [Google](https://blog.google/company-news/inside-google/message-ceo/gemini-agent-expansion/) · [Google Cloud](https://cloud.google.com/blog/products/ai-machine-learning/whats-new-gemini-agent)
+
+**Minis.** The same launch adds "minis", agents built from a plain-language description. A team mini gets its own Workspace account, email address, Drive and calendar, and "always starts with zero access to your private data"; you share folders or threads with it. Creating team minis is off by default for enterprise organizations, and an admin console tracks agents, access and spending. Residency and compliance controls for regulated organizations arrive in early 2027. [Google Workspace](https://workspace.google.com/blog/product-announcements/introducing-the-gemini-agent-and-minis-in-google-workspace)
+
+**Claude Explore.** Anthropic released Explore in beta on December 9: a page where Team and Enterprise users find interactive tools, such as dashboards or calculators, that coworkers built with Claude, and make their own copy. It is on by default for Team plans and off for Enterprise until an owner turns it on. A copy can include the original's files and any saved data the person copying can see. [Anthropic](https://claude.com/resources/articles/explore-artifacts)
+
+**Claude and Microsoft 365.** Anthropic's help page for its Microsoft 365 connector says that on or after December 9 it removes a limit on 11 tools that send Outlook email, change calendar events and post Teams messages, for Team and Enterprise organizations that added the connector before November 9. Write tools that are still blocked and were never changed will be turned on and set to "Always ask", unless the whole connector is blocked. [Anthropic support](https://support.claude.com/en/articles/12542951-enabling-and-using-the-microsoft-365-connector)
+
+Neither company announced a new Gemini or Claude model on December 9. The latest model launches on their own pages are Gemini 4 Live and Live Translate (December 2) and Claude Fable 5.2 and Mythos 5.2 (November 9). [Google](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-live-gemini-4-live-translate/) · [Anthropic](https://www.anthropic.com/news)
+
+**Why it matters:** agents now reach the warehouse and the mailbox directly. Whoever owns the data should know which agents are switched on, what they can read and write, and where their activity is logged.
+
+## 5. Limits on AI code-breaking research
 
 Reuters reported on December 6, citing two people familiar with the plans, that the NSA is weighing limits on AI research into weaknesses in encryption. Options include security clearances for researchers at private labs and a first look at any AI-enabled code-breaking discovery. Google, OpenAI and Anthropic reportedly paused that research at the NSA's request. OpenAI and Anthropic said in a joint statement that they have added guardrails against their systems being used to find cryptography flaws, and warned that "slowing legitimate research will not prevent adversaries from making similar discoveries." This rests on secondary reporting; the NSA has not commented publicly. [SiliconANGLE](https://siliconangle.com/2026/12/06/nsa-told-ai-labs-to-halt-ai-enabled-encryption-research-as-it-mulls-tighter-restrictions/)
 
 For DBAs nothing changes in the plan from yesterday's news: know where your encryption is and be able to swap it.
 
-## 5. Also today
+## 6. Also today
 
 - **PostgreSQL 19 on Aurora.** AWS made Aurora PostgreSQL 19.0 available in the RDS Database Preview Environment in US East (Ohio) on December 8. Preview clusters are deleted after 60 days, and their snapshots cannot be copied to production. [AWS](https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-aurora-postgresql-19-rds-database-preview/)
 - **Pgpool-II 4.8 beta 1.** It adds the PostgreSQL 19 parser, reloads SSL certificates without a restart and drops protocol version 2. The project says it is not for production. [PostgreSQL.org](https://www.postgresql.org/about/news/pgpool-ii-48-beta1-released-3462/)
@@ -83,9 +100,11 @@ For DBAs nothing changes in the plan from yesterday's news: know where your encr
 | SQL Server December updates | Patch this week, on the same GDR or CU line you are on. Record the new build. |
 | `sys.dm_exec_requests` known issue | Test the CU package on a secondary or test server with your monitoring running before production. |
 | Linked server connection fix | Install the December Windows update on SQL Server hosts that use linked servers, then watch the connection count on the remote databases. |
+| Gemini agent queries Snowflake and Databricks | Ask your Workspace admin whether the agent and the preview are on, and which warehouse roles it uses. |
+| Claude Microsoft 365 write tools | If your company uses the connector, check its write-tool settings in the admin console. |
 | AI code-breaking limits | Keep the encryption inventory moving. |
 | PostgreSQL 19 on Aurora | Try REPACK and plan advice in the preview, not in production. |
 
-Related on this site: [A SQL Server security baseline]({{ '/tutorials/2026/12/07/sql-server-security-baseline/' | relative_url }}) · [SQL Server 2025 upgrade checklist]({{ '/tutorials/2026/12/09/sql-server-2025-upgrade-checklist/' | relative_url }}) · [PostgreSQL 19 for SQL Server DBAs]({{ '/tutorials/2026/12/07/postgresql-19-for-sql-server-dbas/' | relative_url }}) · [Post-quantum readiness for DBAs]({{ '/tutorials/2026/12/08/post-quantum-readiness-for-dbas/' | relative_url }})
+Related on this site: [Giving AI agents database access safely]({{ '/tutorials/2026/12/07/giving-ai-agents-database-access-safely/' | relative_url }}) · [A SQL Server security baseline]({{ '/tutorials/2026/12/07/sql-server-security-baseline/' | relative_url }}) · [SQL Server 2025 upgrade checklist]({{ '/tutorials/2026/12/09/sql-server-2025-upgrade-checklist/' | relative_url }}) · [PostgreSQL 19 for SQL Server DBAs]({{ '/tutorials/2026/12/07/postgresql-19-for-sql-server-dbas/' | relative_url }}) · [Post-quantum readiness for DBAs]({{ '/tutorials/2026/12/08/post-quantum-readiness-for-dbas/' | relative_url }})
 
-Sources (all fetched December 9, 2026): [KB5133577](https://support.microsoft.com/help/5133577) · [KB5136058](https://support.microsoft.com/help/5136058) · [KB5133578](https://support.microsoft.com/en-us/servicing/sql/sql-server-2022/cumulative-update/kb5133578-cu28-gdr-december-2026) · [KB5136059](https://support.microsoft.com/en-us/servicing/sql/sql-server-2022/general-distribution-release/kb5136059-december-2026) · [KB5136060](https://support.microsoft.com/help/5136060) · [KB5136061](https://support.microsoft.com/help/5136061) · [KB5136062](https://support.microsoft.com/help/5136062) · [KB5136063](https://support.microsoft.com/help/5136063) · [KB5133464](https://support.microsoft.com/help/5133464) · [BleepingComputer on the linked server fix](https://www.bleepingcomputer.com/news/microsoft/microsoft-resolves-sql-server-issues-caused-by-windows-updates/) · [SecurityWeek on Patch Tuesday](https://www.securityweek.com/microsofts-december-patches-fix-1300-flaws-but-not-the-exchange-zero-day/) · [SiliconANGLE on the NSA](https://siliconangle.com/2026/12/06/nsa-told-ai-labs-to-halt-ai-enabled-encryption-research-as-it-mulls-tighter-restrictions/) · [AWS on Aurora PostgreSQL 19](https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-aurora-postgresql-19-rds-database-preview/) · [PostgreSQL.org on Pgpool-II 4.8 beta 1](https://www.postgresql.org/about/news/pgpool-ii-48-beta1-released-3462/)
+Sources (all fetched December 9, 2026): [KB5133577](https://support.microsoft.com/help/5133577) · [KB5136058](https://support.microsoft.com/help/5136058) · [KB5133578](https://support.microsoft.com/en-us/servicing/sql/sql-server-2022/cumulative-update/kb5133578-cu28-gdr-december-2026) · [KB5136059](https://support.microsoft.com/en-us/servicing/sql/sql-server-2022/general-distribution-release/kb5136059-december-2026) · [KB5136060](https://support.microsoft.com/help/5136060) · [KB5136061](https://support.microsoft.com/help/5136061) · [KB5136062](https://support.microsoft.com/help/5136062) · [KB5136063](https://support.microsoft.com/help/5136063) · [KB5133464](https://support.microsoft.com/help/5133464) · [BleepingComputer on the linked server fix](https://www.bleepingcomputer.com/news/microsoft/microsoft-resolves-sql-server-issues-caused-by-windows-updates/) · [SecurityWeek on Patch Tuesday](https://www.securityweek.com/microsofts-december-patches-fix-1300-flaws-but-not-the-exchange-zero-day/) · [SiliconANGLE on the NSA](https://siliconangle.com/2026/12/06/nsa-told-ai-labs-to-halt-ai-enabled-encryption-research-as-it-mulls-tighter-restrictions/) · [Google on the Gemini agent](https://blog.google/company-news/inside-google/message-ceo/gemini-agent-expansion/) · [Google Cloud on the Gemini agent](https://cloud.google.com/blog/products/ai-machine-learning/whats-new-gemini-agent) · [Google Workspace on minis](https://workspace.google.com/blog/product-announcements/introducing-the-gemini-agent-and-minis-in-google-workspace) · [Google on Gemini 4 Live](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-live-gemini-4-live-translate/) · [Anthropic on Explore](https://claude.com/resources/articles/explore-artifacts) · [Anthropic on the Microsoft 365 connector](https://support.claude.com/en/articles/12542951-enabling-and-using-the-microsoft-365-connector) · [Anthropic newsroom](https://www.anthropic.com/news) · [AWS on Aurora PostgreSQL 19](https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-aurora-postgresql-19-rds-database-preview/) · [PostgreSQL.org on Pgpool-II 4.8 beta 1](https://www.postgresql.org/about/news/pgpool-ii-48-beta1-released-3462/)
