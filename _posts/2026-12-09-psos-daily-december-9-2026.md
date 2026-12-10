@@ -2,11 +2,11 @@
 layout: psos
 series: psos
 title: "PSOS daily, December 9, 2026: agents now send most AI traffic, four vendors agree to share agent context, and attackers hunt for AI keys"
-description: "The first PSOS daily: agents passed 79% of tokens on one large AI router, OpenAI, Microsoft, Nvidia and Notion pledged portable agent context, attackers are scanning web servers for AI settings files, and new AI tools for bookkeeping, families, law and hospitals."
+description: "The first PSOS daily: agents passed 79% of tokens on one large AI router, OpenAI, Microsoft, Nvidia and Notion pledged portable agent context, Google added minis (one-job agents with their own accounts), attackers are scanning web servers for AI settings files, and new AI tools for bookkeeping, families, law and hospitals."
 permalink: /psos/2026-12-09/
 level: All levels
 versions: PSOS daily, December 9, 2026
-tags: [psos, ai, ai-agents, security, data-privacy, regulation, healthcare, finance, legal, small-business]
+tags: [psos, ai, ai-agents, gemini, security, data-privacy, regulation, healthcare, finance, legal, small-business]
 quick:
   points:
     - 'Agents, not people typing, now send most AI traffic. On OpenRouter they sent 79% of tokens in November, up from 19% a year earlier.'
@@ -35,6 +35,7 @@ The biggest change in today's news is who is using AI. Agents now send most of t
 ## Today in AI
 
 - **Portable agent context.** On December 7, OpenAI, Microsoft, Nvidia and Notion published a letter committing to standards that let customers reuse instructions, skills and other context across AI agents. They name MCP, AGENTS.md, Agent Skills and Agent Plugins as the starting point and invite others to join. The letter says conversation histories, memories and personalization may stay private to each platform. **What it changes:** the rules and skills you write for one agent should move to the next one; your memories may not. [Interoperable Context letter](https://interoperable-context.org/letter)
+- **Google's minis.** On December 9, Google opened its Gemini agent for businesses worldwide and added "minis" in preview: agents set up for one job, role or project. A personal mini works under your own account, keeps a memory, reaches only the files and tools you grant, and cannot send anything outside without your approval. A team mini gets its own Workspace account, email address, Drive, calendar and cloud computer, and starts with no access to private data until someone shares folders or threads with it. Creating team minis is off by default for enterprise organizations, and admins set the rules from one console. Personal minis follow team minis over the coming weeks. Admins can also switch on Anthropic models inside the agent, and Google says OpenAI models follow in preview next week. **What it changes:** the parts of a business operating system now come as ready-made agents, each with its own identity, its own memory and narrow access. [Google](https://blog.google/company-news/inside-google/message-ceo/gemini-agent-expansion/) · [Google Workspace](https://workspace.google.com/blog/product-announcements/introducing-the-gemini-agent-and-minis-in-google-workspace)
 - **Bookkeeping in a chat.** On December 8, Intuit made a new QuickBooks plugin the main QuickBooks connection in Claude for US users of QuickBooks Online. It can categorize transactions, reconcile accounts, manage bills and create invoices. By default nothing is saved until the user approves it. **What it changes:** a small business can run routine bookkeeping from a chat, with the approval step built in. [Intuit](https://quickbooks.intuit.com/r/product-update/quickbooks-free-in-claude/)
 - **A household agent.** Nori launched SuperNori on December 8. It plans meals around allergies, organizes school forms, bills and medical records, places calls and makes purchases with approval, for $59.99 a year plus optional add-ons. It reads connected email accounts and runs on models from OpenAI and Google. **What it changes:** a family operating system is now a product you can buy, and it holds some of the most personal data a household has. [TechCrunch](https://techcrunch.com/2026/12/08/nori-launches-an-ai-agent-to-help-families-manage-their-everyday-lives/)
 
@@ -90,7 +91,7 @@ This part is the site's view, not news. A PSOS holds your goals and rules and tu
 
 - **Own your context.** Write goals, rules and skills as files you control, in the formats the December 7 letter names, so you can change tools without starting over. Expect memories to stay with each vendor, and keep your own copy of what matters.
 - **Approval is the product.** Bookkeeping, family and office agents all ship with a human yes on anything that sends, pays or changes records. A PSOS should work the same way.
-- **Plan for agents talking to agents.** With agents sending most AI traffic, your PSOS will more and more deal with other systems' agents, not people. Narrow, logged access matters more than clever prompts.
+- **One job, one agent.** Google's minis are close to the PSOS idea: a small agent for each role or project, with its own account and only the access you give it. With agents already sending most AI traffic, a PSOS can sit above them, holding the goals and deciding which agent works on what each day. Narrow, logged access matters more than clever prompts.
 
 ## Models and sectors
 
