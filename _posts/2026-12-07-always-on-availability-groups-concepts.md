@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-06-08 09:00:00 -0600
+date: 2026-12-07 09:40:00 -0600
 permalink: /tutorials/2026/12/07/always-on-availability-groups-concepts/
 featured: true
 featured_order: 1

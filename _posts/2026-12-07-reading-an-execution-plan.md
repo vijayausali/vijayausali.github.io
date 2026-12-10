@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-11-02 09:00:00 -0600
+date: 2026-12-07 11:10:00 -0600
 permalink: /tutorials/2026/12/07/reading-an-execution-plan/
 featured: true
 featured_order: 4

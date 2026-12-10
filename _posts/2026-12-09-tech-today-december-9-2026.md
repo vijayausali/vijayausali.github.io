@@ -2,6 +2,7 @@
 layout: post
 series: news
 title: "Tech today, December 9, 2026: SQL Server's December security updates, a linked server fix, Gemini agent and new Claude features"
+seo_title: "Tech today, Dec 9, 2026: SQL Server December security updates"
 description: "The news from December 8 and 9, 2026 for people who run data: security updates for every supported SQL Server version, a Windows fix for linked server connections, Google's Gemini agent with Snowflake and Databricks queries, new Claude features, and limits on AI cryptography research."
 level: All levels
 versions: News roundup, December 9, 2026

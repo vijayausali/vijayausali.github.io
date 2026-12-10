@@ -3,7 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-{% seo %}
+{% seo title=false %}
+{%- comment -%} Title tag: seo_title if set, else title. " | DBA to Architect" is added only when it fits (50 characters or fewer before it). {%- endcomment -%}
+{%- assign seo_t = page.seo_title | default: page.title -%}
+{%- if seo_t -%}{%- assign seo_n = seo_t | size -%}{%- if seo_n <= 50 and seo_t != site.title -%}{%- assign seo_t = seo_t | append: ' | ' | append: site.title -%}{%- endif -%}
+{%- else -%}{%- assign seo_t = site.title | append: ' | ' | append: site.description -%}{%- endif %}
+<title>{{ seo_t | strip_html | normalize_whitespace | escape }}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 {% feed_meta %}

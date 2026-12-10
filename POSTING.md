@@ -31,7 +31,9 @@ Read this before drafting a post. Every post is reviewed by Vijay before it goes
 
 ## Format
 
-- File: `_posts/YYYY-MM-DD-short-slug.md`, dated the day it is drafted.
+- File: `_posts/YYYY-MM-DD-short-slug.md`, dated the day it is drafted. If the front matter has `date:` or `permalink:`, both must name that same day.
+- Title: say what the reader gets, with the words people search for. When the title runs past about 60 characters, add `seo_title:` with a shorter version (under 60) for search results; the page heading still uses `title`.
+- `tags`: give the specific topics (for example `tempdb`, `availability-groups`), not only broad ones. The "Related tutorials" list at the end of each post matches on shared tags.
 - Front matter: `layout: post`, `title`, `description` (one sentence), `level` (Beginner / Intermediate / Advanced), `versions`, `tags`, and `quick` (see below). Every post needs `quick`.
 - Answer first. Open with one short paragraph that gives the answer or the cause, not background.
 - Numbered `##` steps (`## 1. Ask SQL Server why`), each with the exact commands in fenced code blocks tagged with their language. The page folds them to one line each, with only step 1 open, and builds the "On this page" list from the `##` headings, so give each step a short, plain title.
@@ -84,6 +86,7 @@ A short post for one error or symptom, for readers who arrive from a search with
 
 - Vijay has run the tools at work. Do not describe any tool as untested, "not run on a server" or "not yet tested on a live server", in posts, guides or tool pages.
 - Do not label the site's tools "preview" (Vijay dropped the label on 2026-12-10). A link may suggest trying a tool on a non-production instance first. Nothing more.
+- A new tool page sets `seo_title:` as "<tool name>: <what it does, in search words>", under 70 characters, for example `sp_Vitals: free SQL Server health check script`.
 - Do not put placeholder rows in a tool page's "What you get back" table. Add sample rows only from a real run that Vijay provides, with server, database and login names replaced by placeholders.
 
 ## Featured, search and comments
@@ -136,7 +139,7 @@ tags: [what-changed, ai, security, job-market, ...]
 
 ## News
 
-News roundups (daily "Tech today" posts, monthly reviews) go on `/news/` and the home page's "Latest news", not under Tutorials. Add `series: news` to their front matter, with `level: All levels` and `versions: News roundup, <Month D, YYYY>`. Same sourcing rules as What Changed?: every claim links to a page fetched that day, and stories that cannot be checked against a readable source are left out. Do not add them to `start-here.html`.
+News roundups (daily "Tech today" posts, monthly reviews) go on `/news/` and the home page's "Latest news", not under Tutorials. Add `series: news` to their front matter, with `level: All levels` and `versions: News roundup, <Month D, YYYY>`. Also add `seo_title: "Tech today, <Mon D, YYYY>: <the biggest story>"`, under 60 characters, because the full headline is too long for search results. Same sourcing rules as What Changed?: every claim links to a page fetched that day, and stories that cannot be checked against a readable source are left out. Do not add them to `start-here.html`.
 
 ## PSOS daily (every day)
 
@@ -149,6 +152,7 @@ A daily edition that reads the day's AI news for one question: what it means for
 layout: psos
 series: psos
 title: "PSOS daily, <Month D, YYYY>: <the two or three biggest stories>"
+seo_title: "PSOS daily, <Mon D, YYYY>: <the biggest story>"  # under 60 characters
 description: "<one sentence naming the day's main stories>"
 permalink: /psos/YYYY-MM-DD/
 level: All levels

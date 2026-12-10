@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-05-04 09:00:00 -0600
+date: 2026-12-07 09:15:00 -0600
 permalink: /tutorials/2026/12/07/mysql-essentials-for-a-sql-server-dba/
 title: "MySQL essentials for a SQL Server DBA"
 description: What a SQL Server DBA needs to know to look after MySQL. How the two map to each other, the handful of settings that matter, backups, replication, finding slow queries, and the differences that cause real mistakes.

@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-02-19 09:00:00 -0600
+date: 2026-12-08 08:05:00 -0600
 permalink: /tutorials/2026/12/08/fixing-cannot-connect-to-sql-server-step-by-step/
 title: "Cannot connect to SQL Server: a step-by-step network checklist (DNS, port, TLS, Kerberos)"
 description: A fixed order of checks for "cannot connect" errors in SQL Server, from the service and its port through DNS, port reachability, named instances, TLS with newer drivers and Kerberos SPNs, with the exact command for each step.

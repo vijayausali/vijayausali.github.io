@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-09-07 09:00:00 -0600
+date: 2026-12-07 10:40:00 -0600
 permalink: /tutorials/2026/12/07/migrate-many-databases-to-a-new-server/
 featured: true
 featured_order: 3

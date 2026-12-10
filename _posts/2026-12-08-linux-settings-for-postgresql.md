@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-06-18 09:00:00 -0600
+date: 2026-12-08 08:25:00 -0600
 permalink: /tutorials/2026/12/08/linux-settings-for-postgresql/
 title: "Linux settings that matter for PostgreSQL: huge pages, overcommit, swap and file systems"
 description: The Linux settings the PostgreSQL documentation actually asks for, namely huge pages, memory overcommit and the OOM killer, transparent huge pages, resource limits, systemd and file system choices, with the commands to check and set each one.

@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-11-30 09:00:00 -0600
+date: 2026-12-07 11:40:00 -0600
 permalink: /tutorials/2026/12/07/dba-to-architect-what-the-interview-asks/
 title: "From DBA to architect: what the interview actually asks"
 description: Architect interviews test judgment, not recall. The kinds of question to expect, what interviewers listen for, a method for the design exercise, and how to turn DBA experience into architect answers.

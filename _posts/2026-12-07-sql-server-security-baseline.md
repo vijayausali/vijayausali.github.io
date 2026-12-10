@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-07-30 09:00:00 -0600
+date: 2026-12-07 10:15:00 -0600
 permalink: /tutorials/2026/12/07/sql-server-security-baseline/
 title: "A SQL Server security baseline: ten checks every DBA should run"
 description: Ten read-only checks that cover most of what goes wrong in real breaches (patching, privileged logins, weak passwords, exposed features, unencrypted connections and backups), each with the query to run.

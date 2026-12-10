@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-10-01 09:00:00 -0600
+date: 2026-12-07 10:50:00 -0600
 permalink: /tutorials/2026/12/07/mirror-sql-server-into-microsoft-fabric/
 title: "Mirroring SQL Server into Microsoft Fabric: analytics without building ETL"
 description: Fabric Mirroring keeps a continuously updated, read-only copy of SQL Server tables in OneLake. How it works on SQL Server 2016 to 2022 versus 2025, what it needs, its limits, and what it costs the source server.

@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-08-27 09:00:00 -0600
+date: 2026-12-08 08:35:00 -0600
 permalink: /tutorials/2026/12/08/cloud-disk-tiers-and-vm-limits-for-databases/
 title: "Cloud disks for databases: IOPS, throughput, and why the VM size can be the real limit"
 description: How Azure managed disks and Amazon EBS volumes are provisioned for IOPS and throughput, why the VM or instance has its own storage cap that can override the disks, and how to tell which limit you are hitting.
