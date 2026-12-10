@@ -52,6 +52,7 @@ description: A six-stage path from database administrator to data architect, wit
   <li><a href="{{ '/tutorials/2026/12/07/tempdb-configuration/' | relative_url }}">Configuring tempdb</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/daily-server-health-check-script/' | relative_url }}">A daily SQL Server health check script</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/blocking-and-deadlocks/' | relative_url }}">Blocking and deadlocks in SQL Server: find them, read them, fix them</a></li>
+  <li><a href="{{ '/tutorials/2026/12/09/optimized-locking-in-sql-server-2025/' | relative_url }}">Optimized locking in SQL Server 2025: fewer locks, less blocking</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/memory-grants-and-tempdb-spills/' | relative_url }}">Memory grants and tempdb spills</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/columnstore-indexes-for-reporting/' | relative_url }}">Columnstore indexes for reporting workloads</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/baselining-a-server/' | relative_url }}">Baselining a server: knowing what normal looks like</a></li>
@@ -122,6 +123,7 @@ description: A six-stage path from database administrator to data architect, wit
   <li><a href="{{ '/tutorials/2026/12/07/migrate-many-databases-to-a-new-server/' | relative_url }}">Migrate dozens of databases to a new server with backup and restore</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/migrating-logins-and-jobs-between-servers/' | relative_url }}">Migrating logins, jobs and server settings between SQL Servers</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/sql-server-2016-after-end-of-support/' | relative_url }}">Still on SQL Server 2016 after end of support: your options compared</a></li>
+  <li><a href="{{ '/tutorials/2026/12/09/windows-server-2016-end-of-support-for-sql-server/' | relative_url }}">Windows Server 2016 support ends January 12, 2027: what it means for SQL Server</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/patching-postgresql-and-leaving-version-14/' | relative_url }}">Patching PostgreSQL after the November 2026 security release, and leaving PostgreSQL 14</a></li>
   <li><a href="{{ '/tutorials/2026/12/08/upgrade-postgresql-with-logical-replication/' | relative_url }}">Upgrade PostgreSQL 14 with logical replication: a cutover measured in seconds</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/mirror-sql-server-into-microsoft-fabric/' | relative_url }}">Mirroring SQL Server into Microsoft Fabric: analytics without building ETL</a></li>
@@ -139,6 +141,7 @@ description: A six-stage path from database administrator to data architect, wit
   <li><a href="{{ '/tutorials/2026/12/08/cloud-disk-tiers-and-vm-limits-for-databases/' | relative_url }}">Cloud disks for databases: IOPS, throughput and VM limits</a></li>
   <li><a href="{{ '/tutorials/2026/12/09/azure-sql-database-hyperscale-when-it-fits/' | relative_url }}">Azure SQL Database Hyperscale: when it fits, its limits, and how to move to it</a></li>
   <li><a href="{{ '/tutorials/2026/12/09/sql-server-2025-upgrade-checklist/' | relative_url }}">SQL Server 2025 upgrade checklist: compatibility level, Query Store and rollback</a></li>
+  <li><a href="{{ '/tutorials/2026/12/09/sql-data-sync-retirement-choosing-a-replacement/' | relative_url }}">SQL Data Sync retires September 30, 2027: choosing a replacement</a></li>
 </ul>
 <h3>Use</h3>
 <ul>
@@ -146,6 +149,7 @@ description: A six-stage path from database administrator to data architect, wit
   <li><a href="{{ '/tools/sp-migrationready/' | relative_url }}">sp_MigrationReady</a> (preview): what must move, and what will break?</li>
   <li><a href="{{ '/tools/sp-deadweight/' | relative_url }}">sp_DeadWeight</a> (preview): what is nobody using, and what space would it free?</li>
   <li><a href="{{ '/tools/sp-spaceforecast/' | relative_url }}">sp_SpaceForecast</a> (preview): when will each drive fill?</li>
+  <li><a href="{{ '/tools/sp-supportclock/' | relative_url }}">sp_SupportClock</a> (preview): how long does this version have left in support?</li>
 </ul>
 <blockquote><p><b>Ready for the next stage when:</b> You can plan a migration with a rollback path, and estimate capacity a year ahead.</p></blockquote>
 
@@ -161,14 +165,17 @@ description: A six-stage path from database administrator to data architect, wit
   <li><a href="{{ '/what-changed/questions/what-should-a-dba-learn-in-2027/' | relative_url }}">What should a DBA learn in 2027?</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/aurora-database-branching-for-ai-agents/' | relative_url }}">Aurora database branching for AI agents: what a DBA needs to control</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/vector-search-in-sql-server-2025/' | relative_url }}">Vector search in SQL Server 2025 with plain T-SQL</a></li>
+  <li><a href="{{ '/tutorials/2026/12/09/regex-and-fuzzy-matching-in-t-sql/' | relative_url }}">Regex and fuzzy matching in T-SQL: clean data and find duplicate customers</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/postgresql-19-for-sql-server-dbas/' | relative_url }}">PostgreSQL 19 for SQL Server DBAs: REPACK and plan advice</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/data-modelling-basics-for-dbas/' | relative_url }}">Data modelling basics for DBAs</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/writing-an-architecture-decision-record/' | relative_url }}">Writing an architecture decision record</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/snowflake-layered-row-level-security-with-tags/' | relative_url }}">Layered row-level security in Snowflake</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/postgresql-asynchronous-io/' | relative_url }}">PostgreSQL asynchronous I/O in 18 and 19</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/oltp-warehouse-lakehouse-which-workload-belongs-where/' | relative_url }}">OLTP, warehouse, lakehouse: which workload belongs where</a></li>
+  <li><a href="{{ '/tutorials/2026/12/09/apache-iceberg-and-duckdb-for-dbas/' | relative_url }}">Apache Iceberg and DuckDB for DBAs: the open table format behind the lakehouse</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/postgresql-backup-and-restore-for-sql-server-dbas/' | relative_url }}">PostgreSQL for SQL Server DBAs: backup and restore</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/postgresql-reading-explain-for-sql-server-dbas/' | relative_url }}">PostgreSQL for SQL Server DBAs: reading EXPLAIN</a></li>
+  <li><a href="{{ '/tutorials/2026/12/09/pgbouncer-for-sql-server-dbas/' | relative_url }}">PgBouncer for SQL Server DBAs: connection pooling explained</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/mysql-essentials-for-a-sql-server-dba/' | relative_url }}">MySQL essentials for a SQL Server DBA</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/dba-to-architect-what-the-interview-asks/' | relative_url }}">From DBA to architect: what the interview actually asks</a></li>
   <li><a href="{{ '/tutorials/2026/12/07/which-certifications-are-worth-it-in-2027/' | relative_url }}">Which certifications are worth it in 2027?</a></li>
