@@ -153,6 +153,6 @@ SELECT name, enabled FROM msdb.dbo.sysjobs ORDER BY name;
 
 Then log in as each application account and run its first query. A migration is finished when the applications work, not when the restores complete.
 
-The free [sp_MigrationReady]({{ '/tools/sp-migrationready/' | relative_url }}) inventories these server-level objects and flags cross-database and linked-server references (preview, not yet tested on a live server).
+The free [sp_MigrationReady]({{ '/tools/sp-migrationready/' | relative_url }}) inventories these server-level objects and flags cross-database and linked-server references.
 
 References: [Transfer logins and passwords between instances (Microsoft Learn)](https://learn.microsoft.com/en-us/troubleshoot/sql/database-engine/security/transfer-logins-passwords-between-instances) · [Manage metadata when making a database available on another server](https://learn.microsoft.com/en-us/sql/relational-databases/databases/manage-metadata-when-making-a-database-available-on-another-server)

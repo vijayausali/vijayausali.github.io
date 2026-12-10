@@ -6,7 +6,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 ---
 <h1>sp_DeadWeight</h1>
 <p class="lead"><b>What on this server is nobody using, and how much space would it give back?</b> <code>sp_DeadWeight</code> checks databases, tables, indexes, procedures and functions, Agent jobs, logins, database users and linked servers in one call, and shows the evidence behind every answer.</p>
-<blockquote><p><b>Preview (version 0.5).</b> This release has not yet been run on a live server. Try it on a non-production instance first and report problems.</p></blockquote>
+<blockquote><p><b>Version 0.5.</b> Try it on a non-production instance first and report problems.</p></blockquote>
 <section class="run" id="quick-start" aria-labelledby="run-h">
   <h2 id="run-h">Run it in three steps</h2>
   <ol>
@@ -21,9 +21,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 
 <h2 id="output">What you get back</h2>
 <p>The first result set is one row of run information. Read the uptime first: it tells you how far the answers can be trusted. These are its columns:</p>
-<table><thead><tr><th>ServerName</th><th>RunAt</th><th>LookbackDays</th><th>UnusedSince</th><th>ServerStarted</th><th>UptimeDays</th><th>EvidenceSince</th><th>CollectorRuns</th><th>CollectorLastRun</th><th>Mode</th><th>EvidenceNote</th></tr></thead><tbody>
-<tr><td class="ph" colspan="11">A real first run goes here. The tool has not been run on a server yet, so there is no honest sample to show.</td></tr>
-</tbody></table>
+<table><thead><tr><th>ServerName</th><th>RunAt</th><th>LookbackDays</th><th>UnusedSince</th><th>ServerStarted</th><th>UptimeDays</th><th>EvidenceSince</th><th>CollectorRuns</th><th>CollectorLastRun</th><th>Mode</th><th>EvidenceNote</th></tr></thead></table>
 <p>Four more result sets follow: a summary by object type, the space report, a breakdown by database, and the candidates by name. <a href="#results">What it returns</a> lists them all.</p>
 
 <h2 id="common-runs">Common runs</h2>
@@ -714,7 +712,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 
 <details class="ref" id="roadmap"><summary>Coming next</summary><div>
 <ul>
-<li>An automated test run on SQL Server 2019, 2022 and 2025, so "preview, untested" can come off this page.</li>
+<li>An automated test run on SQL Server 2019, 2022 and 2025.</li>
 <li>Redundant indexes in the HTML summary and headline numbers (0.5 lists them in their own section).</li>
 </ul>
 </div></details>
@@ -729,7 +727,7 @@ description: sp_DeadWeight finds the databases, tables, indexes, procedures, Age
 <tr><td>0.4</td><td>2026-12-08</td><td>Nightly collector: <code>sp_DeadWeight_Collect</code> saves usage to <code>dbo.DeadWeightUsage</code>, and <code>sp_DeadWeight_CollectSetup</code> creates the Agent job. <code>sp_DeadWeight</code> counts evidence from the first collection, so servers that restart often still get firm verdicts. New <code>@UseCollector</code> parameter and evidence columns in the run information.</td></tr>
 <tr><td>0.3</td><td>2026-12-07</td><td>The default run lists candidates by name, plus a breakdown by database. NOT ENOUGH EVIDENCE rows carry signals (empty, backup-style name, old statistics, not referenced, written but never read, shared leading key), rows, writes, statistics, create and modify dates, and are listed with signals first, largest first. HTML report adds a by-database section and per-type NOT ENOUGH EVIDENCE sections. <code>@TopRows = 0</code> means no limit.</td></tr>
 <tr><td>0.2</td><td>2026-12-07</td><td>HTML report with email, history table, <code>sp_DeadWeight_Setup</code> to create the Agent job, a readable last-seen value, and a statistics-date hint for tables.</td></tr>
-<tr><td>0.1</td><td>2026-12-07</td><td>First preview: on-demand summary, detail and space report.</td></tr>
+<tr><td>0.1</td><td>2026-12-07</td><td>First release: on-demand summary, detail and space report.</td></tr>
 </tbody></table>
 </div></details>
 

@@ -6,7 +6,7 @@ description: What must you move, and what will break, when you migrate this inst
 ---
 <h1>sp_MigrationReady</h1>
 <p class="lead"><b>What will break if you move this instance?</b> <code>sp_MigrationReady</code> lists everything a database restore does not carry to a new server, and the features that need extra steps, so nothing is discovered on cutover night.</p>
-<blockquote><p><b>Preview (version 0.9).</b> This release has not yet been tested across SQL Server versions. Run it on a non-production instance first and report problems.</p></blockquote>
+<blockquote><p><b>Version 0.9.</b> Run it on a non-production instance first and report problems.</p></blockquote>
 <section class="run" id="quick-start" aria-labelledby="run-h">
   <h2 id="run-h">Run it in three steps</h2>
   <ol>
@@ -20,9 +20,7 @@ description: What must you move, and what will break, when you migrate this inst
 
 <h2 id="output">What you get back</h2>
 <p>The first result set is the checklist. Priority 1 items will break if missed. These are its columns:</p>
-<table><thead><tr><th>Priority</th><th>Category</th><th>Item</th><th>Details</th><th>Action</th></tr></thead><tbody>
-<tr><td class="ph" colspan="5">A real first run goes here. The tool has not been run on a server yet, so there is no honest sample to show.</td></tr>
-</tbody></table>
+<table><thead><tr><th>Priority</th><th>Category</th><th>Item</th><th>Details</th><th>Action</th></tr></thead></table>
 <p>Two more result sets follow: server settings and references. <a href="#results">What it returns</a> lists all three, and <a href="#reference">What it inventories</a> lists what it covers.</p>
 
 <h2 id="common-runs">Common runs</h2>
@@ -104,7 +102,7 @@ description: What must you move, and what will break, when you migrate this inst
 
 <details class="ref" id="history"><summary>Version history</summary><div>
 <table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
-<tr><td>0.9</td><td>2026-12-07</td><td>First preview.</td></tr>
+<tr><td>0.9</td><td>2026-12-07</td><td>First release.</td></tr>
 </tbody></table>
 </div></details>
 

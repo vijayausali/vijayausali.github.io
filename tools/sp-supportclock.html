@@ -6,7 +6,7 @@ description: How long do this instance's SQL Server version and its Windows Serv
 ---
 <h1>sp_SupportClock</h1>
 <p class="lead"><b>How long is this server still supported?</b> <code>sp_SupportClock</code> reads the SQL Server version and the host operating system, then tells you which support phase each one is in, when mainstream and extended support end, how many days are left and what to do next.</p>
-<blockquote><p><b>Preview (version 0.9).</b> This release has not yet been tested across SQL Server versions. Run it on a non-production instance first and report problems.</p></blockquote>
+<blockquote><p><b>Version 0.9.</b> Run it on a non-production instance first and report problems.</p></blockquote>
 <section class="run" id="quick-start" aria-labelledby="run-h">
   <h2 id="run-h">Run it in three steps</h2>
   <ol>
@@ -20,9 +20,7 @@ description: How long do this instance's SQL Server version and its Windows Serv
 
 <h2 id="output">What you get back</h2>
 <p>One result set with two rows: SQL Server first, then the operating system. These are its columns:</p>
-<table><thead><tr><th>Component</th><th>Product</th><th>VersionBuild</th><th>Phase</th><th>MainstreamEnds</th><th>ExtendedEnds</th><th>DaysLeft</th><th>Verdict</th><th>Action</th></tr></thead><tbody>
-<tr><td class="ph" colspan="9">A real first run goes here. The tool has not been run on a server yet, so there is no honest sample to show.</td></tr>
-</tbody></table>
+<table><thead><tr><th>Component</th><th>Product</th><th>VersionBuild</th><th>Phase</th><th>MainstreamEnds</th><th>ExtendedEnds</th><th>DaysLeft</th><th>Verdict</th><th>Action</th></tr></thead></table>
 <p><code>DaysLeft</code> counts the days until extended support ends; a negative number is the days since it ended. <a href="#verdicts">Phases and verdicts</a> explains each value.</p>
 
 <h2 id="common-runs">Common runs</h2>
@@ -122,7 +120,7 @@ description: How long do this instance's SQL Server version and its Windows Serv
 
 <details class="ref" id="history"><summary>Version history</summary><div>
 <table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
-<tr><td>0.9</td><td>2026-12-09</td><td>First preview.</td></tr>
+<tr><td>0.9</td><td>2026-12-09</td><td>First release.</td></tr>
 </tbody></table>
 </div></details>
 

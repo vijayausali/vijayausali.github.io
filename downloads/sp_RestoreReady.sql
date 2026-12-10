@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    sp_RestoreReady                                       Version 0.9 (preview)
+    sp_RestoreReady                                       Version 0.9
     ===========================================================================
     Purpose : Answers "could I restore every database right now, to what point,
               and roughly how long would it take?" from msdb backup history.

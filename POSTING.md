@@ -80,6 +80,12 @@ A short post for one error or symptom, for readers who arrive from a search with
 - The pull request body lists: the topic, why it was chosen, the sources used, and anything that needs Vijay's judgement.
 - Nothing is merged without Vijay's approval. Merging publishes the post.
 
+## Linking the site's tools
+
+- Vijay has run the tools at work. Do not describe any tool as untested, "not run on a server" or "not yet tested on a live server", in posts, guides or tool pages.
+- Do not label the site's tools "preview" (Vijay dropped the label on 2026-12-10). A link may suggest trying a tool on a non-production instance first. Nothing more.
+- Do not put placeholder rows in a tool page's "What you get back" table. Add sample rows only from a real run that Vijay provides, with server, database and login names replaced by placeholders.
+
 ## Featured, search and comments
 
 - Do not add `featured: true` to new posts. Vijay chooses what is featured on the home page.

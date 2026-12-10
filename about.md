@@ -26,7 +26,7 @@ If you are on the same path, [start here]({{ '/start-here/' | relative_url }}).
 
 - Tutorials and scripts are researched and drafted with the help of AI agents, working from official documentation fetched at the time of writing. I review each one before it is published, and nothing goes live without my approval.
 - Every tutorial names the versions it applies to and links to the documentation it relies on. Every claim in What Changed? links to its source, and forecasts are attributed to whoever made them.
-- Tools marked **Preview** have been checked for structure but not yet run on a live server. The label comes off only after testing, and each tool page keeps a version history.
+- Each tool page keeps a version history. Run any tool on a non-production instance first.
 - Examples use made-up server, database and company names. Nothing here comes from any employer's systems.
 
 ## Corrections

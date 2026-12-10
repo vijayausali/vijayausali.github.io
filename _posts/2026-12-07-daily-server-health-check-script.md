@@ -169,7 +169,7 @@ Running nine queries by hand works for one server and fails for twenty.
 3. Email the rows that are not healthy, and nothing when all is well. A daily "all OK" email trains people to ignore it.
 4. Across many servers, run it from a central server over linked servers or a registered-server group.
 
-The free [sp_Vitals]({{ '/tools/sp-vitals/' | relative_url }}) does this in one call: it runs these checks and about forty more, and returns a prioritized list with the evidence and the fix for each. It is a preview that has not yet been tested on a live server, so try it on a non-production instance first. [sp_JobPulse]({{ '/tools/sp-jobpulse/' | relative_url }}) goes deeper on Agent jobs.
+The free [sp_Vitals]({{ '/tools/sp-vitals/' | relative_url }}) does this in one call: it runs these checks and about forty more, and returns a prioritized list with the evidence and the fix for each. Try it on a non-production instance first. [sp_JobPulse]({{ '/tools/sp-jobpulse/' | relative_url }}) goes deeper on Agent jobs.
 
 ## Checklist
 
