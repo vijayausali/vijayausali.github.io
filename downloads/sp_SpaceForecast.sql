@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    sp_SpaceForecast                                      Version 0.9 (preview)
+    sp_SpaceForecast                                      Version 0.9
     ===========================================================================
     Purpose : Answers "when will each drive fill up, and which databases are
               growing fastest?" with no monitoring tool: it fits a straight

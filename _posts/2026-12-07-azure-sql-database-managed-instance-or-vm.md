@@ -96,7 +96,7 @@ SELECT name, value_in_use FROM sys.configurations
 WHERE name IN (N'clr enabled', N'xp_cmdshell', N'Database Mail XPs', N'Ole Automation Procedures') AND value_in_use = 1;
 ```
 
-Microsoft's migration assessment tooling runs these checks and many more, and reports blockers for each target. Run it before deciding. The free [sp_MigrationReady]({{ '/tools/sp-migrationready/' | relative_url }}) gives a quick first inventory (preview).
+Microsoft's migration assessment tooling runs these checks and many more, and reports blockers for each target. Run it before deciding. The free [sp_MigrationReady]({{ '/tools/sp-migrationready/' | relative_url }}) gives a quick first inventory.
 
 ## What you give up and gain as you go right
 

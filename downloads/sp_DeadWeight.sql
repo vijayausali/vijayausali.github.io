@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    sp_DeadWeight                                         Version 0.5 (preview)
+    sp_DeadWeight                                         Version 0.5
     ===========================================================================
     Purpose : Finds the objects on a SQL Server instance that nothing appears
               to use (databases, tables, indexes, procedures and functions,
@@ -1642,7 +1642,7 @@ GO
 
 /*
     ===========================================================================
-    sp_DeadWeight_Setup                                   Version 0.5 (preview)
+    sp_DeadWeight_Setup                                   Version 0.5
     ===========================================================================
     Purpose : Creates the SQL Server Agent job that emails the sp_DeadWeight
               HTML report on a schedule.
@@ -1767,7 +1767,7 @@ GO
 
 /*
     ===========================================================================
-    sp_DeadWeight_Collect                                 Version 0.5 (preview)
+    sp_DeadWeight_Collect                                 Version 0.5
     ===========================================================================
     Purpose : Saves SQL Server's usage counters to a table, so sp_DeadWeight
               can judge "unused" across restarts. Run it nightly with the job
@@ -1992,7 +1992,7 @@ GO
 
 /*
     ===========================================================================
-    sp_DeadWeight_CollectSetup                            Version 0.5 (preview)
+    sp_DeadWeight_CollectSetup                            Version 0.5
     ===========================================================================
     Purpose : Creates the SQL Server Agent job that runs sp_DeadWeight_Collect
               every night, and runs the first collection straight away.

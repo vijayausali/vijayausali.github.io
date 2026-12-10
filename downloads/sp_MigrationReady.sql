@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    sp_MigrationReady                                     Version 0.9 (preview)
+    sp_MigrationReady                                     Version 0.9
     ===========================================================================
     Purpose : Answers "what do I have to move, and what will break, if I move
               this instance to a new server?" A database restore carries only

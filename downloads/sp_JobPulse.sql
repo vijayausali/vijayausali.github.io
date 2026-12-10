@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    sp_JobPulse                                           Version 0.9 (preview)
+    sp_JobPulse                                           Version 0.9
     ===========================================================================
     Purpose : Shows which SQL Server Agent jobs are failing, flaky, running
               long, slower than usual, disabled, unscheduled or unowned, by

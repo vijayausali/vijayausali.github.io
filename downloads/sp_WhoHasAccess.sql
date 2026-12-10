@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    sp_WhoHasAccess                                       Version 0.9 (preview)
+    sp_WhoHasAccess                                       Version 0.9
     ===========================================================================
     Purpose : Answers "who can do what on this server?" in an audit-ready
               layout: high-privilege logins, weak login settings, orphaned

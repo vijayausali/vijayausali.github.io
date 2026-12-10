@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    sp_SupportClock                                       Version 0.9 (preview)
+    sp_SupportClock                                       Version 0.9
     ===========================================================================
     Purpose : One call that tells you how long this instance's SQL Server
               version and its host operating system have left in Microsoft
@@ -50,7 +50,7 @@
       Verdict (Critical / Warning / Watch / OK / Check) and Action.
 
     Version history
-      0.9  2026-12-09  First preview.
+      0.9  2026-12-09  First release.
     ===========================================================================
 */
 SET ANSI_NULLS ON;

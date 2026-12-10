@@ -166,6 +166,6 @@ A row with `uses_self_credential = 0` and a `remote_name` stores a password for 
 | Quarterly | 4, 6, 7, 8, 10 |
 | After any migration or failover | 2, 3, 5 |
 
-The free [sp_WhoHasAccess]({{ '/tools/sp-whohasaccess/' | relative_url }}) covers checks 2, 3 and 5 in one call, and [sp_Vitals]({{ '/tools/sp-vitals/' | relative_url }}) raises findings for several of the others. Both are previews, so try them on a non-production instance first.
+The free [sp_WhoHasAccess]({{ '/tools/sp-whohasaccess/' | relative_url }}) covers checks 2, 3 and 5 in one call, and [sp_Vitals]({{ '/tools/sp-vitals/' | relative_url }}) raises findings for several of the others. Try both on a non-production instance first.
 
 References: [Securing SQL Server (Microsoft Learn)](https://learn.microsoft.com/en-us/sql/relational-databases/security/securing-sql-server) · [SQL Server security best practices](https://learn.microsoft.com/en-us/sql/relational-databases/security/sql-server-security-best-practices) · [Server configuration options](https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/server-configuration-options-sql-server)

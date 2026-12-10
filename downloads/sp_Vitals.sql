@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    sp_Vitals                                             Version 0.9 (preview)
+    sp_Vitals                                             Version 0.9
     ===========================================================================
     Purpose : One call that takes a SQL Server instance's vital signs and
               returns a prioritized list of findings: what is wrong, the
@@ -42,7 +42,7 @@
       @Help                   1 = print usage and exit
 
     Version history
-      0.9  2026-12-07  First preview: 54 checks across 11 areas.
+      0.9  2026-12-07  First release: 54 checks across 11 areas.
     ===========================================================================
 */
 SET ANSI_NULLS ON;
