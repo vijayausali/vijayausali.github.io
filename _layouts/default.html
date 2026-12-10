@@ -22,6 +22,7 @@
     <a href="{{ '/guides/' | relative_url }}"{% if u contains '/guides/' %} aria-current="page"{% endif %}>Guides</a>
     <a href="{{ '/tutorials/' | relative_url }}"{% if u == '/tutorials/' or page.layout == 'post' and page.series == nil %} aria-current="page"{% endif %}>Tutorials</a>
     <a href="{{ '/news/' | relative_url }}"{% if u == '/news/' or page.series == 'news' %} aria-current="page"{% endif %}>News</a>
+    <a href="{{ '/psos/' | relative_url }}"{% if u contains '/psos/' %} aria-current="page"{% endif %}>PSOS daily</a>
     <a href="{{ '/what-changed/' | relative_url }}"{% if u contains '/what-changed/' %} aria-current="page"{% endif %}>What Changed?</a>
     <a href="{{ '/about/' | relative_url }}"{% if u == '/about/' %} aria-current="page"{% endif %}>About</a>
     <a href="{{ '/subscribe/' | relative_url }}"{% if u == '/subscribe/' %} aria-current="page"{% endif %}>Subscribe</a>

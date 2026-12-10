@@ -132,6 +132,53 @@ tags: [what-changed, ai, security, job-market, ...]
 
 News roundups (daily "Tech today" posts, monthly reviews) go on `/news/` and the home page's "Latest news", not under Tutorials. Add `series: news` to their front matter, with `level: All levels` and `versions: News roundup, <Month D, YYYY>`. Same sourcing rules as What Changed?: every claim links to a page fetched that day, and stories that cannot be checked against a readable source are left out. Do not add them to `start-here.html`.
 
+## PSOS daily (every day)
+
+A daily edition that reads the day's AI news for one question: what it means for a PSOS, a Personalized Strategy Operating System (an AI system that holds a person's or a business's goals and turns them into daily decisions and actions). The section lives at `/psos/`; `psos/what-is-psos.md` explains the idea. Keep it separate from the daily database and cloud "Tech today" news; link to `/news/` when a story belongs there instead.
+
+**File and front matter.** One file per day: `_posts/YYYY-MM-DD-psos-daily-<month>-<d>-<yyyy>.md`, dated the day it is written (Central time). Never backdate or future-date it.
+
+```yaml
+---
+layout: psos
+series: psos
+title: "PSOS daily, <Month D, YYYY>: <the two or three biggest stories>"
+description: "<one sentence naming the day's main stories>"
+permalink: /psos/YYYY-MM-DD/
+level: All levels
+versions: PSOS daily, <Month D, YYYY>
+tags: [psos, ai, ...]
+quick:
+  points:
+    - '...'
+---
+```
+
+The `psos` layout adds the line explaining PSOS at the top and the links to News and What Changed? at the bottom; do not repeat them in the body. The `quick` block follows the normal quick answer rules. If it has a `command`, the same command must appear in a code block in the body.
+
+**Coverage window.** News published since the previous edition, normally the last 24 hours. Older items only when they were disclosed or confirmed in that window, and say when ("said last week").
+
+**Sections, in this order.** Use these exact `##` headings with no numbers, so the anchors are stable (`#today-in-ai`, `#pace`, `#what-to-expect`, `#data-security`, `#psos-angle`, `#models-and-sectors`):
+
+1. One short opening paragraph that gives the day's answer, then at most one `>` **Do this week** line when there is something to act on.
+2. `## Today in AI`: two to four new models, agents or tools. Each item: what shipped, the facts, then **What it changes:** in one sentence.
+3. `## Pace`: a small table (Measure, Then, Now) with real numbers on releases, prices, usage, benchmarks or jobs, then a line on each source's limits (whose data, what it covers).
+4. `## What to expect`: opens with a `>` **Forecast.** block saying none of it has happened yet. Every line is a dated plan, deadline or forecast credited to who said it. Never the site's own prediction presented as fact.
+5. `## Data security`: breaches, new rules and policies, then **Safe ways to give AI your data**: three or four numbered practices drawn from that day's stories. A command (find, T-SQL and so on) only if it was run as written; say which systems it applies to.
+6. `## PSOS angle`: the site's view. Open with "This part is the site's view, not news." Three bullets at most, each tied to a story above. Call out any new opinion in the pull request body.
+7. `## Models and sectors`: a table (Model or tool, What improved, Who gains, Watch out) covering which model got better at what and which sectors gain: healthcare, finance, legal, retail, small business, education, government and so on. Figures come from the vendor or a named evaluator, linked in the row. End with a bold line for any major sector with no checkable news that day, for example "**Retail:** no model news today that could be checked against a readable source."
+8. `## What this means for you`: two or three sentences.
+
+**Rules.**
+
+- If a section has no real news that day, say so in one line. Do not pad.
+- Every claim links to a page fetched that day. Prefer the vendor, regulator or researcher's own page; a news site only when the original cannot be read, and name it. Leave out anything that cannot be checked against a readable source.
+- Company claims are written as claims ("the company says"). Benchmarks name who ran them and what they measured.
+- Do not say which AI product helps write the site. AI models and products are named normally when they are the news.
+- No employer, client or real server names. No stock tips; funding rounds only when they say something about where the market is going.
+- 1,000 to 1,600 words, counting table text. Plain words, short sentences, no emoji.
+- Branch `post/YYYY-MM-DD-psos-daily`, one pull request per edition. The body lists the stories, the sources, what was not confirmed and any new opinions in the PSOS angle. Do not add editions to `start-here.html`, and do not add `featured: true`.
+
 ## Start here page
 
 `start-here.html` groups tutorials into six stages. When a new tutorial is published, add it to the matching stage's "Read" list and remove it from that stage's "Coming soon" line, in the same pull request.

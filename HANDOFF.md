@@ -2,7 +2,7 @@
 
 Read this before doing any work on the site. It gives the current state, the rules, and what is open. `POSTING.md` has the writing rules and `PLAN.md` has the content queue; this file does not repeat them.
 
-Last updated: 2026-12-09, in the quick answers pull request (after #44).
+Last updated: 2026-12-09, in the PSOS daily pull request (after #60).
 
 ## What this is
 
@@ -27,15 +27,16 @@ Last updated: 2026-12-09, in the quick answers pull request (after #44).
 
 | Path | What it holds |
 | --- | --- |
-| `_posts/` | Tutorials, quick fixes, news, weekly issues and big-question explainers (98 files). Every post has a `quick:` block in its front matter |
+| `_posts/` | Tutorials, quick fixes, news, PSOS daily editions, weekly issues and big-question explainers. Every post has a `quick:` block in its front matter |
 | `guides/` | Longer hub pages: availability groups, backup and restore, logins, performance troubleshooting |
 | `tools/` | One page per tool, plus `tools/index.html` |
 | `downloads/` | The `.sql` files the tool pages link to |
 | `start-here.html` | Six-stage learning path. Every new tutorial is added to a stage in the same pull request |
 | `what-changed/` | Weekly "What Changed?" section and its feed |
 | `news/` | News listing ("Tech today" and monthly reviews) |
+| `psos/` | PSOS daily: section index (`psos/index.html`) and the explainer `psos/what-is-psos.md`. Editions are posts with `series: psos`, `layout: psos` and `permalink: /psos/YYYY-MM-DD/`. Format in `POSTING.md` |
 | `search.json`, `assets/search.js`, `search/` | Client-side search. Posts and tool pages are indexed automatically |
-| `_layouts/`, `_includes/`, `assets/site.css` | Templates and the one stylesheet. `_layouts/post.html` draws the Quick answer box from `quick:` and the reading time |
+| `_layouts/`, `_includes/`, `assets/site.css` | Templates and the one stylesheet. `_layouts/post.html` draws the Quick answer box from `quick:` and the reading time. `_layouts/psos.html` wraps a PSOS daily edition (it uses `post.html`) |
 | `assets/quick.js` | Folds numbered steps (only step 1 open, Expand all), builds the "On this page" list, adds copy buttons to code, and opens folded sections when a link points into them. Without JavaScript, post steps stay open and folded tool sections open with a click |
 | `POSTING.md` | Writing rules and formats for every content type |
 | `PLAN.md` | Dated queue of posts. Tick an item in the pull request that publishes it |
@@ -65,6 +66,7 @@ URLs: posts are `/tutorials/YYYY/MM/DD/slug/`. Some older posts carry an explici
 | --- | --- | --- |
 | DBA to Architect daily post | Every day, 7:40 PM | Writes up to two due items from `PLAN.md` and opens a pull request |
 | What Changed? weekly issue | Sundays, 4:43 PM | Researches and opens the Monday issue as a pull request |
+| PSOS daily edition | Daily, time to be set | Not set up yet. Planned to write that day's edition to the `POSTING.md` format and open a pull request |
 
 Neither merges anything. **If a content pull request covering a due plan item is still open at 7:40 PM, the nightly run writes the same item again.** Merge or close before then, or tick the item.
 
@@ -74,7 +76,7 @@ Neither merges anything. **If a content pull request covering a due plan item is
 - A `description:` containing `: ` must be quoted, or the page fails to build.
 - Code containing `{{` or `{%` must be wrapped in `{% raw %}` ... `{% endraw %}`.
 - A tool page's sections live inside `<details class="ref">`. Keep every existing `id` when editing one: `MoreInfo` links in the scripts point at check ids such as `#c202`, and `assets/quick.js` opens the folded section when someone arrives on such a link.
-- Kramdown heading anchors drop leading numbers: `## 12. What changed` becomes `#what-changed`.
+- Heading anchors: an earlier note said Kramdown drops leading numbers (`## 12. What changed` becomes `#what-changed`). A local Jekyll 3.10 build with kramdown-parser-gfm 1.1.0 on 2026-12-09 kept them (`#12-what-changed`), so links written the first way may not land. Check one on the live site before relying on either. PSOS daily editions avoid the question by using unnumbered headings.
 - After a merge, wait for the Pages deploy to finish before checking the live page. A page that looks unstyled right after a deploy is usually a cached copy.
 - Opening pull requests: `gh pr create` has been blocked in some sessions. `gh api repos/vijayausali/vijayausali.github.io/pulls -f title=... -f head=... -f base=main -f body=...` works.
 - The stylesheet and scripts are cache-busted with `?v={{ site.time | date: '%s' }}`; keep that when touching the layout.
@@ -93,6 +95,8 @@ Neither merges anything. **If a content pull request covering a due plan item is
 6. **sp_DeadWeight follow-ups:** redundant indexes are not yet in the HTML report's headline numbers or summary table; the staged script output needs a careful read on a real server before anyone relies on it.
 7. **On hold:** a combined maintenance and health-check kit inspired by Ola Hallengren's Maintenance Solution and sp_Blitz. Vijay asked to plan it properly later. Do not start it unprompted.
 8. **Commit attribution.** Whether commits and pull request bodies should carry an AI co-author line has been raised with Vijay and not answered. Ask before changing the current practice.
+
+9. **PSOS daily** (added 2026-12-09). A new daily section for Vijay's PSOS idea (Personalized Strategy Operating System). The first edition is dated 2026-12-09. The daily scheduled run has not been set up yet; it should follow the PSOS section of `POSTING.md`. Editions are listed on `/psos/`, in search as "PSOS daily", and in the site feed. They are not on the home page; adding them there is Vijay's call.
 
 ## Known weak spots in the content
 

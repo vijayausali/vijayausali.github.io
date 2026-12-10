@@ -1,0 +1,35 @@
+---
+layout: default
+title: PSOS daily
+permalink: /psos/
+description: "PSOS daily: the day in AI for a Personalized Strategy Operating System. New models and tools, how fast things are moving, what to expect, data security, and which sectors gain."
+---
+<h1>PSOS daily</h1>
+<p class="lead">The day in AI, read for one question: what does it mean for a personal or business operating system that holds your goals and turns them into daily decisions? A new edition every day, every claim linked to its source. Start with <a href="{{ '/psos/what-is-psos/' | relative_url }}">what PSOS is</a>.</p>
+{% assign editions = site.posts | where: "series", "psos" %}
+{% assign latest = editions | first %}
+{% if latest %}
+<h2>Today</h2>
+<ul class="cards featured">
+  <li class="t-ai"><span class="tag">{{ latest.versions }}</span><a href="{{ latest.url | relative_url }}">{{ latest.title }}</a><p>{{ latest.description }}</p></li>
+</ul>
+<h2>All editions</h2>
+<ul class="list">
+{% for post in editions %}
+  <li class="t-ai"><span class="chip">PSOS daily</span><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }} · {{ post.description }}</p></li>
+{% endfor %}
+</ul>
+{% else %}
+<p>No editions yet.</p>
+{% endif %}
+<h2>What is in every edition</h2>
+<ol>
+  <li><b>Today in AI:</b> new models, agents and tools, and what each one changes.</li>
+  <li><b>Pace:</b> how fast things are moving, in numbers: releases, prices, usage and benchmarks.</li>
+  <li><b>What to expect:</b> the next few months, always marked as a forecast and credited to whoever made it.</li>
+  <li><b>Data security:</b> breaches, new rules, and safe ways to give AI your data.</li>
+  <li><b>PSOS angle:</b> what the day's news means for a personal or business operating system. This part is the site's view.</li>
+  <li><b>Models and sectors:</b> which model got better at what, and which fields gain, such as healthcare, finance, legal, retail and small business.</li>
+</ol>
+<p>If a part has no real news that day, the edition says so instead of filling space. For database and cloud news, see <a href="{{ '/news/' | relative_url }}">News</a>. For the weekly brief with the job market, see <a href="{{ '/what-changed/' | relative_url }}">What Changed?</a>.</p>
+{% include subscribe.html %}
