@@ -5,6 +5,27 @@ description: A set of T-SQL and PostgreSQL queries that list every connection, c
 level: Intermediate
 versions: SQL Server 2016 and later; PostgreSQL (pg_stat_ssl, checked against the PostgreSQL 19 docs)
 tags: [security, encryption, post-quantum, sql-server, postgresql]
+quick:
+  points:
+    - 'Data encrypted with AES is in reasonable shape. The weak point is the RSA certificate or key that wraps the AES key, and the public-key handshake on the wire.'
+    - 'Certificates and asymmetric keys are where RSA lives. Run this in `master` and in each user database.'
+  command: |
+    SELECT DB_NAME() AS database_name, name, subject, key_length,
+           pvt_key_encryption_type_desc, start_date, expiry_date,
+           pvt_key_last_backup_date
+    FROM sys.certificates;
+  lang: sql
+  then:
+    - 'A NULL `pvt_key_last_backup_date` means the private key has never been exported. Fix that before you change anything.'
+    - 'Do not rotate or drop a TDE or backup certificate until its private key is backed up and you have tested a restore on another server.'
+    - 'Re-run the inventory queries every quarter and after every new database goes live.'
+  links:
+    - text: 'Check which connections are encrypted'
+      to: '#check-which-connections-are-encrypted'
+    - text: 'Check Transparent Data Encryption'
+      to: '#check-transparent-data-encryption'
+    - text: 'Inventory template'
+      to: '#inventory-template'
 ---
 
 On December 2, 2026 the NSA told owners of national security systems to "immediately accelerate the transition to post-quantum cryptography", and its first recommended action is to inventory cryptographic dependencies. Most DBAs cannot answer a simple question: where does my database use encryption, with which algorithm, and what protects the keys? This tutorial gives you queries that answer it for SQL Server (with one check for PostgreSQL) and a table to record the results.

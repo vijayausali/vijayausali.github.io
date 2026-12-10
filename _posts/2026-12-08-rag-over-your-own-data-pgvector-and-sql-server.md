@@ -7,6 +7,33 @@ description: How to design a chunk table, store and search embeddings in Postgre
 level: Intermediate
 versions: PostgreSQL 13 or later with pgvector 0.8.0 or later; SQL Server 2025 (17.x)
 tags: [ai, rag, vector-search, postgresql, sql-server]
+quick:
+  points:
+    - 'RAG finds the stored rows whose embeddings are nearest to the question and pastes them into the prompt. The model never queries your database; your application does.'
+    - 'Retrieve with filters: limit to the user''s tenant and to documents the user may read, then order by distance and take the top few.'
+  command: |
+    SET hnsw.iterative_scan = strict_order;   -- pgvector 0.8.0 and later
+
+    SELECT c.chunk_id, c.document_id, c.content,
+           c.embedding <=> '[0.88,0.12,0.07]' AS distance
+    FROM doc_chunks AS c
+    WHERE c.tenant_id = 42
+      AND EXISTS (SELECT 1 FROM document_access AS a
+                  WHERE a.document_id = c.document_id
+                    AND a.user_name = 'user_1001')
+    ORDER BY c.embedding <=> '[0.88,0.12,0.07]'
+    LIMIT 5;
+  lang: sql
+  then:
+    - 'When a document changes, replace its chunks with NULL embeddings in the same transaction and let a background worker fill them in.'
+    - 'Whatever retrieval returns, the model can repeat. Filter in the database under the user''s identity, and enforce the tenant rule with row-level security.'
+  links:
+    - text: 'Retrieve with filters'
+      to: '#retrieve-with-filters'
+    - text: 'Keep embeddings fresh'
+      to: '#keep-embeddings-fresh'
+    - text: 'Make the database enforce who sees what'
+      to: '#make-the-database-enforce-who-sees-what'
 ---
 
 A team wants an assistant that answers from your own documents. The pattern is retrieval-augmented generation (RAG), and the hard parts are database work: storing the text, finding the nearest rows, keeping them current, and controlling who sees them. By the end you will have the same retrieval layer built in PostgreSQL with pgvector and in SQL Server 2025, with permission filters in the query and tenant isolation enforced by row-level security.

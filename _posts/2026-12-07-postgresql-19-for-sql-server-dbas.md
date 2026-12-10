@@ -7,6 +7,27 @@ description: Two PostgreSQL 19 features map directly onto things SQL Server DBAs
 level: Intermediate
 versions: PostgreSQL 19; compared with SQL Server 2016 and later
 tags: [postgresql, postgresql-19, maintenance, query-tuning, sql-server]
+quick:
+  points:
+    - '`REPACK` is the online table rebuild. It replaces both `VACUUM FULL` and `CLUSTER`, and `REPACK (CONCURRENTLY)` lets reads and writes continue.'
+    - '`pg_plan_advice` is the answer to plan forcing, and `pg_stash_advice` applies stored advice automatically to matching queries.'
+    - 'Measure before you repack. This lists the tables with the most dead rows.'
+  command: |
+    SELECT relname, n_live_tup, n_dead_tup,
+           pg_size_pretty(pg_total_relation_size(relid)) AS total_size,
+           last_autovacuum
+    FROM pg_stat_user_tables
+    ORDER BY n_dead_tup DESC
+    LIMIT 20;
+  lang: sql
+  then:
+    - '`REPACK` is not MVCC-safe. A transaction with an older snapshot, such as a `pg_dump` in progress, can see the table as empty. Schedule it as maintenance.'
+    - 'Use plan advice as a tourniquet. There is no built-in plan history, so keep your own record of good plans before trouble starts.'
+  links:
+    - text: 'REPACK caveats in production'
+      to: '#caveats-that-matter-in-production'
+    - text: 'How it differs from Query Store'
+      to: '#how-it-differs-from-query-store'
 ---
 
 PostgreSQL 19 was released on November 19, 2026. Two of its headline features close gaps that SQL Server DBAs notice in their first week with PostgreSQL: there was no built-in way to rebuild a table online, and no supported way to pin a query plan. If you know `ALTER INDEX ... REBUILD WITH (ONLINE = ON)` and Query Store plan forcing, you already understand what these are for.

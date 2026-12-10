@@ -5,6 +5,28 @@ description: How Oracle's instance, container database, pluggable databases, sch
 level: Beginner
 versions: Oracle AI Database 26ai
 tags: [oracle, sql-server, databases, career]
+quick:
+  points:
+    - 'A SQL Server user database maps to an Oracle pluggable database (PDB). The instance with its system databases maps to the container database (CDB) and its root.'
+    - 'In Oracle a user owns a schema with the same name, and unquoted names are treated as uppercase.'
+    - 'Start by finding out which database and container you are in, and which containers exist.'
+  command: |
+    SELECT name, cdb, log_mode, open_mode FROM v$database;
+
+    SELECT SYS_CONTEXT('USERENV', 'CON_NAME') AS current_container FROM dual;
+
+    SELECT con_id, name, open_mode FROM v$containers ORDER BY con_id;
+  lang: sql
+  then:
+    - 'Check `log_mode` first. In `NOARCHIVELOG` mode, everything since the last whole backup is lost after a media failure.'
+    - 'Back up from the root with RMAN `BACKUP DATABASE PLUS ARCHIVELOG`. A PDB-only backup skips archived logs, so it is not a complete recovery set.'
+  links:
+    - text: 'Redo, undo and archivelog mode'
+      to: '#redo-undo-and-archivelog-mode'
+    - text: 'Back up with RMAN'
+      to: '#back-up-with-rman'
+    - text: 'Summary: SQL Server to Oracle'
+      to: '#summary-sql-server-to-oracle'
 ---
 
 An Oracle database lands on your desk: a purchased application, a merger, or a team that has left. Most of what you know still applies, but the words mean different things. By the end you will be able to connect, find your way around, check that backups are possible, take one with RMAN, read a plan and refresh statistics.

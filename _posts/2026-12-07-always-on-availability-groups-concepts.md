@@ -9,6 +9,28 @@ description: How availability groups move data, what synchronous and asynchronou
 level: Intermediate
 versions: SQL Server 2016 and later (limits noted per version)
 tags: [high-availability, availability-groups, always-on, disaster-recovery]
+quick:
+  points:
+    - 'An availability group keeps copies of a set of databases on other instances, and one copy takes over when the primary fails.'
+    - 'Synchronous commit means no data loss while the secondary is SYNCHRONIZED. For an asynchronous replica, SYNCHRONIZING is the normal, healthy state.'
+    - 'Run this daily check. Healthy means every replica CONNECTED and every synchronous replica HEALTHY.'
+  command: |
+    SELECT ag.name AS ag_name, ar.replica_server_name, ars.role_desc,
+           ar.availability_mode_desc, ar.failover_mode_desc,
+           ars.connected_state_desc, ars.operational_state_desc,
+           ars.synchronization_health_desc, ars.last_connect_error_description
+    FROM sys.availability_groups AS ag
+    JOIN sys.availability_replicas AS ar ON ar.group_id = ag.group_id
+    LEFT JOIN sys.dm_hadr_availability_replica_states AS ars ON ars.replica_id = ar.replica_id
+    ORDER BY ag.name, ars.role_desc, ar.replica_server_name;
+  lang: sql
+  then:
+    - 'Logins, Agent jobs, linked servers and server settings are not copied. Keep them in step yourself, or use a contained availability group on SQL Server 2022 and later.'
+  links:
+    - text: 'Failover: three kinds'
+      to: '#failover-three-kinds'
+    - text: 'What an availability group does not copy'
+      to: '#what-an-availability-group-does-not-copy'
 ---
 
 An availability group (AG) keeps copies of a set of databases on other SQL Server instances and lets one of those copies take over when the primary fails. Almost every AG problem traces back to one of five ideas: how the log moves, what the commit mode promises, who decides to fail over, how clients find the primary, and what is *not* copied. This tutorial covers each, with the T-SQL to see it on your own servers. The companion post, [Troubleshooting Always On availability groups]({{ '/tutorials/2026/12/07/troubleshooting-always-on-availability-groups/' | relative_url }}), covers what to do when it goes wrong.

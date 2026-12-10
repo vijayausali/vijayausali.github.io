@@ -7,6 +7,22 @@ description: What a SQL Server DBA needs to know to look after MySQL. How the tw
 level: Beginner
 versions: MySQL 8.0 and 8.4 LTS
 tags: [mysql, innodb, replication, backup, sql-server-dba]
+quick:
+  points:
+    - 'MySQL is a relational database and most of what you know applies. InnoDB is the default engine, and the primary key is always the clustered index.'
+    - 'MySQL 8.0 reached end of support in April 2026. Run an LTS release such as 8.4 in production, and check the version first.'
+  command: |
+    SELECT VERSION();
+  lang: sql
+  then:
+    - '`innodb_buffer_pool_size` is the biggest lever. The default is far too small for production.'
+    - '`''app_user''@''10.0.%''` and `''app_user''@''localhost''` are different accounts. The host part is part of the identity.'
+    - 'DDL commits implicitly and cannot be rolled back, and `utf8` is not full UTF-8. Use `utf8mb4`.'
+  links:
+    - text: 'Differences that cause real mistakes'
+      to: '#differences-that-cause-real-mistakes'
+    - text: 'First day on an unfamiliar MySQL server'
+      to: '#first-day-on-an-unfamiliar-mysql-server'
 ---
 
 Sooner or later a MySQL server turns up: inside a purchased application, behind a website, or inherited from another team. It is a relational database and most of what you know applies. This is the short version of what is different.

@@ -5,6 +5,31 @@ description: What Cloud SQL, AlloyDB and Spanner are, which engines and versions
 level: Intermediate
 versions: "Cloud SQL, AlloyDB for PostgreSQL, Spanner (December 2026)"
 tags: [cloud, gcp, cloud-sql, postgresql, sql-server, spanner]
+quick:
+  points:
+    - 'Cloud SQL runs MySQL, PostgreSQL and SQL Server. AlloyDB is a PostgreSQL-compatible engine. Spanner gives relational transactions with horizontal scale.'
+    - 'A regional instance keeps a standby in another zone with the same IP. Read replicas are not automatic failover targets.'
+    - 'Create a regional instance and ask for point-in-time recovery yourself, because gcloud does not enable it for Enterprise.'
+  command: |
+    gcloud sql instances create sales-pg-01 \
+      --database-version=POSTGRES_18 \
+      --edition=enterprise \
+      --cpu=2 \
+      --memory=7680MB \
+      --region=us-central1 \
+      --availability-type=regional \
+      --backup-start-time=02:00 \
+      --enable-point-in-time-recovery \
+      --retained-transaction-log-days=7
+  lang: bash
+  then:
+    - 'Always state `--edition`. For PostgreSQL 16 and later, Enterprise Plus is the default edition.'
+    - 'A point-in-time recovery always creates a new instance. You cannot recover in place or recover a single database.'
+  links:
+    - text: 'Backups and point-in-time recovery'
+      to: '#backups-and-point-in-time-recovery'
+    - text: 'How to choose'
+      to: '#how-to-choose'
 ---
 
 Google Cloud has three relational services a DBA should know: Cloud SQL, AlloyDB for PostgreSQL and Spanner. By the end of this post you will know what each one is for, how Cloud SQL handles high availability and recovery, and you will have created a highly available PostgreSQL instance and a database from the command line.

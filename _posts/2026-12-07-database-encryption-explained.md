@@ -5,6 +5,26 @@ description: What each layer of SQL Server encryption protects and what it does 
 level: Intermediate
 versions: SQL Server 2016 and later (edition notes inside)
 tags: [security, encryption, tde, tls, always-encrypted, post-quantum]
+quick:
+  points:
+    - 'Encryption protects data in three places: TLS on the network, TDE and backup encryption on disk, and Always Encrypted from the people who run the server.'
+    - 'TDE and TLS are invisible to anyone with a valid login. Only column-level encryption hides data from administrators.'
+    - 'Lose the certificate and you lose the database. Check that every certificate''s private key is backed up.'
+  command: |
+    SELECT name, subject, expiry_date, pvt_key_last_backup_date
+    FROM master.sys.certificates
+    ORDER BY expiry_date;
+  lang: sql
+  then:
+    - 'A `NULL` in `pvt_key_last_backup_date` for a certificate that protects TDE or backups is the most dangerous finding.'
+    - 'Most production systems should have TLS and TDE as standard, and Always Encrypted for the few columns that would make the news.'
+  links:
+    - text: 'Which layer do I need?'
+      to: '#which-layer-do-i-need'
+    - text: 'At rest: Transparent Data Encryption'
+      to: '#at-rest-transparent-data-encryption'
+    - text: 'Key management'
+      to: '#key-management'
 ---
 
 "Is the database encrypted?" has no single answer, because encryption protects data in three different places: on disk, on the network, and from the people who run the server. Each needs a different feature, and each leaves gaps the others fill.

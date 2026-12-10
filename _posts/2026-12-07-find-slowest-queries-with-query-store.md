@@ -7,6 +7,35 @@ description: Turn on Query Store, query its views for the most expensive stateme
 level: Intermediate
 versions: SQL Server 2016 and later, Azure SQL Database, Azure SQL Managed Instance
 tags: [performance, query-store, tuning]
+quick:
+  points:
+    - 'Query Store records each query''s plans and runtime statistics inside the database, so you can find slow queries without having watched at the time.'
+    - 'Turn it on per database first, with `WAIT_STATS_CAPTURE_MODE = ON`.'
+    - 'Then rank queries by total duration (average times executions) over the last day.'
+  command: |
+    SELECT TOP (20)
+           q.query_id,
+           qt.query_sql_text,
+           SUM(rs.count_executions) AS executions,
+           SUM(rs.avg_duration * rs.count_executions) / 1000.0 AS total_duration_ms,
+           SUM(rs.avg_cpu_time * rs.count_executions) / 1000.0 AS total_cpu_ms,
+           SUM(rs.avg_logical_io_reads * rs.count_executions) AS total_logical_reads
+    FROM sys.query_store_query_text AS qt
+    JOIN sys.query_store_query AS q ON q.query_text_id = qt.query_text_id
+    JOIN sys.query_store_plan AS p ON p.query_id = q.query_id
+    JOIN sys.query_store_runtime_stats AS rs ON rs.plan_id = p.plan_id
+    WHERE rs.last_execution_time > DATEADD(DAY, -1, SYSUTCDATETIME())
+    GROUP BY q.query_id, qt.query_sql_text
+    ORDER BY total_duration_ms DESC;
+  lang: sql
+  then:
+    - 'A query with several plans, one much slower, is a plan regression. Force the good plan with `sp_query_store_force_plan`, then fix the cause.'
+    - 'If `actual_state_desc` reads `READ_ONLY`, the store is full and has stopped collecting.'
+  links:
+    - text: 'Find plan regressions'
+      to: '#find-queries-whose-plan-changed-for-the-worse'
+    - text: 'Force the good plan'
+      to: '#force-the-good-plan-then-fix-the-cause'
 ---
 
 "The application is slow" is not something you can fix. "This statement got four times slower after Tuesday's plan change" is. Query Store records the history of each query's plans and runtime statistics inside the database, so you can answer that question without having been watching at the time.

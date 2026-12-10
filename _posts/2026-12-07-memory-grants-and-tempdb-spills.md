@@ -7,6 +7,29 @@ description: Why a query asks for memory before it runs, what happens when the e
 level: Advanced
 versions: SQL Server 2016 and later
 tags: [performance, memory-grants, tempdb, spills, query-tuning, sql-server]
+quick:
+  points:
+    - 'A query that sorts or hashes reserves memory before it runs. Too low an estimate spills to tempdb. Too high makes other queries wait on `RESOURCE_SEMAPHORE`.'
+    - 'Run this to see grants now. A NULL `granted_memory_kb` means the query is waiting for memory.'
+  command: |
+    SELECT mg.session_id, mg.requested_memory_kb / 1024 AS requested_mb,
+           mg.granted_memory_kb / 1024 AS granted_mb,
+           mg.max_used_memory_kb / 1024 AS max_used_mb,
+           mg.ideal_memory_kb / 1024 AS ideal_mb,
+           mg.wait_time_ms, mg.dop, t.text
+    FROM sys.dm_exec_query_memory_grants AS mg
+    CROSS APPLY sys.dm_exec_sql_text(mg.sql_handle) AS t
+    ORDER BY mg.requested_memory_kb DESC;
+  lang: sql
+  then:
+    - '`max_used_mb` far below `granted_mb` means the grant is oversized.'
+    - 'Fix the estimate first: update statistics, rewrite non-sargable predicates, check for implicit conversions. Grant hints are a last resort.'
+    - 'Do not add memory first. An oversized grant on a bigger server is still oversized.'
+  links:
+    - text: 'Fixes, in order of preference'
+      to: '#fixes-in-order-of-preference'
+    - text: 'Why estimates go wrong'
+      to: '#why-estimates-go-wrong'
 ---
 
 Before a query that sorts or hashes starts running, SQL Server reserves memory for it: a **memory grant**. The size comes from the optimizer's row estimates. When the estimate is wrong, one of two things happens, and both hurt:

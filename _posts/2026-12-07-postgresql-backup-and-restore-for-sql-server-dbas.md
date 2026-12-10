@@ -5,6 +5,26 @@ description: PostgreSQL has no BACKUP DATABASE command. The two kinds of backup 
 level: Intermediate
 versions: PostgreSQL 14 through 18
 tags: [postgresql, backup, restore, point-in-time-recovery, sql-server-dba]
+quick:
+  points:
+    - 'PostgreSQL has no `BACKUP DATABASE` command. Physical backups use `pg_basebackup` plus WAL archiving; logical backups use `pg_dump`.'
+    - 'Physical backup and recovery are per cluster, not per database. To recover one database to a point in time, restore the cluster elsewhere and copy it out.'
+    - 'Check that WAL archiving is working. If it fails, WAL files pile up in `pg_wal` until the disk fills and the server stops.'
+  command: |
+    SELECT archived_count, last_archived_wal, last_archived_time,
+           failed_count, last_failed_wal, last_failed_time
+    FROM pg_stat_archiver;
+  lang: sql
+  then:
+    - 'Dump the roles with `pg_dumpall --globals-only`. Forgetting it is the classic mistake: the restore fails or loses ownership.'
+    - 'In production use a backup tool such as pgBackRest, Barman or WAL-G, and restore a backup to a test server on a schedule.'
+  links:
+    - text: 'WAL archiving'
+      to: '#wal-archiving-the-log-backups'
+    - text: 'Point-in-time recovery'
+      to: '#point-in-time-recovery'
+    - text: 'Logical backups with pg_dump'
+      to: '#logical-backups-pgdump'
 ---
 
 A SQL Server DBA's first PostgreSQL surprise is that there is no `BACKUP DATABASE` statement. Backups are taken by command-line tools outside the database, and there are two unrelated kinds. Once you see how they map to full backups and log backups, the rest is familiar.

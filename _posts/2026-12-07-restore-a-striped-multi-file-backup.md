@@ -7,6 +7,31 @@ description: Why large databases are backed up to several files at once, how to 
 level: Intermediate
 versions: SQL Server 2016 and later
 tags: [backup, restore, large-databases]
+quick:
+  points:
+    - 'Every file of a striped backup is needed to restore. A restore that lists only some of the stripes fails.'
+    - 'With no backup history, run `RESTORE LABELONLY` on one file. `FamilyCount` tells you how many files you need.'
+    - 'On the server that took the backup, this lists every stripe of the latest full backup.'
+  command: |
+    SELECT b.database_name, b.backup_finish_date,
+           mf.family_sequence_number, mf.physical_device_name
+    FROM msdb.dbo.backupset AS b
+    JOIN msdb.dbo.backupmediafamily AS mf ON mf.media_set_id = b.media_set_id
+    WHERE b.database_name = N'SalesDb'
+      AND b.type = 'D'
+      AND b.backup_set_id = (SELECT MAX(backup_set_id) FROM msdb.dbo.backupset
+                             WHERE database_name = N'SalesDb' AND type = 'D')
+    ORDER BY mf.family_sequence_number;
+  lang: sql
+  then:
+    - 'List every stripe in the `FROM` clause of `RESTORE DATABASE`. Use `NORECOVERY` instead of `RECOVERY` if differential or log backups follow.'
+  links:
+    - text: 'Restore with every stripe listed'
+      to: '#restore-with-every-stripe-listed'
+    - text: 'No history? Read the backup file itself'
+      to: '#no-history-read-the-backup-file-itself'
+    - text: 'Common errors'
+      to: '#common-errors'
 ---
 
 Large databases are often backed up to several files at the same time, for example `SalesDb_FULL_1_of_4.bak` through `SalesDb_FULL_4_of_4.bak`. Writing to several files in parallel shortens the backup. The catch: **every file is needed to restore**, and a restore that lists only some of them fails. This tutorial shows how to find all the stripes and restore them together.

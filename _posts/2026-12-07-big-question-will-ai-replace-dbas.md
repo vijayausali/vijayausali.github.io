@@ -8,6 +8,18 @@ series: big-questions
 level: "Big question"
 versions: "Written December 7, 2026"
 tags: [big-questions, ai, career, dba]
+quick:
+  points:
+    - 'No, not as a role. AI and managed cloud services are taking over the routine half: patching, backups, basic tuning and first-line alerts.'
+    - 'In a benchmark of live database faults, the best AI agent fixed 17.9% safely. A human DBA fixed 93.4%.'
+    - 'Knowing what is wrong is the easy part. Fixing it without causing new damage is the hard part.'
+    - 'The risk sits with jobs where most of the week is repeatable tasks on one platform, with no part in design or decisions.'
+    - 'List your week, own recovery and safety, and move toward design.'
+  links:
+    - text: 'What is being automated'
+      to: '#what-is-being-automated'
+    - text: 'What this means for you'
+      to: '#what-this-means-for-you'
 ---
 
 > **Short answer:** no, not as a role. AI and managed cloud services are taking over the routine half of the job: patching, backups, basic tuning and first-line alerts. The half that involves judgment under risk (recovering a broken system safely, deciding who and what may touch data, choosing a design) is where AI currently performs worst and where the job is heading.

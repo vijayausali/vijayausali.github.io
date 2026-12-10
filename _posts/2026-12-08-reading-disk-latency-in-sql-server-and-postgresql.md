@@ -7,6 +7,35 @@ description: Measure read and write latency per file in SQL Server and per I/O t
 level: Intermediate
 versions: SQL Server 2016 and later, PostgreSQL 16 to 19
 tags: [storage, performance, sql-server, postgresql, monitoring, troubleshooting]
+quick:
+  points:
+    - 'Both engines record how long they waited for every read and write. Turn that into milliseconds per read and per write before you blame the storage.'
+    - 'In SQL Server, average latency is stall time divided by operation count, per file, from `sys.dm_io_virtual_file_stats`.'
+  command: |
+    SELECT DB_NAME(vfs.database_id) AS database_name,
+           mf.type_desc,
+           mf.physical_name,
+           vfs.num_of_reads,
+           vfs.num_of_writes,
+           CAST(1.0 * vfs.io_stall_read_ms  / NULLIF(vfs.num_of_reads, 0)  AS decimal(10,2)) AS avg_read_ms,
+           CAST(1.0 * vfs.io_stall_write_ms / NULLIF(vfs.num_of_writes, 0) AS decimal(10,2)) AS avg_write_ms
+    FROM sys.dm_io_virtual_file_stats(NULL, NULL) AS vfs
+    JOIN sys.master_files AS mf
+      ON mf.database_id = vfs.database_id
+     AND mf.file_id = vfs.file_id
+    ORDER BY avg_read_ms DESC;
+  lang: sql
+  then:
+    - 'Totals since startup dilute one bad hour. Take two snapshots over the slow window and subtract.'
+    - 'In PostgreSQL, turn on `track_io_timing` first, then measure `pg_stat_io` from a fresh snapshot.'
+    - 'Confirm the same window from the operating system with `Avg. Disk sec/Read` or `iostat -x` before you call the storage team.'
+  links:
+    - text: 'Measure a window: two snapshots and a diff'
+      to: '#measure-a-window-two-snapshots-and-a-diff'
+    - text: 'Read pg_stat_io'
+      to: '#read-pgstatio'
+    - text: 'Confirm from the operating system'
+      to: '#confirm-from-the-operating-system'
 ---
 
 "The database is slow, so it must be the storage" is a common claim and a rarely measured one. Both engines record how long they waited for every read and write. By the end of this post you will turn those counters into milliseconds per read and per write for a window you choose, and check the same window from the operating system. That gives you a number to bring to the storage team, not a feeling.

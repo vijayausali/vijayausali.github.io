@@ -5,6 +5,25 @@ description: Rebuild a typical SQL Server load procedure as dbt models with sour
 level: Intermediate
 versions: dbt v1 (dbt Core 1.12) with dbt-sqlserver 1.12, Python 3.11 or later, SQL Server 2017 to 2025 (December 2026)
 tags: [data-engineering, dbt, etl, sql, analytics]
+quick:
+  points:
+    - 'dbt keeps your SQL and adds structure: each load step becomes a `SELECT` in its own file, dependencies are declared, tests live in YAML, and documentation is generated.'
+    - 'For SQL Server, use dbt v1 (dbt Core) with the community `dbt-sqlserver` adapter on the same minor version, installed in a virtual environment.'
+  command: |
+    python3 -m venv dbt-env
+    source dbt-env/bin/activate
+    python -m pip install --upgrade pip wheel setuptools
+    python -m pip install "dbt-core~=1.12.0" "dbt-sqlserver~=1.12.0"
+    dbt --version
+  lang: bash
+  then:
+    - 'Turn the `MERGE` into an incremental model with a `unique_key`, and the `IF EXISTS ... THROW` checks into `unique`, `not_null` and `relationships` tests.'
+    - 'dbt owns the objects it builds. Give it its own schema, because anything added by hand, such as an index, is lost on rebuild.'
+  links:
+    - text: 'Write the incremental fact model'
+      to: '#write-the-incremental-fact-model'
+    - text: 'Replace the IF EXISTS checks with tests'
+      to: '#replace-the-if-exists-checks-with-tests'
 ---
 
 Most SQL Server shops have a stored procedure like `etl.load_fact_orders`: truncate a staging table, clean and insert, check for duplicates, `MERGE` into a fact table, scheduled by an Agent job. It works, but nobody can see its dependencies, its checks live in `IF EXISTS` blocks, and testing it means running it. dbt keeps the SQL and adds the structure: each step becomes a `SELECT` in its own file, dependencies are declared, tests live in YAML, and documentation is generated. By the end of this post you will have the same load as a dbt project with tests.

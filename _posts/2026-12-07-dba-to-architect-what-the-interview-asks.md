@@ -7,6 +7,19 @@ description: Architect interviews test judgment, not recall. The kinds of questi
 level: Intermediate
 versions: Not version-specific
 tags: [career, architect, interview, system-design, architecture]
+quick:
+  points:
+    - 'An architect interview asks how you decide, not what you know. Several answers are defensible, and the reasoning is what gets marked.'
+    - 'The design exercise carries the most weight. Ask before you design, state assumptions with numbers, then propose the simplest design that meets them.'
+    - 'Offer the alternative you rejected and say what would change your answer. Include cost, security and operations.'
+    - 'Prepare five or six stories in this shape: situation, options considered, decision, result, what you would do differently.'
+  links:
+    - text: 'A method for the design exercise'
+      to: '#a-method-for-the-design-exercise'
+    - text: 'What interviewers listen for'
+      to: '#what-interviewers-listen-for'
+    - text: 'Practice questions'
+      to: '#practice-questions'
 ---
 
 A DBA interview asks what you know: how log shipping works, what a deadlock is. An architect interview asks how you decide: given these requirements and this budget, what would you build, what would you give up, and how would you explain it to someone who does not care about databases.

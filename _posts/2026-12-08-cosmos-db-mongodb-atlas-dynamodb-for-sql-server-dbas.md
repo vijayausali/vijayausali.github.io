@@ -5,6 +5,18 @@ description: How Azure Cosmos DB, MongoDB Atlas and Amazon DynamoDB differ on da
 level: Intermediate
 versions: "Cosmos DB, MongoDB Atlas, DynamoDB (December 2026)"
 tags: [nosql, cosmos-db, mongodb, dynamodb, cloud, architecture]
+quick:
+  points:
+    - 'The cloud your application already runs in usually decides it: Cosmos DB for Azure estates, DynamoDB for AWS estates, MongoDB Atlas for MongoDB on any of the three clouds.'
+    - 'Design around the questions the application asks. The key decides where each record lives and which reads are cheap. Store together what is read together.'
+    - 'Choose a key with many distinct values. A bad key gives a hot spot no capacity fixes, and a Cosmos DB partition key cannot be changed in place.'
+    - 'Consistency differs: Cosmos DB has five levels, DynamoDB reads are eventually consistent by default, and MongoDB sets read and write concern per operation.'
+    - 'A DynamoDB restore always creates a new table, and a Cosmos DB account can move to continuous backup but never back.'
+  links:
+    - text: 'Choose the partition, sort or shard key'
+      to: '#choose-the-partition-sort-or-shard-key'
+    - text: 'Summary'
+      to: '#summary'
 ---
 
 Sooner or later a team asks the DBA to "look after the NoSQL one too". Azure Cosmos DB, MongoDB Atlas and Amazon DynamoDB all store JSON-like records without a fixed schema, but they make different promises about keys, consistency, capacity and recovery. By the end of this post you will know the questions to ask, where each service differs from SQL Server, and how to create a first container, table and collection in each.

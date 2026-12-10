@@ -5,6 +5,31 @@ description: Create, query, upsert, time-travel and maintain a Delta table on Da
 level: Beginner
 versions: Databricks with Unity Catalog, Databricks Runtime 16.0 or later or a Databricks SQL warehouse (December 2026)
 tags: [data-engineering, databricks, spark, delta-lake, lakehouse]
+quick:
+  points:
+    - 'On Databricks a table is a set of files in object storage, compute is separate and billed while it runs, and point-in-time restore is a query, not a backup.'
+    - 'Tables are Delta by default and named `catalog.schema.object`. Databricks recommends liquid clustering for all new tables.'
+  command: |
+    CREATE TABLE IF NOT EXISTS demo.sales.orders (
+      order_id     BIGINT NOT NULL,
+      customer_id  BIGINT NOT NULL,
+      order_date   DATE,
+      status       STRING,
+      amount       DECIMAL(18,2)
+    )
+    USING DELTA
+    CLUSTER BY (order_date);
+  lang: sql
+  then:
+    - 'Primary and foreign keys are informational and not enforced. Uniqueness is your pipeline''s job, so de-duplicate merge sources on the key.'
+    - 'Time travel is not a backup. After `VACUUM` you cannot query or restore versions older than the retention period, so run `DRY RUN` first.'
+  links:
+    - text: 'Read the history and time travel'
+      to: '#read-the-history-and-time-travel'
+    - text: 'Reclaim storage with VACUUM'
+      to: '#reclaim-storage-with-vacuum'
+    - text: 'T-SQL habits and their Databricks equivalents'
+      to: '#t-sql-habits-and-their-databricks-equivalents'
 ---
 
 A SQL Server DBA opening Databricks for the first time sees familiar things: `CREATE TABLE`, `SELECT`, `MERGE`. Underneath, almost everything is different. The table is a set of files in object storage, the compute is a separate thing you start and stop, and "restore to a point in time" is a query, not a backup. This post walks through one table, `demo.sales.orders`, from creation to maintenance, and ends with a table that maps each SQL Server habit to its Databricks equivalent.

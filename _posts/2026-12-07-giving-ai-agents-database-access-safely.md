@@ -7,6 +7,25 @@ description: What the Model Context Protocol is, the two ways an agent can reach
 level: Intermediate
 versions: SQL Server 2016 and later; SQL MCP Server in Data API builder 1.7 and later
 tags: [ai-agents, mcp, security, least-privilege, sql-server]
+quick:
+  points:
+    - 'An agent can do whatever its database login can do. Query filtering inside the MCP server is defense in depth, not a replacement for database permissions.'
+    - 'Give each agent its own login and a read-only role on purpose-built views, not tables.'
+    - 'Then confirm from the agent''s side what it can and cannot read.'
+  command: |
+    EXECUTE AS USER = N'agent_support_bot';
+    SELECT * FROM fn_my_permissions(NULL, 'DATABASE');
+    SELECT TOP (1) * FROM Sales.Customers;      -- should fail with a permission error
+    REVERT;
+  lang: sql
+  then:
+    - 'If the agent must write, grant `EXECUTE` on one stored procedure. Do not grant `INSERT` or `UPDATE` on tables.'
+    - 'For production data, prefer defined operations over a raw SQL tool, and audit everything the agent''s login runs.'
+  links:
+    - text: 'A layered setup'
+      to: '#a-layered-setup'
+    - text: 'Prompt injection'
+      to: '#prompt-injection-why-read-only-is-not-the-whole-answer'
 ---
 
 Teams are connecting AI assistants and coding agents to databases, usually through the Model Context Protocol (MCP). The request reaches the DBA as "can the agent have a connection string?" The right answer is neither yes nor no. It is "yes, through these layers", because an agent is an application that writes its own queries, cannot be fully predicted, and can be manipulated by text it reads.

@@ -5,6 +5,29 @@ description: Use usp_GenerateRestoreJobs 1.2 to restore databases on the new ser
 level: Intermediate
 versions: "SQL Server 2017 and later; usp_GenerateRestoreJobs 1.2"
 tags: [sql-server, migration, restore, tools]
+quick:
+  points:
+    - 'Do the slow part early: restore the full backup days before `WITH NORECOVERY`, apply log backups as they arrive, and apply only the last few minutes of log at cutover.'
+    - 'Run the procedure without `@CreateJob` first. The default is 0, so it creates nothing and only reports.'
+  command: |
+    EXECUTE dbo.usp_GenerateRestoreJobs
+    @JobName = N'Migrate_Sales_Seed',
+    @DatabaseList = N'SalesDb OrdersDb',
+    @RestoreTo = 'LATEST',
+    @Recovery = 'NORECOVERY',
+    @DataPath = N'F:\SQLData',
+    @LogPath = N'G:\SQLLogs';
+  lang: sql
+  then:
+    - 'Each database should show `Step added`. A database marked `SKIPPED` gives the reason; fix it before going further.'
+    - 'Generate the cutover job only after the final log backups have finished. A job built earlier misses the final log and the last changes are lost.'
+  links:
+    - text: 'Keep the copies close'
+      to: '#keep-the-copies-close'
+    - text: 'Cut over'
+      to: '#cut-over'
+    - text: 'Plan the rollback'
+      to: '#plan-the-rollback'
 ---
 
 A backup-and-restore migration is simple, but the outage lasts as long as the restore. For a large database that can be hours. The fix is to do the slow part early: restore the full backup days before and leave the database restoring, apply log backups as they arrive, and at cutover apply only the last few minutes of log. This tutorial moves `SalesDb` and `OrdersDb` from `SQLPROD01` to `SQLPROD02` that way, using version 1.2 of the free [Restore Job Generator]({{ '/tools/restore-job-generator/' | relative_url }}). At the end you will have a seed job, a repeatable follow-up job, a cutover runbook and a fallback plan.

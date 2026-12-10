@@ -7,6 +7,32 @@ description: Measure fragmentation and page density, choose between REORGANIZE a
 level: Beginner
 versions: SQL Server 2016 and later, Azure SQL
 tags: [maintenance, indexes, performance]
+quick:
+  points:
+    - 'Reorganize compacts leaf pages in place, is always online and uses fewer resources. Rebuild makes a new copy of the index and rewrites it all.'
+    - 'Microsoft treats reorganize as the preferred method unless there is a specific reason to rebuild.'
+    - 'Measure fragmentation and page density first, on indexes of 1,000 pages or more.'
+  command: |
+    SELECT OBJECT_SCHEMA_NAME(ips.object_id) AS schema_name,
+           OBJECT_NAME(ips.object_id) AS table_name,
+           i.name AS index_name,
+           ips.index_type_desc,
+           ips.page_count,
+           CAST(ips.avg_fragmentation_in_percent AS decimal(5,1)) AS fragmentation_pct,
+           CAST(ips.avg_page_space_used_in_percent AS decimal(5,1)) AS page_density_pct
+    FROM sys.dm_db_index_physical_stats(DB_ID(), NULL, NULL, NULL, 'SAMPLED') AS ips
+    JOIN sys.indexes AS i ON i.object_id = ips.object_id AND i.index_id = ips.index_id
+    WHERE ips.page_count >= 1000
+    ORDER BY ips.page_count DESC;
+  lang: sql
+  then:
+    - 'Choose with evidence, not fixed thresholds. If a workload does not improve after maintenance, do not schedule it.'
+    - 'Rebuilds generate large amounts of log that must reach every availability group or log shipping secondary.'
+  links:
+    - text: 'Choose with evidence'
+      to: '#choose-with-evidence-not-fixed-thresholds'
+    - text: 'Mind the side effects'
+      to: '#mind-the-side-effects'
 ---
 
 Index maintenance is one of the oldest DBA habits, and one of the most often overdone. Rebuilding every index every night generates huge amounts of log, fills availability group queues, and often buys nothing measurable. This tutorial explains what reorganize and rebuild each do, and how to decide which to run, and whether to run either.

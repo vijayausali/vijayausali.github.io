@@ -7,6 +7,29 @@ description: Ten read-only checks that cover most of what goes wrong in real bre
 level: Beginner
 versions: SQL Server 2016 and later
 tags: [security, sql-server, baseline, auditing]
+quick:
+  points:
+    - 'Most breaches come from the basics: an unpatched server, a forgotten login, an open port, or production data copied somewhere less protected. Every check here is read-only.'
+    - 'Start with who is sysadmin. Every name should be a person or service you can identify, and each should need it.'
+  command: |
+    SELECT p.name, p.type_desc, p.is_disabled, p.create_date
+    FROM sys.server_role_members AS m
+    JOIN sys.server_principals AS r ON r.principal_id = m.role_principal_id
+    JOIN sys.server_principals AS p ON p.principal_id = m.member_principal_id
+    WHERE r.name = N'sysadmin'
+    ORDER BY p.name;
+  lang: sql
+  then:
+    - 'Fix blank and name-equals-password SQL logins today. Turn on `CHECK_POLICY` for the rest, and disable or rename `sa`.'
+    - 'Each risky feature set to `1`, such as `xp_cmdshell`, should have a known reason.'
+    - 'Two checks need no query: the database port should not answer from outside your network, and every copy of production data should be listed.'
+  links:
+    - text: 'Weak SQL logins'
+      to: '#weak-sql-logins'
+    - text: 'The two checks no query can do'
+      to: '#the-two-checks-no-query-can-do'
+    - text: 'Turn it into a routine'
+      to: '#turn-it-into-a-routine'
 ---
 
 Most database breaches are not clever. They come from an unpatched server, a login nobody remembered, a port left open, or production data copied somewhere less protected. IBM's 2026 breach study makes the same point about newer systems: among organizations that had an AI-related breach, [92% lacked proper access controls](https://www.kiteworks.com/cybersecurity-risk-management/ibm-2026-breach-report-ai-governance/). The basics still decide the outcome.

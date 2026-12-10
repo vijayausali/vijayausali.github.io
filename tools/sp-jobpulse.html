@@ -7,22 +7,55 @@ description: Which Agent jobs are failing, flaky, running long or slower than us
 <h1>sp_JobPulse</h1>
 <p class="lead"><b>Which Agent jobs need attention?</b> <code>sp_JobPulse</code> compares every SQL Server Agent job with its own recent history and flags the ones that are failing, flaky, running long, slower than usual, disabled, unscheduled or unowned.</p>
 <blockquote><p><b>Preview (version 0.9).</b> This release has not yet been tested across SQL Server versions. Run it on a non-production instance first and report problems.</p></blockquote>
-<p><a class="btn" href="{{ '/downloads/sp_JobPulse.sql' | relative_url }}">Download sp_JobPulse.sql</a></p>
+<section class="run" id="quick-start" aria-labelledby="run-h">
+  <h2 id="run-h">Run it in three steps</h2>
+  <ol>
+    <li><div><p><b>Download</b> the script.</p><p><a class="btn" href="{{ '/downloads/sp_JobPulse.sql' | relative_url }}">Download sp_JobPulse.sql</a></p></div></li>
+    <li><div><p><b>Install</b> it once: run the script in <code>master</code> or your DBA database.</p></div></li>
+    <li><div><p><b>Run</b> it.</p>
+<pre>{% raw %}<code>EXECUTE dbo.sp_JobPulse</code>{% endraw %}</pre></div></li>
+  </ol>
+</section>
 <p>Pure T-SQL and read-only. SQL Server 2016 or later. Read access to msdb; sysadmin recommended.</p>
 
-<h2 id="quick-start">Quick start</h2>
-<pre><code>EXECUTE dbo.sp_JobPulse</code></pre>
-<p>Install it once in <code>master</code> or your DBA database by running the script.</p>
+<h2 id="output">What you get back</h2>
+<p>The first result set has one row per job, worst first. These are its columns:</p>
+<table><thead><tr><th>Priority</th><th>Flags</th><th>JobName</th><th>Enabled</th><th>Category</th><th>Owner</th><th>LastOutcome</th><th>LastRun</th><th>LastDurationSeconds</th><th>AvgDurationSeconds</th><th>RunsInWindow</th><th>FailuresInWindow</th><th>RunningSince</th><th>RunningForSeconds</th></tr></thead><tbody>
+<tr><td class="ph" colspan="14">A real first run goes here. The tool has not been run on a server yet, so there is no honest sample to show.</td></tr>
+</tbody></table>
+<p>One more result set follows, with the failed steps. <a href="#results">What it returns</a> lists both, and <a href="#reference">Flags</a> explains each flag.</p>
 
-<h2 id="results">What it returns</h2>
+<h2 id="common-runs">Common runs</h2>
+<ul class="recipes">
+  <li><b>Only the jobs with a problem</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_JobPulse
+@OnlyProblems = 1</code>{% endraw %}</pre></li>
+  <li><b>Monday morning: last week only, problems only</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_JobPulse
+@DaysBack = 7,
+@OnlyProblems = 1</code>{% endraw %}</pre></li>
+  <li><b>A longer window and a looser long-run rule</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_JobPulse
+@DaysBack = 30,
+@LongRunFactor = 3</code>{% endraw %}</pre></li>
+  <li><b>A stricter rule for long and slow runs</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_JobPulse
+@LongRunFactor = 1.5</code>{% endraw %}</pre></li>
+</ul>
+<p>All seven are under <a href="#examples">Examples</a>.</p>
+
+<h2>Reference</h2>
+<p>Everything below is folded. Open a section, or follow a link into it.</p>
+<details class="ref" id="results"><summary>What it returns <span>· 2 result sets</span></summary><div>
 <table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
 <tr><td>1. Jobs</td><td>One row per job, worst first: flags, last outcome, last and average duration, runs and failures in the window, and how long it has been running if it is running now.</td></tr>
 <tr><td>2. Failed steps</td><td>Up to 50 failed steps in the window, newest first, with the error message.</td></tr>
 </tbody></table>
+</div></details>
 
 <style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px;margin-top:40px;padding-top:10px;border-top:1px solid var(--line)}.prm p{margin:6px 0}.prm .map{color:var(--muted);font-size:15px}.prm .def{font-size:15px}.prm .def b{color:var(--ink)}.ptable td:first-child{white-space:nowrap}</style>
+<details class="ref"><summary>Parameters (4) <span>· every one is optional</span></summary><div>
 <section id="parameters" class="prm">
-  <h2>Parameters</h2>
   <p>Every parameter is optional, so a call names only what it changes. A value that is out of range is not an error: the default is used instead.</p>
   <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
   <tr><td><a href="#DaysBack">@DaysBack</a></td><td>int</td><td>14</td><td>Days of job history to look at</td></tr>
@@ -64,8 +97,9 @@ description: Which Agent jobs are failing, flaky, running long or slower than us
   <p class="def">The default is <b>0</b>.</p>
   <p class="map">With <code>1</code> the other parameters are ignored and nothing is read from msdb.</p>
 </section>
+</div></details>
 
-<h2 id="reference">Flags</h2>
+<details class="ref" id="reference"><summary>Flags (9) <span>· what each value in the Flags column means</span></summary><div>
 <table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>
 <tr><td>FAILING</td><td>The most recent run failed.</td></tr>
 <tr><td>RUNNING LONG</td><td>Running now for over 5 minutes and longer than the factor times its average.</td></tr>
@@ -77,9 +111,10 @@ description: Which Agent jobs are failing, flaky, running long or slower than us
 <tr><td>NO FAILURE NOTIFICATION</td><td>No email or page is sent when it fails.</td></tr>
 <tr><td>NEVER RUN</td><td>Enabled, with no run in the window.</td></tr>
 </tbody></table>
+</div></details>
 
+<details class="ref"><summary>Examples (7)</summary><div>
 <section id="examples">
-  <h2>Examples</h2>
 
   <h3>A. Every job, worst first</h3>
 <pre>{% raw %}<code>EXECUTE dbo.sp_JobPulse</code>{% endraw %}</pre>
@@ -114,13 +149,16 @@ description: Which Agent jobs are failing, flaky, running long or slower than us
 <pre>{% raw %}<code>EXECUTE dbo.sp_JobPulse
 @Help = 1</code>{% endraw %}</pre>
 </section>
+</div></details>
 
-<h2 id="limits">Limits</h2>
+<details class="ref" id="limits"><summary>Limits</summary><div>
 <p>The comparison is only as deep as the job history msdb keeps. If history is purged aggressively, raise the Agent history limits.</p>
+</div></details>
 
-<h2 id="history">Version history</h2>
+<details class="ref" id="history"><summary>Version history</summary><div>
 <table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
 <tr><td>0.9</td><td>2026-12-07</td><td>First preview.</td></tr>
 </tbody></table>
+</div></details>
 
 {% include comments.html %}

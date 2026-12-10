@@ -7,6 +7,27 @@ description: The difference between a server login and a database user, why a re
 level: Beginner
 versions: SQL Server 2016 and later
 tags: [security, logins, users, migration, sql-server]
+quick:
+  points:
+    - 'A login lets you connect to the server. A user says what you can do in one database. They are linked by SID, not by name.'
+    - 'The user travels with the database and the login does not. On a new server with no login of that SID, the user is orphaned.'
+    - 'Run this in the database to find orphaned users.'
+  command: |
+    SELECT dp.name AS user_name, dp.type_desc, dp.sid
+    FROM sys.database_principals AS dp
+    LEFT JOIN sys.server_principals AS sp ON sp.sid = dp.sid
+    WHERE sp.sid IS NULL
+      AND dp.authentication_type_desc = N'INSTANCE'
+      AND dp.principal_id > 4;
+  lang: sql
+  then:
+    - 'If the login exists, re-map with `ALTER USER app_user WITH LOGIN = app_user`. If not, create it with the user''s SID.'
+    - 'Prevent it by moving logins with their SIDs and password hashes using `sp_help_revlogin`.'
+  links:
+    - text: 'Fix them'
+      to: '#fix-them'
+    - text: 'Prevent them'
+      to: '#prevent-them'
 ---
 
 "Login failed" after a restore or a failover, on an account that exists and has the right password, is nearly always the same problem: an orphaned user. Understanding it takes one idea.

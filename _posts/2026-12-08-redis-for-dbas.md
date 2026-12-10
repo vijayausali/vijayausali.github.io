@@ -5,6 +5,26 @@ description: What Redis is, how the cache-aside pattern and TTLs work, which evi
 level: Beginner
 versions: Redis Open Source 7.0 or later (allkeys-lrm and volatile-lrm need 8.6 or later)
 tags: [redis, nosql, caching, architecture]
+quick:
+  points:
+    - 'Redis is a cache in front of your system of record, not a replacement for it. Memory is the limit, writes can be lost, and replication is asynchronous.'
+    - 'Use cache-aside: read Redis first, load from the database on a miss and set an expiry, and on a write update the database, then delete the key.'
+    - 'Cap memory and choose an eviction policy. Put the same values in `redis.conf` so a restart keeps them.'
+  command: |
+    CONFIG SET maxmemory 100mb
+    CONFIG SET maxmemory-policy allkeys-lru
+    CONFIG GET maxmemory-policy
+  lang: text
+  then:
+    - 'A plain `SET` on an existing key discards its TTL. Pass `EX` again, or use `KEEPTTL`.'
+    - 'If a primary without persistence restarts automatically, it comes back empty and its replicas copy the empty data set. Disable automatic restart.'
+  links:
+    - text: 'Understand persistence: RDB, AOF, or none'
+      to: '#understand-persistence-rdb-aof-or-none'
+    - text: 'Monitor it with built-in commands'
+      to: '#monitor-it-with-built-in-commands'
+    - text: 'When not to use Redis'
+      to: '#when-not-to-use-redis'
 ---
 
 Sooner or later a developer will say "let's put Redis in front of the database", and you will be asked whether it is safe. Redis is fast and simple, but it does not behave like SQL Server or PostgreSQL: memory is the limit, writes can be lost, and replication is asynchronous. By the end you will know the cache-aside pattern, how expiry and eviction work, what persistence really protects, and which commands show whether the cache is healthy.

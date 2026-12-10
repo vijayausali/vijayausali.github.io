@@ -7,6 +7,32 @@ description: Why the same stored procedure is fast one minute and slow the next,
 level: Advanced
 versions: SQL Server 2016 and later; PSP optimization needs SQL Server 2022 or later
 tags: [performance, parameter-sniffing, query-store]
+quick:
+  points:
+    - 'SQL Server builds a plan for the parameter values of the first call and reuses it. With skewed data, a plan good for one value can be terrible for another.'
+    - 'Confirm it in Query Store: one query with several plans of very different average duration.'
+  command: |
+    SELECT q.query_id, p.plan_id,
+           SUM(rs.count_executions) AS executions,
+           AVG(rs.avg_duration) / 1000.0 AS avg_ms,
+           MIN(rs.min_duration) / 1000.0 AS min_ms,
+           MAX(rs.max_duration) / 1000.0 AS max_ms
+    FROM sys.query_store_query AS q
+    JOIN sys.query_store_plan AS p ON p.query_id = q.query_id
+    JOIN sys.query_store_runtime_stats AS rs ON rs.plan_id = p.plan_id
+    WHERE q.object_id = OBJECT_ID(N'dbo.GetCustomerOrders')
+    GROUP BY q.query_id, p.plan_id
+    ORDER BY q.query_id, avg_ms;
+  lang: sql
+  then:
+    - 'Apply a fix to the one statement affected: `OPTION (RECOMPILE)`, `OPTIMIZE FOR`, a forced plan or a Query Store hint.'
+    - 'On SQL Server 2022 and later, PSP optimization caches several plans per query at compatibility level 160 and above.'
+    - 'Do not disable parameter sniffing database-wide or clear the whole plan cache. Both usually make things worse.'
+  links:
+    - text: 'Pick a fix that fits'
+      to: '#pick-a-fix-that-fits'
+    - text: 'Avoid the blunt instruments'
+      to: '#avoid-the-blunt-instruments'
 ---
 
 A stored procedure runs in 50 ms for months, then suddenly takes 40 seconds. Nothing was deployed. Restarting the server or clearing the plan cache "fixes" it, until it happens again. That pattern is usually parameter sniffing.

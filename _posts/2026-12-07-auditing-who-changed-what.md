@@ -7,6 +7,29 @@ description: Set up SQL Server Audit to record logins, permission changes, schem
 level: Intermediate
 versions: SQL Server 2016 SP1 and later
 tags: [security, auditing, compliance, sql-server]
+quick:
+  points:
+    - 'Without an audit set up beforehand, you cannot tell who changed what. SQL Server Audit is built in, light, and takes about fifteen minutes to configure.'
+    - 'Start with a server audit that writes to a protected folder. Everything is created disabled, so switch each piece on.'
+  command: |
+    USE master;
+    CREATE SERVER AUDIT Audit_Security
+    TO FILE (FILEPATH = N'D:\SQLAudit\', MAXSIZE = 256 MB, MAX_ROLLOVER_FILES = 40)
+    WITH (QUEUE_DELAY = 1000, ON_FAILURE = CONTINUE);
+
+    ALTER SERVER AUDIT Audit_Security WITH (STATE = ON);
+  lang: sql
+  then:
+    - 'Add a server specification for logins, roles, permissions and audit changes. Audit data access only on the few tables that warrant it.'
+    - 'An audit records that a row was updated, not the value before. For old values, use temporal tables.'
+    - 'An audit that silently stopped is worse than none. Add the status check to your daily health routine.'
+  links:
+    - text: 'Record server-level changes'
+      to: '#record-server-level-changes'
+    - text: 'Read the audit'
+      to: '#read-the-audit'
+    - text: 'Check it is still running'
+      to: '#check-it-is-still-running'
 ---
 
 When something goes wrong (a table dropped, a permission widened, data read that should not have been), the first question is "who, and when?" Without an audit set up beforehand, the honest answer is usually "we cannot tell". SQL Server Audit is built in, light, and takes about fifteen minutes to configure.

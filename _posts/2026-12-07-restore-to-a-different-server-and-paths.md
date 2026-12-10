@@ -7,6 +7,31 @@ description: Copy a database to another server with RESTORE FILELISTONLY and MOV
 level: Intermediate
 versions: SQL Server 2016 and later
 tags: [restore, migration, security]
+quick:
+  points:
+    - 'Run `RESTORE FILELISTONLY`, then restore with a `MOVE` for every logical file. The target must run the same SQL Server version as the source or a newer one.'
+    - 'Users map to logins by SID, so on a new server they are often orphaned. Run this in the restored database to find them.'
+  command: |
+    USE SalesDb;
+
+    SELECT dp.name AS orphaned_user, dp.type_desc
+    FROM sys.database_principals AS dp
+    LEFT JOIN sys.server_principals AS sp ON sp.sid = dp.sid
+    WHERE dp.type IN ('S', 'U')
+      AND sp.sid IS NULL
+      AND dp.principal_id > 4;
+  lang: sql
+  then:
+    - 'Create the missing logins, then map each user with `ALTER USER ... WITH LOGIN`.'
+    - 'Set the owner, check compatibility level and recovery model, and recreate the jobs, linked servers and certificates the backup does not contain.'
+    - 'Finish with `DBCC CHECKDB`, row counts against the source, and a login test by the application team.'
+  links:
+    - text: 'Restore with MOVE for every file'
+      to: '#restore-with-move-for-every-file'
+    - text: 'Fix orphaned users'
+      to: '#fix-orphaned-users'
+    - text: 'What the backup does not contain'
+      to: '#move-what-the-backup-doesnt-contain'
 ---
 
 Restoring a backup on the server that took it is easy: the files go back where they came from. On a different server, the drives and folders often differ, and the server knows nothing about the logins your database users map to. This tutorial covers the restore and the clean-up that makes the copy usable.

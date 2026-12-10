@@ -7,6 +7,32 @@ description: Use the missing index DMVs without blindly creating every suggestio
 level: Intermediate
 versions: SQL Server 2016 and later, Azure SQL
 tags: [performance, indexes, tuning]
+quick:
+  points:
+    - 'The missing index DMVs record indexes the optimizer wished it had. The index usage DMV records how each existing index is used.'
+    - 'Missing index suggestions are hints, not prescriptions. Review them against the table''s existing indexes before creating anything.'
+    - 'List the suggestions with the biggest estimated benefit.'
+  command: |
+    SELECT TOP (25)
+           DB_NAME(mid.database_id) AS database_name,
+           mid.statement AS table_name,
+           mid.equality_columns, mid.inequality_columns, mid.included_columns,
+           migs.user_seeks, migs.user_scans,
+           migs.avg_total_user_cost * migs.avg_user_impact * (migs.user_seeks + migs.user_scans)
+               AS estimated_improvement
+    FROM sys.dm_db_missing_index_group_stats AS migs
+    JOIN sys.dm_db_missing_index_groups AS mig ON mig.index_group_handle = migs.group_handle
+    JOIN sys.dm_db_missing_index_details AS mid ON mid.index_handle = mig.index_handle
+    ORDER BY estimated_improvement DESC;
+  lang: sql
+  then:
+    - 'Both DMVs reset at restart. Collect usage over at least one full business cycle before calling an index unused.'
+    - 'Disable an unused index before you drop it, so it is easy to bring back.'
+  links:
+    - text: 'Find indexes written but never read'
+      to: '#find-indexes-that-are-written-but-never-read'
+    - text: 'Be careful before dropping anything'
+      to: '#be-careful-before-dropping-anything'
 ---
 
 Indexes speed up reads and slow down writes. A healthy database has the indexes its queries need and few it doesn't. SQL Server tracks both sides: the missing index DMVs record indexes the optimizer wished it had, and the index usage DMV records how each existing index is used. This tutorial combines them.

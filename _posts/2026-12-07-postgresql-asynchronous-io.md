@@ -7,6 +7,24 @@ description: PostgreSQL 18 added an asynchronous I/O subsystem for reads. What i
 level: Intermediate
 versions: PostgreSQL 18 and 19
 tags: [postgresql, performance, storage, async-io, postgresql-18]
+quick:
+  points:
+    - 'PostgreSQL 18 added asynchronous I/O for reads: sequential scans, bitmap heap scans and vacuum. Writes are not included.'
+    - '`io_method` sets how reads run: `worker` (the default), `io_uring` (Linux only) or `sync`. Changing it needs a restart.'
+    - 'Check which method and read concurrency your server uses.'
+  command: |
+    SHOW io_method;
+    SHOW io_workers;                 -- number of worker processes when io_method = worker
+    SHOW effective_io_concurrency;   -- how many reads to keep in flight
+  lang: sql
+  then:
+    - 'Stay on `worker` unless your build supports `io_uring`, your host allows its system calls, and a benchmark on your own workload shows a gain.'
+    - 'Watch it with `pg_aios` for requests in flight and `pg_stat_io` for cumulative read numbers.'
+  links:
+    - text: 'Should you switch to io_uring?'
+      to: '#should-you-switch-to-iouring'
+    - text: 'See it working'
+      to: '#see-it-working'
 ---
 
 Until version 18, a PostgreSQL backend that needed a page from disk asked for it and waited, one read at a time. PostgreSQL 18 changed that with an asynchronous I/O subsystem: the server can issue several reads and keep working while they complete. It matters most on cloud storage, where each read carries network latency.

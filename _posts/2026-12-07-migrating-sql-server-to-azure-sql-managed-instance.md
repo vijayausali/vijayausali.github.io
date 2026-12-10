@@ -5,6 +5,20 @@ description: The migration methods Microsoft offers, how to choose between the M
 level: Advanced
 versions: SQL Server 2012 and later to Azure SQL Managed Instance (December 2026)
 tags: [cloud, azure, managed-instance, migration, sql-server]
+quick:
+  points:
+    - 'Use the Managed Instance link or Log Replay Service. Both keep the target in step and need only minutes of downtime at cutover.'
+    - 'Choose the link when the network allows it and you want to test on a live read-only copy. Choose LRS when backups to storage are simplest.'
+    - 'Collation and time zone are set when the instance is created. Time zone cannot be changed afterwards.'
+    - 'Logins, jobs, linked servers and TDE certificates do not come across with the database. Migrate the certificate before restoring a TDE database.'
+    - 'Keep the source read-only and untouched until the agreed rollback period ends.'
+  links:
+    - text: 'Link or LRS?'
+      to: '#link-or-lrs'
+    - text: 'Settle these before creating the instance'
+      to: '#settle-these-before-creating-the-instance'
+    - text: 'The runbook'
+      to: '#the-runbook'
 ---
 
 Azure SQL Managed Instance is the managed service that looks most like the SQL Server you run today: Agent jobs, cross-database queries and linked servers all still exist. That makes it the usual "lift and shift" target. The migration itself is a familiar idea in a new place: get a copy of each database onto the target, keep it in step, then cut over.

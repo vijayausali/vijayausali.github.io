@@ -7,6 +7,18 @@ description: Microsoft reshaped its certification list in 2026 around AI. What c
 level: Beginner
 versions: Certification catalogues as of December 2026
 tags: [career, certifications, azure, aws, learning]
+quick:
+  points:
+    - 'Certifications are a tool, not a goal. None of them replaces having done the work, and the catalogue changed a great deal in 2026.'
+    - 'Judge any certification with five questions: does a job I want list it, will I use it, is it current, what does it cost, can I back it up.'
+    - 'For a DBA heading to architect: one architecture credential on your target cloud, one credential that shows range, and one piece of visible work.'
+    - 'DP-800, the SQL AI Developer Associate, is new in 2026. Treat it as structured learning first and a credential second.'
+    - 'Exams are retired and renamed often. Check the vendor''s own page before you book or buy study material.'
+  links:
+    - text: 'How to judge any certification'
+      to: '#how-to-judge-any-certification'
+    - text: 'A plan for a DBA heading to architect'
+      to: '#a-plan-for-a-dba-heading-to-architect'
 ---
 
 Certifications are a tool, not a goal. A good one gives your study a structure, gets a résumé past a filter, and is occasionally required by an employer or a contract. None of them replaces having done the work. This post is about choosing with that in mind, after a year in which the catalogue changed a great deal.

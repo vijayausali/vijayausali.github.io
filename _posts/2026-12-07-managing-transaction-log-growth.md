@@ -7,6 +7,24 @@ description: Why a transaction log keeps growing, the one query that tells you t
 level: Intermediate
 versions: SQL Server 2016 SP2 and later
 tags: [transaction-log, maintenance, recovery-model, sql-server]
+quick:
+  points:
+    - 'A log grows because SQL Server cannot reuse the space inside it yet. Something is holding the oldest part.'
+    - 'Run this query. `log_reuse_wait_desc` tells you what is holding it.'
+  command: |
+    SELECT name, recovery_model_desc, log_reuse_wait_desc
+    FROM sys.databases
+    ORDER BY name;
+  lang: sql
+  then:
+    - '`LOG_BACKUP` is the most common: full recovery with only full backups. Schedule log backups.'
+    - 'Set a fixed log growth, never a percentage, and size the log for your busiest period.'
+    - 'Do not shrink before you fix the cause, and never schedule shrinks.'
+  links:
+    - text: 'Log is full now (error 9002)'
+      to: '#when-the-log-is-full-error-9002'
+    - text: 'Find a long-running transaction'
+      to: '#find-a-long-running-transaction'
 ---
 
 A transaction log grows for one reason: SQL Server cannot yet reuse the space inside it. Something is holding the oldest part of the log, so new records go on the end. Find what is holding it and the growth stops. Shrinking the file without doing that only postpones the next growth.

@@ -7,23 +7,47 @@ description: What must you move, and what will break, when you migrate this inst
 <h1>sp_MigrationReady</h1>
 <p class="lead"><b>What will break if you move this instance?</b> <code>sp_MigrationReady</code> lists everything a database restore does not carry to a new server, and the features that need extra steps, so nothing is discovered on cutover night.</p>
 <blockquote><p><b>Preview (version 0.9).</b> This release has not yet been tested across SQL Server versions. Run it on a non-production instance first and report problems.</p></blockquote>
-<p><a class="btn" href="{{ '/downloads/sp_MigrationReady.sql' | relative_url }}">Download sp_MigrationReady.sql</a></p>
+<section class="run" id="quick-start" aria-labelledby="run-h">
+  <h2 id="run-h">Run it in three steps</h2>
+  <ol>
+    <li><div><p><b>Download</b> the script.</p><p><a class="btn" href="{{ '/downloads/sp_MigrationReady.sql' | relative_url }}">Download sp_MigrationReady.sql</a></p></div></li>
+    <li><div><p><b>Install</b> it once: run the script in <code>master</code> or your DBA database.</p></div></li>
+    <li><div><p><b>Run</b> it on the source server, the one you are moving away from.</p>
+<pre>{% raw %}<code>EXECUTE dbo.sp_MigrationReady</code>{% endraw %}</pre></div></li>
+  </ol>
+</section>
 <p>Pure T-SQL and read-only. SQL Server 2016 or later. sysadmin recommended. Run it on the source server.</p>
 
-<h2 id="quick-start">Quick start</h2>
-<pre><code>EXECUTE dbo.sp_MigrationReady</code></pre>
-<p>Install it once in <code>master</code> or your DBA database by running the script.</p>
+<h2 id="output">What you get back</h2>
+<p>The first result set is the checklist. Priority 1 items will break if missed. These are its columns:</p>
+<table><thead><tr><th>Priority</th><th>Category</th><th>Item</th><th>Details</th><th>Action</th></tr></thead><tbody>
+<tr><td class="ph" colspan="5">A real first run goes here. The tool has not been run on a server yet, so there is no honest sample to show.</td></tr>
+</tbody></table>
+<p>Two more result sets follow: server settings and references. <a href="#results">What it returns</a> lists all three, and <a href="#reference">What it inventories</a> lists what it covers.</p>
 
-<h2 id="results">What it returns</h2>
+<h2 id="common-runs">Common runs</h2>
+<ul class="recipes">
+  <li><b>Installed in a DBA database, run from anywhere</b>
+<pre>{% raw %}<code>EXECUTE DBA.dbo.sp_MigrationReady</code>{% endraw %}</pre></li>
+  <li><b>Show the usage note</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_MigrationReady
+@Help = 1</code>{% endraw %}</pre></li>
+</ul>
+<p>All four are under <a href="#examples">Examples</a>.</p>
+
+<h2>Reference</h2>
+<p>Everything below is folded. Open a section, or follow a link into it.</p>
+<details class="ref" id="results"><summary>What it returns <span>· 3 result sets</span></summary><div>
 <table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
 <tr><td>1. Checklist</td><td>Priority (1 will break if missed, 2 check, 3 note), category, item, details and the action to take.</td></tr>
 <tr><td>2. Server settings</td><td>The sp_configure values worth copying to the target.</td></tr>
 <tr><td>3. References</td><td>Cross-database and linked-server references found in procedures, views and functions.</td></tr>
 </tbody></table>
+</div></details>
 
 <style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px;margin-top:40px;padding-top:10px;border-top:1px solid var(--line)}.prm p{margin:6px 0}.prm .map{color:var(--muted);font-size:15px}.prm .def{font-size:15px}.prm .def b{color:var(--ink)}.ptable td:first-child{white-space:nowrap}</style>
+<details class="ref"><summary>Parameters (1) <span>· it is optional</span></summary><div>
 <section id="parameters" class="prm">
-  <h2>Parameters</h2>
   <p>The procedure has one parameter, and it is optional. A plain <code>EXECUTE dbo.sp_MigrationReady</code> runs the full inventory.</p>
   <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
   <tr><td><a href="#Help">@Help</a></td><td>bit</td><td>0</td><td>Print usage and exit, or run the inventory</td></tr></tbody></table>
@@ -36,8 +60,9 @@ description: What must you move, and what will break, when you migrate this inst
   <p class="def">The default is <b>0</b>.</p>
   <p class="map">The usage note is printed to the Messages tab. With <code>@Help = 1</code> the procedure returns before the version check, so it also works on servers the inventory does not support. With 0, the procedure stops with an error on versions before SQL Server 2016 and on Azure SQL Database.</p>
 </section>
+</div></details>
 
-<h2 id="reference">What it inventories</h2>
+<details class="ref" id="reference"><summary>What it inventories <span>· 8 areas</span></summary><div>
 <table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>
 <tr><td>Security</td><td>SQL and Windows logins, credentials, server audits.</td></tr>
 <tr><td>Encryption</td><td>TDE databases and their certificates, encrypted backups.</td></tr>
@@ -48,9 +73,10 @@ description: What must you move, and what will break, when you migrate this inst
 <tr><td>Compatibility</td><td>Deprecated features used since startup, edition-specific features.</td></tr>
 <tr><td>Dependencies</td><td>Code that references other databases or linked servers.</td></tr>
 </tbody></table>
+</div></details>
 
+<details class="ref"><summary>Examples (4)</summary><div>
 <section id="examples">
-  <h2>Examples</h2>
   <p>Run these on the <b>source</b> server, the one you are moving away from.</p>
 
   <h3>A. Run on the source before a migration</h3>
@@ -70,13 +96,16 @@ description: What must you move, and what will break, when you migrate this inst
 <pre>{% raw %}<code>EXECUTE DBA.dbo.sp_MigrationReady</code>{% endraw %}</pre>
   <p>Replace <code>DBA</code> with the database you installed it in.</p>
 </section>
+</div></details>
 
-<h2 id="limits">Limits</h2>
+<details class="ref" id="limits"><summary>Limits</summary><div>
 <p>Dependencies are read from sys.sql_expression_dependencies, which does not see dynamic SQL or references made from applications.</p>
+</div></details>
 
-<h2 id="history">Version history</h2>
+<details class="ref" id="history"><summary>Version history</summary><div>
 <table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
 <tr><td>0.9</td><td>2026-12-07</td><td>First preview.</td></tr>
 </tbody></table>
+</div></details>
 
 {% include comments.html %}

@@ -7,14 +7,47 @@ description: sp_Vitals takes a SQL Server instance's vital signs in one call and
 <h1>sp_Vitals</h1>
 <p class="lead"><b>One call, one verdict.</b> <code>sp_Vitals</code> takes a SQL Server instance's vital signs and returns a prioritized list of findings: what is wrong, the evidence, and what to do about it.</p>
 <blockquote><p><b>Preview (version 0.9).</b> This release has not yet been tested across SQL Server versions. Run it on a non-production instance first and report problems.</p></blockquote>
-<p><a class="btn" href="{{ '/downloads/sp_Vitals.sql' | relative_url }}">Download sp_Vitals.sql</a></p>
+<section class="run" id="quick-start" aria-labelledby="run-h">
+  <h2 id="run-h">Run it in three steps</h2>
+  <ol>
+    <li><div><p><b>Download</b> the script.</p><p><a class="btn" href="{{ '/downloads/sp_Vitals.sql' | relative_url }}">Download sp_Vitals.sql</a></p></div></li>
+    <li><div><p><b>Install</b> it once: run the script in <code>master</code> or your DBA database.</p></div></li>
+    <li><div><p><b>Run</b> it. It takes about 5 seconds, because it samples waits and file I/O.</p>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals</code>{% endraw %}</pre></div></li>
+  </ol>
+</section>
 <p>Pure T-SQL and read-only. No xp_cmdshell, no undocumented procedures. Every check is isolated, so one failing check never stops the rest. Requires SQL Server 2016 SP2 or later (Windows or Linux) or Azure SQL Managed Instance, and VIEW SERVER STATE; sysadmin gives full coverage. Azure SQL Database is not supported.</p>
 
-<h2 id="quick-start">Quick start</h2>
-<pre><code>EXECUTE dbo.sp_Vitals</code></pre>
-<p>Install it once in <code>master</code> or your DBA database by running the script. It takes about 5 seconds, because it samples waits and file I/O.</p>
+<h2 id="output">What you get back</h2>
+<p>The first result set is the list of findings, most urgent first. These are its columns:</p>
+<table><thead><tr><th>Priority</th><th>Severity</th><th>Area</th><th>Finding</th><th>DatabaseName</th><th>Details</th><th>Recommendation</th><th>CheckId</th><th>MoreInfo</th></tr></thead><tbody>
+<tr><td class="ph" colspan="9">A real first run goes here. The tool has not been run on a server yet, so there is no honest sample to show.</td></tr>
+</tbody></table>
+<p>Seven more result sets follow: a one-row summary, then the detail behind the findings. <a href="#results">What it returns</a> lists them all.</p>
 
-<h2 id="results">What it returns</h2>
+<h2 id="common-runs">Common runs</h2>
+<ul class="recipes">
+  <li><b>The server is slow right now</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
+@Mode = 'QUICK'</code>{% endraw %}</pre></li>
+  <li><b>Fastest look: live problems, no sample, critical findings only</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
+@Mode = 'QUICK',
+@SampleSeconds = 0,
+@MinPriority = 1</code>{% endraw %}</pre></li>
+  <li><b>One area, such as backups</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
+@Area = 'BACKUP'</code>{% endraw %}</pre></li>
+  <li><b>Keep history in a table, for a scheduled job</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
+@LogTable = N'DBA.dbo.VitalsLog',
+@ShowDetails = 0</code>{% endraw %}</pre></li>
+</ul>
+<p>Twelve more are under <a href="#examples">Examples</a>.</p>
+
+<h2 id="reference">Reference</h2>
+<p>Everything below is folded. Open a section, or follow a link into it.</p>
+<details class="ref" id="results"><summary>What it returns <span>· 8 result sets</span></summary><div>
 <table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
 <tr><td>1. Findings</td><td>Priority (1 Critical, 2 Warning, 3 Info), area, finding, database, details, recommendation, check ID and a link to this page.</td></tr>
 <tr><td>2. Summary</td><td>One row: CRITICAL, WARNING or HEALTHY, counts, version, processors, memory, uptime.</td></tr>
@@ -25,10 +58,11 @@ description: sp_Vitals takes a SQL Server instance's vital signs in one call and
 <tr><td>7. Database overview</td><td>State, recovery model, size, last backups, last clean CHECKDB.</td></tr>
 <tr><td>8. Check errors</td><td>Only if a check could not run, usually for a missing permission.</td></tr>
 </tbody></table>
+</div></details>
 
 <style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px;margin-top:40px;padding-top:10px;border-top:1px solid var(--line)}.prm p{margin:6px 0}.prm .map{color:var(--muted);font-size:15px}.prm .def{font-size:15px}.prm .def b{color:var(--ink)}.ptable td:first-child{white-space:nowrap}</style>
+<details class="ref"><summary>Parameters (14) <span>· every one is optional</span></summary><div>
 <section id="parameters" class="prm">
-  <h2>Parameters</h2>
   <p>Every parameter is optional, so a call names only what it changes. <code>@Mode</code> and <code>@Area</code> are not case-sensitive (<code>'quick'</code> works as well as <code>'QUICK'</code>), and spaces around them are ignored.</p>
   <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
   <tr><td><a href="#Mode">@Mode</a></td><td>varchar(10)</td><td>FULL</td><td>Every check, or only the live-problem checks</td></tr>
@@ -176,9 +210,10 @@ description: sp_Vitals takes a SQL Server instance's vital signs in one call and
   <tr><td>1</td><td>Print example calls, the list of areas and the priority levels, then exit. Nothing is checked.</td></tr></tbody></table>
   <p class="def">The default is <b>0</b>.</p>
 </section>
+</div></details>
 
+<details class="ref"><summary>Examples (12)</summary><div>
 <section id="examples">
-  <h2>Examples</h2>
   <p>Run these on the server you want to check, in the database where you installed <code>sp_Vitals</code>.</p>
 
   <h3>A. Full check</h3>
@@ -244,8 +279,9 @@ description: sp_Vitals takes a SQL Server instance's vital signs in one call and
 <pre>{% raw %}<code>EXECUTE dbo.sp_Vitals
 @Help = 1</code>{% endraw %}</pre>
 </section>
+</div></details>
 
-<h2 id="checks">Checks</h2>
+<details class="ref" id="checks"><summary>Checks (54) <span>· IDs, priorities and what raises each one</span></summary><div>
 <p>54 checks across 11 areas. IDs are stable, so findings can be tracked over time.</p>
 <h3>Performance</h3>
 <table><thead><tr><th>ID</th><th>Priority</th><th>Finding</th><th>Raised when</th><th>In QUICK</th></tr></thead><tbody>
@@ -335,8 +371,11 @@ description: sp_Vitals takes a SQL Server instance's vital signs in one call and
 <tr id="c1002"><td>1002</td><td>Warning</td><td>TRUSTWORTHY is on</td><td></td><td>No</td></tr>
 </tbody></table>
 
-<h2 id="history">Version history</h2>
+</div></details>
+
+<details class="ref" id="history"><summary>Version history</summary><div>
 <table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
 <tr><td>0.9</td><td>2026-12-07</td><td>First preview: 54 checks across 11 areas.</td></tr></tbody></table>
+</div></details>
 
 {% include comments.html %}

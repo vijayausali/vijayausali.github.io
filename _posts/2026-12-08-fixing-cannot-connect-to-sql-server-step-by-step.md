@@ -7,6 +7,23 @@ description: A fixed order of checks for "cannot connect" errors in SQL Server, 
 level: Intermediate
 versions: SQL Server 2016 and later; ODBC Driver 18, OLE DB Driver 19, Microsoft.Data.SqlClient 4.0 and later
 tags: [network, sql-server, connectivity, troubleshooting, tls, kerberos, dns]
+quick:
+  points:
+    - 'Check in a fixed order from the server outwards: service and port, DNS, port reachability, named instance and Browser, TLS, Kerberos, then the firewall in between.'
+    - 'A successful ping proves very little. Test the TCP port directly from the client machine.'
+  command: |
+    Test-NetConnection -ComputerName SQLPROD01.example.com -Port 1433 -InformationLevel Detailed
+  lang: powershell
+  then:
+    - '`TcpTestSucceeded : True` means something accepted the connection. `False` means a firewall, a routing problem, or nothing listening.'
+    - 'A login-process error after a driver upgrade is usually TLS. Fix the certificate; `TrustServerCertificate=yes` is not a fix.'
+  links:
+    - text: 'Named instances and SQL Server Browser'
+      to: '#named-instances-and-sql-server-browser'
+    - text: 'TLS errors after a driver upgrade'
+      to: '#tls-errors-after-a-driver-upgrade'
+    - text: 'Kerberos, NTLM and SPNs'
+      to: '#kerberos-ntlm-and-spns'
 ---
 
 "A network-related or instance-specific error occurred while establishing a connection to SQL Server" could mean a stopped service, a wrong DNS record, a closed port, a stopped Browser service, an untrusted certificate or a broken SPN. This post gives you a fixed order of checks, from the server outwards, with one command each. At the end you will know which layer is failing and what to fix. Each step assumes the one before it passed. The examples use a default instance on `SQLPROD01` and a named instance `SQLPROD02\SALES`.

@@ -7,6 +7,20 @@ description: Three kinds of data platform, built for different jobs. How they di
 level: Intermediate
 versions: Not version-specific
 tags: [architecture, oltp, data-warehouse, lakehouse, analytics, data-engineering]
+quick:
+  points:
+    - 'OLTP runs the business with many small transactions. A warehouse reports on the business with structured history. A lakehouse stores and analyses everything, including data that is not tabular.'
+    - 'A row store is built for transactions and a column store for reports. Each is slow at the other''s job.'
+    - 'Several sources or history the source overwrites point to a warehouse or lakehouse. Semi-structured data or many engines point to a lakehouse.'
+    - 'Choose the simplest stage that meets the need. A readable copy or a columnstore index often goes surprisingly far.'
+    - 'Do not use a warehouse or lakehouse as an application database. They are poor at many small, concurrent, low-latency writes.'
+  links:
+    - text: 'How to recognise the workload'
+      to: '#how-to-recognise-the-workload'
+    - text: 'The steps most organisations go through'
+      to: '#the-steps-most-organisations-go-through'
+    - text: 'Common mistakes'
+      to: '#common-mistakes'
 ---
 
 "Can we just run the reports on the production database?" is the question that starts most data architecture. The honest answer is "for a while". Knowing when that stops being true, and what comes next, is a core architect skill.

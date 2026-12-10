@@ -5,6 +5,26 @@ description: Run one exporter for PostgreSQL and one for SQL Server under least-
 level: Intermediate
 versions: Prometheus 3.x, Grafana 13.4, postgres_exporter 0.21.1, prometheus-mssql-exporter 1.3.0, PostgreSQL 13 to 18, SQL Server 2017 and 2019 (December 2026)
 tags: [monitoring, prometheus, grafana, postgresql, sql-server, devops]
+quick:
+  points:
+    - 'Prometheus does not connect to databases. Exporters query each engine and expose `/metrics`, Prometheus scrapes them, and Grafana draws the dashboards.'
+    - 'Give each exporter a least-privilege login: `pg_monitor` in PostgreSQL, and only `VIEW SERVER STATE` and `VIEW ANY DEFINITION` in SQL Server. Replace the password first.'
+  command: |
+    USE master;
+    CREATE LOGIN prometheus_monitor WITH PASSWORD = N'Replace-With-A-Generated-Passphrase-42';
+    GRANT VIEW SERVER STATE TO prometheus_monitor;
+    GRANT VIEW ANY DEFINITION TO prometheus_monitor;
+  lang: sql
+  then:
+    - 'Alert only on documented metrics: `up`, `pg_up`, connections against `max_connections`, and `mssql_database_state`.'
+    - 'The exporters serve `/metrics` over plain HTTP with no authentication by default. Firewall ports 9187 and 4000 to the Prometheus server.'
+  links:
+    - text: 'Tell Prometheus what to scrape'
+      to: '#tell-prometheus-what-to-scrape'
+    - text: 'Write the alert rules'
+      to: '#write-the-alert-rules'
+    - text: 'Checklist'
+      to: '#checklist'
 ---
 
 A [baseline]({{ '/tutorials/2026/12/07/baselining-a-server/' | relative_url }}) tells you what normal looks like, and a [daily health check]({{ '/tutorials/2026/12/07/daily-server-health-check-script/' | relative_url }}) tells you what went wrong overnight. Neither shows you a graph of the last hour or warns you while a problem is still small. Prometheus and Grafana do, they are free, and they treat SQL Server and PostgreSQL the same way. By the end of this post you will have both engines feeding one Prometheus server, a handful of alert rules built only on metrics the exporters document, and a Grafana data source ready for dashboards.

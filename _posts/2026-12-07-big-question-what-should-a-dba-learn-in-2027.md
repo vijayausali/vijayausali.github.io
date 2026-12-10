@@ -8,6 +8,18 @@ series: big-questions
 level: "Big question"
 versions: "Written December 7, 2026"
 tags: [big-questions, career, skills, postgresql, cloud, ai]
+quick:
+  points:
+    - 'Learn in this order: PostgreSQL as a second database, one cloud platform''s database services, automation with Python, working with and controlling AI, and security.'
+    - 'None of it requires abandoning what you know. A DBA who can run both SQL Server and PostgreSQL is useful in far more places.'
+    - 'Learn one cloud platform in depth. One platform in depth beats three in outline.'
+    - 'For a DBA, AI skills mean using it, serving it, and governing it. The reviewer is the valuable part.'
+    - 'Then spend what is left on design: choosing between options and explaining the trade-off.'
+  links:
+    - text: 'A twelve-month plan'
+      to: '#a-twelve-month-plan'
+    - text: 'What not to chase'
+      to: '#what-not-to-chase'
 ---
 
 > **Short answer:** in this order: PostgreSQL as a second database, one cloud platform's database services, automation with Python, how to work with and control AI, and security. Then spend what is left on design. Each choice below is tied to data, and none requires abandoning what you already know.

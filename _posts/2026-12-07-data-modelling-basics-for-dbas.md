@@ -7,6 +7,20 @@ description: The design decisions that are cheap on day one and expensive foreve
 level: Beginner
 versions: Any relational database; examples in SQL Server
 tags: [architecture, data-modelling, design, normalisation, star-schema]
+quick:
+  points:
+    - 'A good model stores each fact once, in the table it belongs to, and lets the database enforce the rules.'
+    - 'Give every table a surrogate primary key and a unique constraint on the natural key. Without it, the same customer gets in twice.'
+    - 'Use the smallest type that fits, and the same type for the same thing in every table. Money in `decimal`, never `float`.'
+    - 'Make columns `NOT NULL` by default, add foreign keys, and index your foreign key columns. SQL Server does not do it for you.'
+    - 'Reporting wants a different shape: a star schema. Decide the grain of the fact table first.'
+  links:
+    - text: 'Normalisation in plain terms'
+      to: '#normalisation-in-plain-terms'
+    - text: 'Mistakes worth recognising on sight'
+      to: '#mistakes-worth-recognising-on-sight'
+    - text: 'Questions to ask in a design review'
+      to: '#questions-to-ask-in-a-design-review'
 ---
 
 DBAs usually meet a data model after it is built, when it is slow, inconsistent or impossible to change. Knowing how a good one is put together lets you review a design before it ships, explain why a table causes trouble, and takes you a long way toward architecture work. None of it needs special tools.

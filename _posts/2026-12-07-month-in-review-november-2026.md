@@ -6,6 +6,18 @@ description: PostgreSQL 19 and a large security release, Azure HorizonDB GA at I
 level: All levels
 versions: News roundup
 tags: [news, postgresql, azure, aws, snowflake, databricks, mongodb]
+quick:
+  points:
+    - 'If you run PostgreSQL, apply the November 12 minor release. It fixes more than 140 bugs and a large set of security vulnerabilities.'
+    - 'PostgreSQL 14 is end of life. 14.25 was its final release, so plan the move off it.'
+    - 'PostgreSQL 19 was released on November 19, with `REPACK` and the `pg_plan_advice` extension.'
+    - 'Azure HorizonDB, Microsoft''s PostgreSQL-compatible service for mission-critical workloads, reached general availability at Ignite.'
+    - 'AWS previewed Aurora database branching, which gives developers and coding agents an isolated copy of production with dynamic masking.'
+  links:
+    - text: 'What to do this month'
+      to: '#what-to-do-this-month'
+    - text: 'PostgreSQL'
+      to: '#postgresql'
 ---
 
 Two big conferences and two PostgreSQL releases made this one of the busiest months of the year for data platform teams. The theme across vendors was the same: make databases safe and useful for AI agents. Below is what shipped, grouped by platform, followed by the actions worth taking this month.

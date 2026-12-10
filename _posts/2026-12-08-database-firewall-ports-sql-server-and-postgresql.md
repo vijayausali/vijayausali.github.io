@@ -7,6 +7,23 @@ description: The ports SQL Server, SQL Server Browser, the availability group en
 level: Beginner
 versions: SQL Server 2016 and later on Windows Server; PostgreSQL 13 and later on RHEL 9 and Ubuntu
 tags: [firewall, network, sql-server, postgresql, availability-groups, security]
+quick:
+  points:
+    - '1433 is right for a default instance only. Named instances use dynamic ports, the availability group endpoint uses the port you chose, and PostgreSQL uses 5432.'
+    - 'Ask the instance which port it really listens on. Run this from a remote client, because `local_tcp_port` is filled only for TCP connections.'
+  command: |
+    SELECT local_net_address, local_tcp_port, net_transport
+    FROM sys.dm_exec_connections
+    WHERE session_id = @@SPID;
+  lang: sql
+  then:
+    - 'Give named instances a fixed port, and scope every rule to the application subnet with `-RemoteAddress`. A rule without it is open to any computer.'
+    - 'For PostgreSQL the firewall is not enough: `listen_addresses` defaults to `localhost`, and `pg_hba.conf` must allow the login.'
+  links:
+    - text: 'Know which ports you need'
+      to: '#know-which-ports-you-need'
+    - text: 'Test from the client'
+      to: '#test-from-the-client'
 ---
 
 A new application server cannot reach the database, and the request that lands on the DBA is "which ports do we open?". The usual answer, "1433", is right for one case out of several. By the end you will know which ports each component uses, how to read the port an instance really listens on, the rules to open them only to the application subnet, and how to test them.

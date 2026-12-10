@@ -7,6 +7,24 @@ description: What a failover cluster instance is, what happens during a failover
 level: Beginner
 versions: SQL Server 2016 and later
 tags: [high-availability, failover-cluster, fci, wsfc, sql-server]
+quick:
+  points:
+    - 'A failover cluster instance is one SQL Server instance that runs on one node at a time. If that node fails, the cluster starts it on another under the same name.'
+    - 'There is only one copy of the data, on shared storage. Lose the storage and every node is down, so an FCI is not disaster recovery on its own.'
+    - 'Run this to see whether the instance is clustered and which node it is on now.'
+  command: |
+    SELECT SERVERPROPERTY('IsClustered')                 AS is_clustered,
+           SERVERPROPERTY('MachineName')                 AS virtual_name,
+           SERVERPROPERTY('ComputerNamePhysicalNetBIOS') AS current_node;
+  lang: sql
+  then:
+    - 'Every failover drops all connections and rolls back in-flight transactions, so applications need retry logic.'
+    - 'Stop, start or move the instance only with Failover Cluster Manager or cluster cmdlets, never from Services.'
+  links:
+    - text: 'FCI compared with an availability group'
+      to: '#fci-compared-with-an-availability-group'
+    - text: 'Common problems'
+      to: '#common-problems'
 ---
 
 A failover cluster instance (FCI) is one SQL Server instance that can run on any of several servers, one at a time. If the server it is running on fails, the cluster starts the instance on another. To applications it is always the same server name. It protects against a server failing, and it is the simplest high availability design to reason about: there is only ever one copy of the data.

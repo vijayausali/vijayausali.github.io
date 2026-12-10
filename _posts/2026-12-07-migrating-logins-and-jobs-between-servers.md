@@ -7,6 +7,29 @@ description: Databases move with a backup. Logins, permissions, Agent jobs, link
 level: Intermediate
 versions: SQL Server 2016 and later
 tags: [migration, logins, sql-agent, everyday-dba, sql-server]
+quick:
+  points:
+    - 'Databases move with a backup. Logins, permissions, Agent jobs, linked servers and server settings do not, so script each one across.'
+    - 'SQL logins must keep their SID and password hash. Run this on the source and the output on the target.'
+  command: |
+    SELECT N'CREATE LOGIN ' + QUOTENAME(name)
+         + N' WITH PASSWORD = ' + CONVERT(nvarchar(max), password_hash, 1) + N' HASHED'
+         + N', SID = ' + CONVERT(nvarchar(max), sid, 1)
+         + N', DEFAULT_DATABASE = ' + QUOTENAME(default_database_name)
+         + N', CHECK_POLICY = ' + CASE is_policy_checked WHEN 1 THEN N'ON' ELSE N'OFF' END
+         + N', CHECK_EXPIRATION = ' + CASE is_expiration_checked WHEN 1 THEN N'ON' ELSE N'OFF' END + N';'
+    FROM sys.sql_logins
+    WHERE name NOT LIKE N'##%' AND name <> N'sa';
+  lang: sql
+  then:
+    - 'Treat the output as a secret. Password hashes can be attacked offline.'
+    - 'Create jobs disabled on the new server and enable them at cutover. Two servers running the same data load is a common incident.'
+    - 'Linked server, credential and SMTP passwords cannot be scripted. Collect them from their owners before cutover day.'
+  links:
+    - text: 'What cannot be scripted'
+      to: '#what-cannot-be-scripted-with-its-secret'
+    - text: 'The order that works'
+      to: '#the-order-that-works'
 ---
 
 Restoring a database on a new server is the easy part of a migration. What breaks the cutover is everything that lives outside the database: the login the application uses, the job that loads data at night, the linked server a report depends on. This is the list, with a script for each item that can be scripted and a plain note where it cannot.

@@ -9,6 +9,30 @@ description: A field guide to availability group failures, from setup errors and
 level: Advanced
 versions: SQL Server 2016 and later
 tags: [high-availability, availability-groups, always-on, troubleshooting]
+quick:
+  points:
+    - 'The symptom rarely names the cause. "Not synchronizing" can be a firewall, a full disk, a missing folder or a suspended database.'
+    - 'Run the four start-here queries on the primary first; most problems are visible in the first two. This one shows each replica and its last connection error.'
+  command: |
+    -- 1. Replicas: connected? healthy? why not?
+    SELECT ag.name AS ag_name, ar.replica_server_name, ars.role_desc,
+           ars.connected_state_desc, ars.operational_state_desc, ars.synchronization_health_desc,
+           ars.last_connect_error_number, ars.last_connect_error_description, ars.last_connect_error_timestamp
+    FROM sys.availability_groups AS ag
+    JOIN sys.availability_replicas AS ar ON ar.group_id = ag.group_id
+    LEFT JOIN sys.dm_hadr_availability_replica_states AS ars ON ars.replica_id = ar.replica_id;
+  lang: sql
+  then:
+    - 'Error 35250 is the most common setup failure. Check the endpoint is started, the port is open, the endpoint URL resolves, and each service account has CONNECT.'
+    - 'Then read the error log on the affected replica, the `AlwaysOn_health` session, the Windows event logs and the cluster log, in that order.'
+    - 'Fix the cause before resuming. A database suspended by a redo error suspends again until the underlying problem is fixed.'
+  links:
+    - text: 'Four queries and four logs'
+      to: '#start-here-four-queries-and-four-logs'
+    - text: 'Synchronization problems'
+      to: '#synchronization'
+    - text: 'Quick reference: error numbers'
+      to: '#quick-reference-error-numbers'
 ---
 
 When an availability group (AG) misbehaves, the symptom rarely names the cause. "Not synchronizing" can be a firewall, a full disk, a missing folder or a suspended database. This guide groups 26 common problems by where they show up, and gives each the same treatment: the symptom, how to confirm it, and the fix. If the terms are new, read [Always On availability groups explained]({{ '/tutorials/2026/12/07/always-on-availability-groups-concepts/' | relative_url }}) first.

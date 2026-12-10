@@ -7,6 +7,26 @@ description: Nine read-only queries to run every morning (uptime, database state
 level: Beginner
 versions: SQL Server 2016 SP2 and later
 tags: [monitoring, health-check, everyday-dba, sql-server]
+quick:
+  points:
+    - 'A daily health check is nine read-only questions whose answers should be boring: restarts, database state, backups, jobs, disk, log, blocking, CHECKDB and the error log.'
+    - 'Start with whether every database is online.'
+  command: |
+    SELECT name, state_desc, user_access_desc, recovery_model_desc
+    FROM sys.databases
+    WHERE state_desc <> N'ONLINE' OR user_access_desc <> N'MULTI_USER';
+  lang: sql
+  then:
+    - 'Healthy is no rows. `SUSPECT`, `RECOVERY_PENDING` or `RESTORING` on a production database needs action now.'
+    - 'A `NULL` in `last_full` is a database that has never been backed up.'
+    - 'Automate it and email only the rows that are not healthy. A daily all-OK email trains people to ignore it.'
+  links:
+    - text: 'Are backups current?'
+      to: '#are-backups-current'
+    - text: 'Reading the results'
+      to: '#reading-the-results'
+    - text: 'Automate it'
+      to: '#automate-it'
 ---
 
 A health check is the DBA's morning walk-round: nine questions whose answers should be boring. The point is to find the full disk, the failed backup and the stopped job before a user does. Every query here is read-only and runs in seconds.

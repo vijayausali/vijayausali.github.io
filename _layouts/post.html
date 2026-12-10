@@ -2,17 +2,32 @@
 layout: default
 ---
 {% include topic.html p=page %}
+{% assign words = content | strip_html | number_of_words %}{% assign mins = words | divided_by: 200 %}{% if mins < 1 %}{% assign mins = 1 %}{% endif %}
 <header class="post-head {{ topic_class }}"><div class="post-head-in">
   <span class="chip">{{ topic_label }}</span>{% if page.level and page.level != topic_label %}<span class="chip muted">{{ page.level }}</span>{% endif %}
   <h1>{{ page.title }}</h1>
   {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
-  <p class="meta">{{ page.date | date: "%B %-d, %Y" }}{% if page.versions %} · {{ page.versions }}{% endif %}</p>
+  <p class="meta">{{ page.date | date: "%B %-d, %Y" }}{% if page.versions %} · {{ page.versions }}{% endif %} · {{ mins }} min read</p>
 </div></header>
+<div class="page{% if page.series == 'quick-fix' %} no-toc{% endif %}">
 <article>
+<details class="toc toc-m" hidden><summary>On this page</summary><ol class="toc-l"></ol></details>
+{% if page.quick %}{% assign q = page.quick %}
+<section class="qa" id="quick-answer" aria-labelledby="quick-answer-h">
+  <div class="qa-h"><h2 id="quick-answer-h">Quick answer</h2><span>30-second read</span></div>
+  {% if q.points %}<ul>{% for p in q.points %}<li>{{ p | markdownify | remove: '<p>' | remove: '</p>' | strip }}</li>{% endfor %}</ul>{% endif %}
+  {% if q.command %}<pre><code{% if q.lang %} class="language-{{ q.lang }}"{% endif %}>{{ q.command | rstrip | xml_escape }}</code></pre>{% endif %}
+  {% if q.then %}<ul>{% for p in q.then %}<li>{{ p | markdownify | remove: '<p>' | remove: '</p>' | strip }}</li>{% endfor %}</ul>{% endif %}
+  {% if q.links %}<p class="jump">{% for l in q.links %}{% assign c0 = l.to | slice: 0 %}<a href="{% if c0 == '#' %}{{ l.to }}{% else %}{{ l.to | relative_url }}{% endif %}">{{ l.text }}</a>{% endfor %}</p>{% endif %}
+</section>
+{% endif %}
 {{ content }}
 </article>
+<aside class="rail" hidden><nav class="toc" aria-label="On this page"><b>On this page</b><ol class="toc-l"></ol></nav></aside>
+</div>
 {% include subscribe.html %}
 {% include comments.html %}
 {% if page.series == 'news' %}<p class="back"><a href="{{ '/news/' | relative_url }}">← All news</a></p>
 {% elsif page.series == 'what-changed' or page.series == 'big-questions' %}<p class="back"><a href="{{ '/what-changed/' | relative_url }}">← All What Changed? issues</a></p>
+{% elsif page.series == 'quick-fix' %}<p class="back"><a href="{{ '/tutorials/' | relative_url }}">← All tutorials and quick fixes</a></p>
 {% else %}<p class="back"><a href="{{ '/tutorials/' | relative_url }}">← All tutorials</a></p>{% endif %}

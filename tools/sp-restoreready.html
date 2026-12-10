@@ -7,22 +7,54 @@ description: Could you restore every database right now, to what point, and how 
 <h1>sp_RestoreReady</h1>
 <p class="lead"><b>Could you restore every database right now?</b> <code>sp_RestoreReady</code> reads msdb backup history and tells you, for every database, whether it can be restored, to what point in time, how much data you would lose, and roughly how long the restore would take. It checks the full, differential and log chain for breaks.</p>
 <blockquote><p><b>Preview (version 0.9).</b> This release has not yet been tested across SQL Server versions. Run it on a non-production instance first and report problems.</p></blockquote>
-<p><a class="btn" href="{{ '/downloads/sp_RestoreReady.sql' | relative_url }}">Download sp_RestoreReady.sql</a></p>
+<section class="run" id="quick-start" aria-labelledby="run-h">
+  <h2 id="run-h">Run it in three steps</h2>
+  <ol>
+    <li><div><p><b>Download</b> the script.</p><p><a class="btn" href="{{ '/downloads/sp_RestoreReady.sql' | relative_url }}">Download sp_RestoreReady.sql</a></p></div></li>
+    <li><div><p><b>Install</b> it once: run the script in <code>master</code> or your DBA database.</p></div></li>
+    <li><div><p><b>Run</b> it.</p>
+<pre>{% raw %}<code>EXECUTE dbo.sp_RestoreReady</code>{% endraw %}</pre></div></li>
+  </ol>
+</section>
 <p>Pure T-SQL and read-only. SQL Server 2016 or later. Read access to msdb; sysadmin recommended. It reads backup history only and does not open backup files, so it cannot tell whether a file has been deleted or moved.</p>
 
-<h2 id="quick-start">Quick start</h2>
-<pre><code>EXECUTE dbo.sp_RestoreReady</code></pre>
-<p>Install it once in <code>master</code> or your DBA database by running the script.</p>
+<h2 id="output">What you get back</h2>
+<p>The first result set has one row per database. These are its columns:</p>
+<table><thead><tr><th>Status</th><th>DatabaseName</th><th>RecoveryModel</th><th>CanRecoverTo</th><th>DataLossExposureMinutes</th><th>AllowedMinutes</th><th>LastFullBackup</th><th>LastDiffBackup</th><th>LastUsableLogBackup</th><th>LogChainBreaks</th><th>BackupsToRestore</th><th>RestoreSizeGB</th><th>RoughRestoreMinutes</th><th>Notes</th></tr></thead><tbody>
+<tr><td class="ph" colspan="14">A real first run goes here. The tool has not been run on a server yet, so there is no honest sample to show.</td></tr>
+</tbody></table>
+<p>When you name one database, a second result set follows with its restore sequence. <a href="#results">What it returns</a> lists both, and <a href="#reference">Status values</a> explains each status.</p>
 
-<h2 id="results">What it returns</h2>
+<h2 id="common-runs">Common runs</h2>
+<ul class="recipes">
+  <li><b>One database, with its restore sequence</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_RestoreReady
+@DatabaseName = N'SalesDb'</code>{% endraw %}</pre></li>
+  <li><b>A stricter data-loss limit</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_RestoreReady
+@RpoMinutes = 15,
+@SimpleRpoHours = 12</code>{% endraw %}</pre></li>
+  <li><b>Log backups every 15 minutes</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_RestoreReady
+@RpoMinutes = 15</code>{% endraw %}</pre></li>
+  <li><b>Weekly full backups for SIMPLE databases</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_RestoreReady
+@SimpleRpoHours = 168</code>{% endraw %}</pre></li>
+</ul>
+<p>All seven are under <a href="#examples">Examples</a>.</p>
+
+<h2>Reference</h2>
+<p>Everything below is folded. Open a section, or follow a link into it.</p>
+<details class="ref" id="results"><summary>What it returns <span>· 2 result sets</span></summary><div>
 <table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
 <tr><td>1. Databases</td><td>Status, the time each database can be recovered to, data-loss exposure in minutes, log chain breaks, backups to restore, restore size and a rough restore time.</td></tr>
 <tr><td>2. Restore sequence</td><td>Only with @DatabaseName: the backups to restore in order, with their files and whether to use NORECOVERY or RECOVERY.</td></tr>
 </tbody></table>
+</div></details>
 
 <style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px;margin-top:40px;padding-top:10px;border-top:1px solid var(--line)}.prm p{margin:6px 0}.prm .map{color:var(--muted);font-size:15px}.prm .def{font-size:15px}.prm .def b{color:var(--ink)}.ptable td:first-child{white-space:nowrap}</style>
+<details class="ref"><summary>Parameters (4) <span>· every one is optional</span></summary><div>
 <section id="parameters" class="prm">
-  <h2>Parameters</h2>
   <p>Every parameter is optional, so a call names only what it changes.</p>
   <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
   <tr><td><a href="#DatabaseName">@DatabaseName</a></td><td>sysname</td><td>NULL</td><td>Every database, or one database with its restore sequence</td></tr>
@@ -61,8 +93,9 @@ description: Could you restore every database right now, to what point, and how 
   <tr><td>1</td><td>Print example calls and exit. Nothing is checked.</td></tr></tbody></table>
   <p class="def">The default is <b>0</b>.</p>
 </section>
+</div></details>
 
-<h2 id="reference">Status values</h2>
+<details class="ref" id="reference"><summary>Status values <span>· what each status means</span></summary><div>
 <table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody>
 <tr><td>NO FULL BACKUP</td><td>No full backup since the database was created or restored here.</td></tr>
 <tr><td>BACKUP DISCARDED (NUL)</td><td>The last full backup was written to the NUL device, so nothing was kept.</td></tr>
@@ -70,9 +103,10 @@ description: Could you restore every database right now, to what point, and how 
 <tr><td>EXPOSED</td><td>Restorable, but the data loss would exceed the allowed limit.</td></tr>
 <tr><td>READY</td><td>Restorable within the allowed data loss.</td></tr>
 </tbody></table>
+</div></details>
 
+<details class="ref"><summary>Examples (7)</summary><div>
 <section id="examples">
-  <h2>Examples</h2>
   <p>Run these on the server whose backups you want to check, in the database where you installed <code>sp_RestoreReady</code>.</p>
 
   <h3>A. Check every database</h3>
@@ -105,13 +139,16 @@ description: Could you restore every database right now, to what point, and how 
 <pre>{% raw %}<code>EXECUTE dbo.sp_RestoreReady
 @Help = 1</code>{% endraw %}</pre>
 </section>
+</div></details>
 
-<h2 id="limits">Limits</h2>
+<details class="ref" id="limits"><summary>Limits</summary><div>
 <p>The rough restore time is the time the backups took to write, which is usually the same order of magnitude as a restore. Availability group databases may be backed up on another replica, whose history is not on this server.</p>
+</div></details>
 
-<h2 id="history">Version history</h2>
+<details class="ref" id="history"><summary>Version history</summary><div>
 <table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
 <tr><td>0.9</td><td>2026-12-07</td><td>First preview.</td></tr>
 </tbody></table>
+</div></details>
 
 {% include comments.html %}

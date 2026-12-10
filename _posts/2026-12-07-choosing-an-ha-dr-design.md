@@ -7,6 +7,20 @@ description: Start from recovery targets, not features. A comparison of backups,
 level: Advanced
 versions: SQL Server 2016 and later
 tags: [architecture, high-availability, disaster-recovery, design, sql-server]
+quick:
+  points:
+    - 'Start from recovery targets, not features: how much data can this system lose (RPO), and how long can it be down (RTO)?'
+    - 'Get both numbers from the system''s owner, in writing, separately for local failure and site failure.'
+    - 'High availability is not disaster recovery. A synchronous replica in the same building does nothing when the building is lost.'
+    - 'Nothing replaces backups. Every replication method copies a dropped table or a bad update to the other side within seconds.'
+    - 'A design is a claim until tested. Record actual data loss and downtime from each test against the targets.'
+  links:
+    - text: 'Know what each option delivers'
+      to: '#step-2-know-what-each-option-delivers'
+    - text: 'Three worked designs'
+      to: '#step-4-three-worked-designs'
+    - text: 'Prove it'
+      to: '#step-6-prove-it'
 ---
 
 "Which is better, a cluster or an availability group?" is the wrong first question. The right one is "how much data can this system lose, and how long can it be down?" Once those two numbers exist, most of the design chooses itself. This is the kind of decision that separates an administrator from an architect: the options are well known, and the skill is matching them to what the business actually needs and will pay for.

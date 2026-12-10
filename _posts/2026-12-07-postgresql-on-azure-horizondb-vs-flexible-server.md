@@ -5,6 +5,17 @@ description: Microsoft now has two managed PostgreSQL services. How they differ 
 level: Intermediate
 versions: Azure Database for PostgreSQL flexible server; Azure HorizonDB (December 2026)
 tags: [cloud, azure, postgresql, horizondb, architecture]
+quick:
+  points:
+    - 'Start on Flexible Server unless you can name the specific limit that rules it out. Choose HorizonDB when the workload is clearly large, write-heavy and business-critical.'
+    - 'Flexible Server is community PostgreSQL on a managed VM with attached storage. HorizonDB separates compute from storage, the same family of design as Hyperscale or Aurora.'
+    - 'Check regions first. HorizonDB had 13 at general availability, against more than 60 for Flexible Server.'
+    - 'Check each extension and feature you depend on against HorizonDB''s supported list before deciding.'
+  links:
+    - text: 'Six questions that decide it'
+      to: '#six-questions-that-decide-it'
+    - text: 'A reasonable default'
+      to: '#a-reasonable-default'
 ---
 
 Microsoft used to have one answer for PostgreSQL on Azure. It now has two: **Azure Database for PostgreSQL flexible server**, and the newer **Azure HorizonDB**. They are not tiers of the same product. They are different architectures, and choosing between them is a design decision.

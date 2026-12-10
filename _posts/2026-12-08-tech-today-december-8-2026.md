@@ -6,6 +6,18 @@ description: The news from December 7 and 8, 2026, and how it changes the job of
 level: All levels
 versions: News roundup, December 8, 2026
 tags: [news, ai, security, encryption, post-quantum, breaches, ai-agents, regulation]
+quick:
+  points:
+    - 'Two AI labs said their researchers found weaknesses in some of the cryptography that protects the internet. The weaknesses do not affect NIST''s post-quantum standards.'
+    - 'The NSA urged national security system owners to accelerate the move to post-quantum cryptography. Inventory every place your data platform uses encryption this quarter.'
+    - 'Attackers used AI tools in a breach covering more than 273 million customers. Shorten patch cycles and remove standing admin rights.'
+    - 'Large vendors formed a group to move data between AI agents. Treat agent memory as production data: access control, retention and audit.'
+    - 'California''s proposed Assure Act would let state officials order an emergency halt to training of the most advanced AI systems. It is a proposal, not law.'
+  links:
+    - text: 'Breaches: one AI-assisted, two that stopped operations'
+      to: '#breaches-one-ai-assisted-two-that-stopped-operations'
+    - text: 'What this means for you'
+      to: '#what-this-means-for-you'
 ---
 
 Three stories from the last two days point the same way: AI is now strong enough to change security on both sides. Labs report it found weaknesses in cryptography the internet relies on. Attackers used it to break into a company with hundreds of millions of customers. Meanwhile the big vendors are wiring AI agents together, and lawmakers want the power to stop training runs. Below is what happened, then what it means for people who run databases and data platforms.

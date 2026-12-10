@@ -7,6 +7,26 @@ description: Snowflake can now apply several tag-based row access policies to on
 level: Intermediate
 versions: Snowflake Enterprise edition and higher (multiple tag-based policies in preview, November 2026)
 tags: [data-engineering, snowflake, row-level-security, governance, tags]
+quick:
+  points:
+    - 'Snowflake can now apply several tag-based row access policies to one table, a preview since November 23, 2026. By default they combine with AND.'
+    - 'To combine a policy with OR, mark it `PERMISSIVE` when setting it on the tag. Use that rarely, for a clearly named exception such as auditors.'
+    - 'Give each concern its own tag and policy, then tag the table.'
+  command: |
+    ALTER TAG governance.tags.tag_region SET ROW ACCESS POLICY governance.policies.rap_region;
+    ALTER TAG governance.tags.tag_dept   SET ROW ACCESS POLICY governance.policies.rap_department;
+
+    ALTER TABLE sales.orders SET TAG governance.tags.tag_region = 'true',
+                                 governance.tags.tag_dept   = 'true';
+  lang: sql
+  then:
+    - 'A tag-based policy binds to columns by name and data type. If the table has no matching column, the policy is not enforced and nothing warns you.'
+    - 'Test from the user''s side for each role that matters. A role with no mapping should see nothing.'
+  links:
+    - text: 'Designing layers that stay understandable'
+      to: '#designing-layers-that-stay-understandable'
+    - text: 'Test from the user''s side'
+      to: '#test-from-the-users-side'
 ---
 
 Row-level security answers "which rows may this person see?" In Snowflake it is done with **row access policies**, and since 2026 those policies can be attached to **tags** so that tagging a table is enough to protect it. On November 23, 2026 Snowflake put a further step into preview: several tag-based row access policies on the same table, for example one rule by region and another by department. [Snowflake release notes](https://docs.snowflake.com/en/release-notes/new-features)

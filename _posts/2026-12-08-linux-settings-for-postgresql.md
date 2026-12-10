@@ -7,6 +7,27 @@ description: The Linux settings the PostgreSQL documentation actually asks for, 
 level: Intermediate
 versions: PostgreSQL 16 to 19 on Linux
 tags: [postgresql, linux, os, huge-pages, memory, storage, performance]
+quick:
+  points:
+    - 'The PostgreSQL docs ask for little: huge pages sized to shared memory, a decision on overcommit and the OOM killer, transparent huge pages off, sane limits and safe storage.'
+    - 'With the default `huge_pages = try`, a server can look configured and still not use huge pages.'
+    - 'Stop the server, then ask PostgreSQL how many huge pages it needs.'
+  command: |
+    # Server stopped. On Debian and Ubuntu the binary is under /usr/lib/postgresql/<version>/bin/
+    postgres -D $PGDATA -C shared_memory_size_in_huge_pages
+    grep ^Hugepagesize /proc/meminfo
+    ls /sys/kernel/mm/hugepages
+  lang: bash
+  then:
+    - 'Reserve at least that many with `vm.nr_hugepages`, then set `huge_pages = on` so a missing pool stops startup.'
+    - 'Compare `CommitLimit` with `Committed_AS` before setting `vm.overcommit_memory=2`, and test on a non-production server first.'
+  links:
+    - text: 'Overcommit and the OOM killer'
+      to: '#decide-how-to-handle-overcommit-and-the-oom-killer'
+    - text: 'File systems and storage'
+      to: '#file-systems-and-storage'
+    - text: 'Checklist'
+      to: '#checklist'
 ---
 
 Search for "Linux tuning for PostgreSQL" and you get long lists of unsourced sysctl values. The PostgreSQL documentation asks for much less: huge pages sized to shared memory, a decision about overcommit and the OOM killer, transparent huge pages left off, sane limits, and storage that really writes what it says it wrote. This post covers each one with the commands from the docs, and ends with a checklist for any new server such as `PGPROD01`.

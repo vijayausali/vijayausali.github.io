@@ -2,7 +2,7 @@
 
 Read this before doing any work on the site. It gives the current state, the rules, and what is open. `POSTING.md` has the writing rules and `PLAN.md` has the content queue; this file does not repeat them.
 
-Last updated: 2026-12-09, after pull request #43.
+Last updated: 2026-12-09, in the quick answers pull request (after #44).
 
 ## What this is
 
@@ -27,7 +27,7 @@ Last updated: 2026-12-09, after pull request #43.
 
 | Path | What it holds |
 | --- | --- |
-| `_posts/` | Tutorials, news, weekly issues and big-question explainers (97 files) |
+| `_posts/` | Tutorials, quick fixes, news, weekly issues and big-question explainers (98 files). Every post has a `quick:` block in its front matter |
 | `guides/` | Longer hub pages: availability groups, backup and restore, logins, performance troubleshooting |
 | `tools/` | One page per tool, plus `tools/index.html` |
 | `downloads/` | The `.sql` files the tool pages link to |
@@ -35,7 +35,8 @@ Last updated: 2026-12-09, after pull request #43.
 | `what-changed/` | Weekly "What Changed?" section and its feed |
 | `news/` | News listing ("Tech today" and monthly reviews) |
 | `search.json`, `assets/search.js`, `search/` | Client-side search. Posts and tool pages are indexed automatically |
-| `_layouts/`, `_includes/`, `assets/site.css` | Templates and the one stylesheet |
+| `_layouts/`, `_includes/`, `assets/site.css` | Templates and the one stylesheet. `_layouts/post.html` draws the Quick answer box from `quick:` and the reading time |
+| `assets/quick.js` | Folds numbered steps (only step 1 open, Expand all), builds the "On this page" list, adds copy buttons to code, and opens folded sections when a link points into them. Without JavaScript, post steps stay open and folded tool sections open with a click |
 | `POSTING.md` | Writing rules and formats for every content type |
 | `PLAN.md` | Dated queue of posts. Tick an item in the pull request that publishes it |
 
@@ -72,6 +73,7 @@ Neither merges anything. **If a content pull request covering a due plan item is
 - There is no local Jekyll build in the agent environment. Validate front matter as YAML before committing, and check that every internal link points at a file that exists.
 - A `description:` containing `: ` must be quoted, or the page fails to build.
 - Code containing `{{` or `{%` must be wrapped in `{% raw %}` ... `{% endraw %}`.
+- A tool page's sections live inside `<details class="ref">`. Keep every existing `id` when editing one: `MoreInfo` links in the scripts point at check ids such as `#c202`, and `assets/quick.js` opens the folded section when someone arrives on such a link.
 - Kramdown heading anchors drop leading numbers: `## 12. What changed` becomes `#what-changed`.
 - After a merge, wait for the Pages deploy to finish before checking the live page. A page that looks unstyled right after a deploy is usually a cached copy.
 - Opening pull requests: `gh pr create` has been blocked in some sessions. `gh api repos/vijayausali/vijayausali.github.io/pulls -f title=... -f head=... -f base=main -f body=...` works.
@@ -80,14 +82,10 @@ Neither merges anything. **If a content pull request covering a due plan item is
 
 ## Open items
 
-1. **Quick answers (Vijay's current priority).** He finds the long pages too slow for readers who want fast answers. Proposed, not yet approved in detail:
-   - A "Quick answer" box at the top of every post (three to five bullets and the one command), from a new front matter field.
-   - Layout changes: sticky "On this page" list, collapsible steps with "Expand all", copy buttons on code, reading time.
-   - Shorter new posts (500 to 900 words) with the answer first: needs a `POSTING.md` change.
-   - A "Quick fix" format: 150 to 300 words, symptom, cause, command, link to the full tutorial.
-   - Search results that show the quick answer.
-   - Tool pages: install, one command and sample output at the top; collapse the parameter reference.
-   He asked for a mock before anything is built, as was done for the sp_DeadWeight email report.
+1. **Quick answers: built (pull request after #44).** Every post has a Quick answer box from `quick:` front matter, reading time, folded steps, an "On this page" list and copy buttons. Tool pages lead with download, install and run, show the first result set's columns, and fold the reference. Search shows the quick answer. `POSTING.md` now asks for 500 to 900 words, answer first, a required `quick:` block, and describes the Quick fix format (`series: quick-fix`; the first is "Error 9002: the transaction log is full"). Still open:
+   - Each tool page's "What you get back" table has a placeholder row. Replace it with a real first run once the tool has been run on a server (see item 2).
+   - Existing posts were not shortened; only new posts follow the 500 to 900 word rule.
+   - The quick answers for the 97 older posts were written in one pass from each post's own text. Treat them like the rest of the post: correct them if the post changes.
 2. **Automated tests.** No `.github/workflows` exists. Plan: a GitHub Actions workflow that starts SQL Server 2019, 2022 and 2025 in containers, creates sample objects, installs every file in `downloads/` and runs it. Vijay has no Windows PC, so this is the main route to real testing. Until it exists, keep "preview, untested" on the tool pages.
 3. **Pull request #24** ("Show sp_DeadWeight on the home page") is stale and conflicts with the redesigned home page. The Tools section already lists the tool. It can be closed; adding the tool to Featured is Vijay's decision.
 4. **Comments and reactions** are built but hidden until `giscus.category_id` in `_config.yml` is filled in (Vijay needs to supply the value from giscus.app).

@@ -29,7 +29,7 @@
     docs.forEach(function (d) {
       var score = 0, all = true;
       ts.forEach(function (t) {
-        var s = count(d._t, t) * 12 + count(d._g, t) * 6 + count(d._d, t) * 4 + count(d._b, t);
+        var s = count(d._t, t) * 12 + count(d._g, t) * 6 + count(d._d, t) * 4 + count(d._q, t) * 4 + count(d._b, t);
         if (!s && t.length > 3 && d._s.indexOf(t) !== -1) s = 8;   // "alwayson" finds "Always On"
         if (!s) all = false;
         score += s;
@@ -39,7 +39,8 @@
     hits.sort(function (a, b) { return b.s - a.s; });
     status.textContent = hits.length ? hits.length + (hits.length === 1 ? ' result' : ' results') + ' for "' + q + '"' : 'Nothing found for "' + q + '". Try a shorter or different word.';
     list.innerHTML = hits.slice(0, 30).map(function (h) {
-      return '<li><a href="' + esc(h.d.u) + '">' + esc(h.d.t) + '</a><p>' + esc(h.d.k) + ' · ' + snippet(h.d, ts) + '</p></li>';
+      var qa = h.d.q ? '<p class="q"><b>Quick answer:</b> ' + esc(h.d.q) + '</p>' : '';
+      return '<li><a href="' + esc(h.d.u) + '">' + esc(h.d.t) + '</a><p>' + esc(h.d.k) + ' · ' + snippet(h.d, ts) + '</p>' + qa + '</li>';
     }).join('');
   }
 
@@ -48,7 +49,7 @@
   status.textContent = 'Loading…';
   fetch(window.SEARCH_INDEX).then(function (r) { return r.json(); }).then(function (data) {
     docs = data.map(function (d) {
-      d._t = d.t.toLowerCase(); d._d = d.d.toLowerCase(); d._g = d.g.toLowerCase(); d._b = d.b.toLowerCase();
+      d._t = d.t.toLowerCase(); d._d = d.d.toLowerCase(); d._g = d.g.toLowerCase(); d._b = d.b.toLowerCase(); d.q = d.q || ''; d._q = d.q.toLowerCase();
       d._s = (d._t + ' ' + d._g + ' ' + d._d).replace(/[^a-z0-9]+/g, '');
       return d;
     });
