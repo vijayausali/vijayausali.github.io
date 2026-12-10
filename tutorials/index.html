@@ -8,11 +8,11 @@ description: Step-by-step database, cloud, data and AI tutorials, newest first.
 <div class="filters" id="filters" role="group" aria-label="Filter tutorials by topic" hidden></div>
 <p class="meta" id="filter-count" aria-live="polite"></p>
 <ul class="list" id="tutorial-list">
-{% assign tutorials = site.posts | where_exp: "p", "p.series == nil or p.series == 'quick-fix'" %}
-{% for post in tutorials %}
+{% comment %} Tutorials and quick fixes only. GitHub Pages runs Jekyll 3.10, whose where_exp can't take "or", so the filter is an if inside the loop. {% endcomment %}
+{% for post in site.posts %}{% if post.series == nil or post.series == 'quick-fix' %}
   {% include topic.html p=post %}
   <li class="{{ topic_class }}" data-topic="{{ topic_label }}" data-level="{{ post.level }}"><span class="chip">{{ topic_label }}</span><a href="{{ post.url | relative_url }}">{{ post.title }}</a><p>{{ post.date | date: "%b %-d, %Y" }}{% if post.level %} · {{ post.level }}{% endif %} · {{ post.description }}</p></li>
-{% endfor %}
+{% endif %}{% endfor %}
 </ul>
 <script>
 (function () {
