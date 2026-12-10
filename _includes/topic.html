@@ -3,6 +3,7 @@
 {%- assign _t = _p.tags | join: ' ' | downcase | prepend: ' ' | append: ' ' -%}
 {%- if _p.series == 'news' -%}{%- assign topic_class = 't-news' -%}{%- assign topic_label = 'News' -%}
 {%- elsif _p.series == 'what-changed' -%}{%- assign topic_class = 't-news' -%}{%- assign topic_label = 'What Changed?' -%}
+{%- elsif _p.series == 'psos' -%}{%- assign topic_class = 't-ai' -%}{%- assign topic_label = 'PSOS daily' -%}
 {%- elsif _p.series == 'quick-fix' -%}{%- assign topic_class = 't-fix' -%}{%- assign topic_label = 'Quick fix' -%}
 {%- elsif _p.series == 'big-questions' -%}{%- assign topic_class = 't-career' -%}{%- assign topic_label = 'Big question' -%}
 {%- elsif _t contains ' ai ' or _t contains ' ai-agents ' or _t contains ' vector-search ' -%}{%- assign topic_class = 't-ai' -%}{%- assign topic_label = 'AI' -%}

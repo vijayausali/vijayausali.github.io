@@ -29,5 +29,6 @@ layout: default
 {% include comments.html %}
 {% if page.series == 'news' %}<p class="back"><a href="{{ '/news/' | relative_url }}">← All news</a></p>
 {% elsif page.series == 'what-changed' or page.series == 'big-questions' %}<p class="back"><a href="{{ '/what-changed/' | relative_url }}">← All What Changed? issues</a></p>
+{% elsif page.series == 'psos' %}<p class="back"><a href="{{ '/psos/' | relative_url }}">← All PSOS daily editions</a></p>
 {% elsif page.series == 'quick-fix' %}<p class="back"><a href="{{ '/tutorials/' | relative_url }}">← All tutorials and quick fixes</a></p>
 {% else %}<p class="back"><a href="{{ '/tutorials/' | relative_url }}">← All tutorials</a></p>{% endif %}
