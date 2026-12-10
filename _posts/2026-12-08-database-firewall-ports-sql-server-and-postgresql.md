@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-01-15 09:00:00 -0600
+date: 2026-12-08 08:00:00 -0600
 permalink: /tutorials/2026/12/08/database-firewall-ports-sql-server-and-postgresql/
 title: "Which ports to open for SQL Server, availability groups and PostgreSQL, and the exact firewall rules"
 description: The ports SQL Server, SQL Server Browser, the availability group endpoint and PostgreSQL really use, how to find the one an instance listens on, and firewall rules scoped to an application subnet with PowerShell, firewalld and ufw.

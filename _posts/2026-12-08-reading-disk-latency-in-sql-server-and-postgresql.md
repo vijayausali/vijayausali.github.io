@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-05-28 09:00:00 -0600
+date: 2026-12-08 08:20:00 -0600
 permalink: /tutorials/2026/12/08/reading-disk-latency-in-sql-server-and-postgresql/
 title: "Is it the storage? Reading disk latency from inside SQL Server and PostgreSQL"
 description: Measure read and write latency per file in SQL Server and per I/O type in PostgreSQL over a known window, then confirm it from Windows Performance Monitor or Linux iostat before you call the storage team.

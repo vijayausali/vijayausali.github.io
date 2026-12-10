@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-03-19 09:00:00 -0600
+date: 2026-12-08 08:10:00 -0600
 permalink: /tutorials/2026/12/08/windows-server-settings-for-sql-server/
 title: "Windows Server settings that matter for SQL Server: power plan, memory, instant file initialization, antivirus"
 description: Five operating system settings that change how SQL Server performs on Windows Server, how to check each one with T-SQL or a command, and what Microsoft's documentation recommends.

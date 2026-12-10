@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-04-16 09:00:00 -0600
+date: 2026-12-07 09:05:00 -0600
 permalink: /tutorials/2026/12/07/index-rebuild-vs-reorganize/
 title: "Index rebuild vs reorganize: what each does and when to use it"
 description: Measure fragmentation and page density, choose between REORGANIZE and REBUILD, and avoid maintenance that costs more than it saves.

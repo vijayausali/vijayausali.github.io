@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-04-09 09:00:00 -0600
+date: 2026-12-07 09:00:00 -0600
 permalink: /tutorials/2026/12/07/updating-statistics/
 title: "Updating statistics in SQL Server: when automatic isn't enough"
 description: How SQL Server decides statistics are stale, how to check them, and when to update with FULLSCAN, sampling or sp_updatestats.

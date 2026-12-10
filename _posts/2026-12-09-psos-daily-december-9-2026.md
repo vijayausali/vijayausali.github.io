@@ -2,6 +2,7 @@
 layout: psos
 series: psos
 title: "PSOS daily, December 9, 2026: agents now send most AI traffic, four vendors agree to share agent context, and attackers hunt for AI keys"
+seo_title: "PSOS daily, Dec 9, 2026: agents now send most AI traffic"
 description: "The first PSOS daily: agents passed 79% of tokens on one large AI router, OpenAI, Microsoft, Nvidia and Notion pledged portable agent context, Google added minis (one-job agents with their own accounts), attackers are scanning web servers for AI settings files, and new AI tools for bookkeeping, families, law and hospitals."
 permalink: /psos/2026-12-09/
 level: All levels

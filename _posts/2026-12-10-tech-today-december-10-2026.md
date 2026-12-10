@@ -2,6 +2,7 @@
 layout: post
 series: news
 title: "Tech today, December 10, 2026: an exploited .NET Framework flaw, pgAdmin security fixes, CloudNativePG 1.31 and new Claude agent controls"
+seo_title: "Tech today, Dec 10, 2026: exploited .NET Framework flaw"
 description: "The news from December 9 and 10, 2026 for people who run data: the NemesIIS flaw in ASP.NET on .NET Framework is being exploited, pgAdmin 4 v9.20 fixes 14 vulnerabilities, CloudNativePG 1.31 changes defaults, and Claude and Gemini updates."
 level: All levels
 versions: News roundup, December 10, 2026

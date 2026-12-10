@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-05-14 09:00:00 -0600
+date: 2026-12-07 09:25:00 -0600
 permalink: /tutorials/2026/12/07/blocking-and-deadlocks/
 title: "Blocking and deadlocks in SQL Server: find them, read them, fix them"
 description: The difference between blocking and a deadlock, the query that finds the head blocker, how to pull deadlock reports from the built-in system_health session, and the fixes that work.

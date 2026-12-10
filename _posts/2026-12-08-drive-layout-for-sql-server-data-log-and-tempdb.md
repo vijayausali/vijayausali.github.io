@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-04-23 09:00:00 -0600
+date: 2026-12-08 08:15:00 -0600
 permalink: /tutorials/2026/12/08/drive-layout-for-sql-server-data-log-and-tempdb/
 title: "Drive layout for SQL Server: where data, log, tempdb and backups should live"
 description: Why data files, log files, tempdb and backups belong on separate storage, how to see where every file lives today, and how to move a user database file or tempdb using Microsoft's documented steps, with notes for SQL Server on Azure VMs.

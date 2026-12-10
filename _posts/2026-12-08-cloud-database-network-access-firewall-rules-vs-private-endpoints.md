@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-10-22 09:00:00 -0600
+date: 2026-12-08 08:50:00 -0600
 permalink: /tutorials/2026/12/08/cloud-database-network-access-firewall-rules-vs-private-endpoints/
 title: "Azure SQL and Amazon RDS network access: firewall rules, private endpoints and security groups"
 description: How Azure SQL Database IP firewall rules, the Allow Azure services setting, private endpoints, connection policy and Amazon RDS security groups and public access fit together, with the documented commands and a dev/test versus production pattern.

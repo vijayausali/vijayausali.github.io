@@ -2,7 +2,7 @@
 
 Read this before doing any work on the site. It gives the current state, the rules, and what is open. `POSTING.md` has the writing rules and `PLAN.md` has the content queue; this file does not repeat them.
 
-Last updated: 2026-12-09, in the PSOS daily pull request (after #60).
+Last updated: 2026-12-10, in the SEO pull request (after #66).
 
 ## What this is
 
@@ -41,7 +41,7 @@ Last updated: 2026-12-09, in the PSOS daily pull request (after #60).
 | `POSTING.md` | Writing rules and formats for every content type |
 | `PLAN.md` | Dated queue of posts. Tick an item in the pull request that publishes it |
 
-URLs: posts are `/tutorials/YYYY/MM/DD/slug/`. Some older posts carry an explicit `permalink:` in front matter because they were re-dated; do not remove it.
+URLs: posts are `/tutorials/YYYY/MM/DD/slug/`. Some older posts carry an explicit `permalink:` in front matter; do not remove it. Until 2026-12-10, 59 of them showed dates from January to December 1, 2026 while their addresses said December 7 or 8. The SEO pull request of 2026-12-10 set each one's `date:` to the day in its address (keeping their old order within the day), so the date on the page, in the structured data and in the address agree. Keep it that way.
 
 ## Tools and their state
 
@@ -70,6 +70,17 @@ URLs: posts are `/tutorials/YYYY/MM/DD/slug/`. Some older posts carry an explici
 | PSOS daily edition | Daily, time to be set | Not set up yet. Planned to write that day's edition to the `POSTING.md` format and open a pull request |
 
 Neither merges anything. **If a content pull request covering a due plan item is still open at 7:40 PM, the nightly run writes the same item again.** Merge or close before then, or tick the item.
+
+## Search engines (SEO)
+
+Reviewed 2026-12-10. What is in place:
+
+- `jekyll-seo-tag` writes the meta description, canonical link, Open Graph and X/Twitter tags and the JSON-LD. `_layouts/default.html` calls it with `title=false` and writes the `<title>` itself: `seo_title` if the page has one, else `title`; " | DBA to Architect" is added only when the text is 50 characters or fewer.
+- Share image: `assets/img/og-default.png` (1200 x 630) is the default `image` for every page, set in `_config.yml` `defaults`. A page can set its own `image:`.
+- `seo_title` is set on the home page, every tool page and the tools list, and on news and PSOS editions (whose headlines are long). Rules in `POSTING.md`.
+- Tutorials and quick fixes end with "Related tutorials": up to four posts sharing the most tags (`_layouts/post.html`). Good `tags` make it better.
+- `jekyll-sitemap` makes `/sitemap.xml` (`/search/` is left out with `sitemap: false`); `robots.txt` points at it. The Google verification file `google50d5d30e99590eb8.html` is in the root; do not delete or rename it.
+- Not known from the repository: whether Vijay has finished verification in Google Search Console and submitted the sitemap there.
 
 ## Working in this repository: things that have bitten before
 

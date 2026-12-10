@@ -25,6 +25,31 @@ layout: default
 </article>
 <aside class="rail" hidden><nav class="toc" aria-label="On this page"><b>On this page</b><ol class="toc-l"></ol></nav></aside>
 </div>
+{% if page.series == nil or page.series == 'quick-fix' %}
+{%- comment -%} Related tutorials: up to four tutorials or quick fixes that share the most tags with this one, newest first on a tie. Keys sort as (100 - shared tags)~(1000 + position in site.posts). {%- endcomment -%}
+{%- assign rel_keys = '' -%}
+{%- for rp in site.posts -%}
+  {%- assign rel_i = forloop.index0 | plus: 1000 -%}
+  {%- if rp.url != page.url -%}{%- if rp.series == nil or rp.series == 'quick-fix' -%}
+    {%- assign rel_n = 0 -%}
+    {%- for tg in rp.tags -%}{%- if page.tags contains tg -%}{%- assign rel_n = rel_n | plus: 1 -%}{%- endif -%}{%- endfor -%}
+    {%- if rel_n > 0 -%}{%- assign rel_k = 100 | minus: rel_n -%}{%- capture rel_keys -%}{{ rel_keys }}{{ rel_k }}~{{ rel_i }},{%- endcapture -%}{%- endif -%}
+  {%- endif -%}{%- endif -%}
+{%- endfor -%}
+{%- assign rel_sorted = rel_keys | split: ',' | sort -%}
+{%- if rel_sorted.size > 0 %}
+<section class="related" aria-labelledby="related-h">
+<h2 id="related-h">Related tutorials</h2>
+<ul class="list">
+{%- for rk in rel_sorted limit: 4 -%}
+  {%- assign rel_idx = rk | split: '~' | last | minus: 1000 -%}{%- assign rp = site.posts[rel_idx] -%}
+  {% include topic.html p=rp %}
+  <li class="{{ topic_class }}"><span class="chip">{{ topic_label }}</span><a href="{{ rp.url | relative_url }}">{{ rp.title }}</a><p>{{ rp.description }}</p></li>
+{%- endfor %}
+</ul>
+</section>
+{%- endif %}
+{% endif %}
 {% include subscribe.html %}
 {% include comments.html %}
 {% if page.series == 'news' %}<p class="back"><a href="{{ '/news/' | relative_url }}">← All news</a></p>

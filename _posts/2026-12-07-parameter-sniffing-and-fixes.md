@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-04-02 09:00:00 -0600
+date: 2026-12-07 08:55:00 -0600
 permalink: /tutorials/2026/12/07/parameter-sniffing-and-fixes/
 title: "Parameter sniffing in SQL Server: how to spot it and the fixes that work"
 description: Why the same stored procedure is fast one minute and slow the next, and when to use RECOMPILE, OPTIMIZE FOR, Query Store or PSP optimization.

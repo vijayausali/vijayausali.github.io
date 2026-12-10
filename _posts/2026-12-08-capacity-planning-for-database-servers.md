@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-09-21 09:00:00 -0600
+date: 2026-12-08 08:40:00 -0600
 permalink: /tutorials/2026/12/08/capacity-planning-for-database-servers/
 title: "Capacity planning for database servers: forecasting CPU, memory and storage for the next 12 months"
 description: Collect a small daily history of CPU, memory and storage from SQL Server's own views, fit a straight-line trend in T-SQL, and turn the 12-month projection into a sizing decision against your own headroom policy.

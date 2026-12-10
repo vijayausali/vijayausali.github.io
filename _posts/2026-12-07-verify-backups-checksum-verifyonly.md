@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-01-12 09:00:00 -0600
+date: 2026-12-07 08:05:00 -0600
 permalink: /tutorials/2026/12/07/verify-backups-checksum-verifyonly/
 title: "Verifying SQL Server backups with CHECKSUM and RESTORE VERIFYONLY"
 description: What backup checksums and VERIFYONLY really check, what they miss, and why a test restore with CHECKDB is still the only proof.

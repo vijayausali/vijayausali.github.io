@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-04-27 09:00:00 -0600
+date: 2026-12-07 09:10:00 -0600
 permalink: /tutorials/2026/12/07/tempdb-configuration/
 title: "Configuring tempdb in SQL Server: files, sizes and contention"
 description: How many tempdb data files to create, how to size them, and how to spot the allocation contention that multiple files fix.

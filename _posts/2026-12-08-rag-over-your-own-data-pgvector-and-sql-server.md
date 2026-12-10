@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-10-12 09:00:00 -0600
+date: 2026-12-08 08:45:00 -0600
 permalink: /tutorials/2026/12/08/rag-over-your-own-data-pgvector-and-sql-server/
 title: "RAG over your own data: retrieval with pgvector and SQL Server 2025 vectors"
 description: How to design a chunk table, store and search embeddings in PostgreSQL with pgvector and in SQL Server 2025, keep them fresh, and make sure the model only sees rows the user is allowed to see.

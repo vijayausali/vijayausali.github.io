@@ -21,6 +21,16 @@ plugins:
 social:
   name: Vijay Ausali
 lang: en_US
+# Share image for every page (Open Graph and X/Twitter cards). A page can set its own `image:` in front matter.
+defaults:
+  - scope:
+      path: ""
+    values:
+      image:
+        path: /assets/img/og-default.png
+        width: 1200
+        height: 630
+        alt: "DBA to Architect: databases, cloud, data engineering and AI"
 # Comments and like/dislike reactions (giscus). Hidden until category_id is filled in.
 giscus:
   repo: vijayausali/vijayausali.github.io

@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-07-23 09:00:00 -0600
+date: 2026-12-08 08:30:00 -0600
 permalink: /tutorials/2026/12/08/availability-group-listeners-across-subnets/
 title: "Availability group listeners across subnets: MultiSubnetFailover, DNS and slow reconnects"
 description: How a multi-subnet availability group listener works, the T-SQL to create and extend it, the connection string setting that keeps reconnects fast, and the two cluster settings that decide what older clients see in DNS.

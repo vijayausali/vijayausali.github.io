@@ -1,6 +1,6 @@
 ---
 layout: post
-date: 2026-07-20 09:00:00 -0600
+date: 2026-12-07 10:10:00 -0600
 permalink: /tutorials/2026/12/07/sql-agent-jobs-and-alerts/
 title: "SQL Server Agent jobs and alerts: a setup that tells you when things break"
 description: Set up Database Mail, an operator, failure notifications on every job and alerts for serious errors, with the T-SQL for each and the habits that keep Agent jobs dependable.
