@@ -124,7 +124,7 @@ For a background job that can afford to lose, set `SET DEADLOCK_PRIORITY LOW;` s
 
 - Alert when any request has been blocked longer than a threshold you choose, such as 30 seconds.
 - Count deadlocks per day from `system_health`; a rising count after a release points at the change.
-- The free [sp_Vitals]({{ '/tools/sp-vitals/' | relative_url }}) flags long blocking at the moment it runs (preview, not yet tested on a live server).
+- The free [sp_Vitals]({{ '/tools/sp-vitals/' | relative_url }}) flags long blocking at the moment it runs (preview).
 
 ## Checklist
 

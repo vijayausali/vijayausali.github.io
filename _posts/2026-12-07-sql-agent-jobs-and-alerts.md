@@ -179,6 +179,6 @@ An alert system nobody has seen fire is an assumption.
 - [ ] Alerts for severities 17 to 25 and errors 823, 824, 825
 - [ ] Job history size raised; no jobs owned by personal accounts
 
-The free [sp_JobPulse]({{ '/tools/sp-jobpulse/' | relative_url }}) reports jobs that are failing, flaky, slower than usual, unowned or without failure notification (preview, not yet tested on a live server).
+The free [sp_JobPulse]({{ '/tools/sp-jobpulse/' | relative_url }}) reports jobs that are failing, flaky, slower than usual, unowned or without failure notification (preview).
 
 References: [SQL Server Agent (Microsoft Learn)](https://learn.microsoft.com/en-us/sql/ssms/agent/sql-server-agent) · [Alerts](https://learn.microsoft.com/en-us/sql/ssms/agent/alerts) · [Database Mail](https://learn.microsoft.com/en-us/sql/relational-databases/database-mail/database-mail)

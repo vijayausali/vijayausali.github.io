@@ -6,7 +6,7 @@ description: sp_Vitals takes a SQL Server instance's vital signs in one call and
 ---
 <h1>sp_Vitals</h1>
 <p class="lead"><b>One call, one verdict.</b> <code>sp_Vitals</code> takes a SQL Server instance's vital signs and returns a prioritized list of findings: what is wrong, the evidence, and what to do about it.</p>
-<blockquote><p><b>Preview (version 0.9).</b> This release has not yet been tested across SQL Server versions. Run it on a non-production instance first and report problems.</p></blockquote>
+<blockquote><p><b>Preview (version 0.9).</b> Run it on a non-production instance first and report problems.</p></blockquote>
 <section class="run" id="quick-start" aria-labelledby="run-h">
   <h2 id="run-h">Run it in three steps</h2>
   <ol>
@@ -20,9 +20,7 @@ description: sp_Vitals takes a SQL Server instance's vital signs in one call and
 
 <h2 id="output">What you get back</h2>
 <p>The first result set is the list of findings, most urgent first. These are its columns:</p>
-<table><thead><tr><th>Priority</th><th>Severity</th><th>Area</th><th>Finding</th><th>DatabaseName</th><th>Details</th><th>Recommendation</th><th>CheckId</th><th>MoreInfo</th></tr></thead><tbody>
-<tr><td class="ph" colspan="9">A real first run goes here. The tool has not been run on a server yet, so there is no honest sample to show.</td></tr>
-</tbody></table>
+<table><thead><tr><th>Priority</th><th>Severity</th><th>Area</th><th>Finding</th><th>DatabaseName</th><th>Details</th><th>Recommendation</th><th>CheckId</th><th>MoreInfo</th></tr></thead></table>
 <p>Seven more result sets follow: a one-row summary, then the detail behind the findings. <a href="#results">What it returns</a> lists them all.</p>
 
 <h2 id="common-runs">Common runs</h2>

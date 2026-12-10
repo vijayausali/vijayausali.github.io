@@ -148,6 +148,6 @@ Treat an agent like an application you do not fully trust: its own login, read-o
 - [ ] Monitoring accounts hold view permissions only
 - [ ] Role membership reviewed quarterly
 
-The free [sp_WhoHasAccess]({{ '/tools/sp-whohasaccess/' | relative_url }}) lists server and database role members in one call (preview, not yet tested on a live server).
+The free [sp_WhoHasAccess]({{ '/tools/sp-whohasaccess/' | relative_url }}) lists server and database role members in one call (preview).
 
 References: [Server-level roles (Microsoft Learn)](https://learn.microsoft.com/sql/relational-databases/security/authentication-access/server-level-roles) · [Database-level roles](https://learn.microsoft.com/en-us/sql/relational-databases/security/authentication-access/database-level-roles)

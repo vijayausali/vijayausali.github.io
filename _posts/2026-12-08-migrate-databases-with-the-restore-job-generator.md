@@ -34,7 +34,7 @@ A backup-and-restore migration is simple, but the outage lasts as long as the re
 
 The [earlier runbook]({{ '/tutorials/2026/12/07/migrate-many-databases-to-a-new-server/' | relative_url }}) covers inventory, file planning and grouping. This post adds the low-downtime part.
 
-Version 1.2 of the procedure has not yet been run on a live server. Rehearse the whole sequence on non-production servers first.
+Rehearse the whole sequence on non-production servers first.
 
 ## 1. Check the prerequisites
 

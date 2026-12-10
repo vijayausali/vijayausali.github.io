@@ -124,7 +124,7 @@ SELECT SUSER_SNAME() AS login_name, USER_NAME() AS user_name, HAS_DBACCESS(N'Sal
 REVERT;
 ```
 
-The free [sp_WhoHasAccess]({{ '/tools/sp-whohasaccess/' | relative_url }}) lists orphaned users across all databases in one call (preview, not yet tested on a live server).
+The free [sp_WhoHasAccess]({{ '/tools/sp-whohasaccess/' | relative_url }}) lists orphaned users across all databases in one call (preview).
 
 For login types, server roles, password policy and SQL Agent security in depth, read [SQL Server logins and SQL Agent security: the complete guide]({{ '/guides/sql-server-logins/' | relative_url }}).
 

@@ -45,18 +45,19 @@ URLs: posts are `/tutorials/YYYY/MM/DD/slug/`. Some older posts carry an explici
 
 ## Tools and their state
 
-| Tool | Version | Tested on a real SQL Server? |
+| Tool | Version | Run on a real SQL Server? |
 | --- | --- | --- |
-| `sp_Vitals` | 0.9 preview | No |
-| `sp_RestoreReady` | 0.9 preview | No |
-| `sp_JobPulse` | 0.9 preview | No |
-| `sp_WhoHasAccess` | 0.9 preview | No |
-| `sp_MigrationReady` | 0.9 preview | No |
-| `sp_SpaceForecast` | 0.9 preview | No |
-| `sp_DeadWeight` (with `_Setup`, `_Collect`, `_CollectSetup`) | 0.5 preview | No |
-| `usp_GenerateRestoreJobs` (Restore Job Generator) | 1.2 | Check with Vijay |
+| `sp_Vitals` | 0.9 preview | Yes, by Vijay at work |
+| `sp_RestoreReady` | 0.9 preview | Yes, by Vijay at work |
+| `sp_JobPulse` | 0.9 preview | Yes, by Vijay at work |
+| `sp_WhoHasAccess` | 0.9 preview | Yes, by Vijay at work |
+| `sp_MigrationReady` | 0.9 preview | Yes, by Vijay at work |
+| `sp_SpaceForecast` | 0.9 preview | Yes, by Vijay at work |
+| `sp_SupportClock` | 0.9 preview | Yes, by Vijay at work |
+| `sp_DeadWeight` (with `_Setup`, `_Collect`, `_CollectSetup`) | 0.5 preview | Yes, by Vijay at work |
+| `usp_GenerateRestoreJobs` (Restore Job Generator) | 1.2 | Yes, by Vijay at work (covered by his 2026-12-10 word on "the tools"; confirm if it matters) |
 
-**None of the preview tools has been executed.** They were only checked for balanced quotes, brackets and blocks. Expect errors on first run. This is the largest open risk on the site.
+**Vijay said on 2026-12-10 that he has run the tools at work.** On his ask, every "not run on a server yet" and "not yet tested on a live server" notice was removed from tool pages, posts, About and Start here. Do not add such notices back. No automated test exists yet (item 2), and the site shows no sample output from a real run. The Preview labels and version numbers are separate: they stay until Vijay decides otherwise.
 
 `sp_DeadWeight` in short: finds unused databases, tables, indexes, procedures, functions, jobs, logins, users and linked servers; shows days of evidence and a verdict (`UNUSED`, `REDUNDANT`, `NOT ENOUGH EVIDENCE`); `@Output` is `SUMMARY`, `DETAIL`, `HTML` or `SCRIPT`; a nightly collector keeps usage across restarts. The header comment in `downloads/sp_DeadWeight.sql` is the full specification. When changing it, update the header, the `@Help` text, `tools/sp-deadweight.html` (parameter reference, examples, version history) and the version string in all four procedures.
 
@@ -85,10 +86,10 @@ Neither merges anything. **If a content pull request covering a due plan item is
 ## Open items
 
 1. **Quick answers: built (pull request after #44).** Every post has a Quick answer box from `quick:` front matter, reading time, folded steps, an "On this page" list and copy buttons. Tool pages lead with download, install and run, show the first result set's columns, and fold the reference. Search shows the quick answer. `POSTING.md` now asks for 500 to 900 words, answer first, a required `quick:` block, and describes the Quick fix format (`series: quick-fix`; the first is "Error 9002: the transaction log is full"). Still open:
-   - Each tool page's "What you get back" table has a placeholder row. Replace it with a real first run once the tool has been run on a server (see item 2).
+   - Each tool page's "What you get back" table lists the first result set's columns only; the placeholder rows were removed on 2026-12-10. Add sample rows only from a real run Vijay provides, with names replaced by placeholders.
    - Existing posts were not shortened; only new posts follow the 500 to 900 word rule.
    - The quick answers for the 97 older posts were written in one pass from each post's own text. Treat them like the rest of the post: correct them if the post changes.
-2. **Automated tests.** No `.github/workflows` exists. Plan: a GitHub Actions workflow that starts SQL Server 2019, 2022 and 2025 in containers, creates sample objects, installs every file in `downloads/` and runs it. Vijay has no Windows PC, so this is the main route to real testing. Until it exists, keep "preview, untested" on the tool pages.
+2. **Automated tests.** No `.github/workflows` exists. Plan: a GitHub Actions workflow that starts SQL Server 2019, 2022 and 2025 in containers, creates sample objects, installs every file in `downloads/` and runs it. Vijay has no Windows PC, so this is the main route to real testing. Until it exists, the Preview labels stay unless Vijay says otherwise; do not add "untested" wording.
 3. **Pull request #24** ("Show sp_DeadWeight on the home page") is stale and conflicts with the redesigned home page. The Tools section already lists the tool. It can be closed; adding the tool to Featured is Vijay's decision.
 4. **Comments and reactions** are built but hidden until `giscus.category_id` in `_config.yml` is filled in (Vijay needs to supply the value from giscus.app).
 5. **Email signup** is built but hidden until `newsletter.form_action` in `_config.yml` has a provider's form URL.

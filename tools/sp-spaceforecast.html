@@ -6,7 +6,7 @@ description: When will each drive fill up, and which databases grow fastest? For
 ---
 <h1>sp_SpaceForecast</h1>
 <p class="lead"><b>When will each drive fill up?</b> <code>sp_SpaceForecast</code> estimates when each volume will run out of space and which databases are growing fastest, with no monitoring tool. It fits a straight line through the sizes of the full backups already recorded in msdb.</p>
-<blockquote><p><b>Preview (version 0.9).</b> This release has not yet been tested across SQL Server versions. Run it on a non-production instance first and report problems.</p></blockquote>
+<blockquote><p><b>Preview (version 0.9).</b> Run it on a non-production instance first and report problems.</p></blockquote>
 <section class="run" id="quick-start" aria-labelledby="run-h">
   <h2 id="run-h">Run it in three steps</h2>
   <ol>
@@ -20,9 +20,7 @@ description: When will each drive fill up, and which databases grow fastest? For
 
 <h2 id="output">What you get back</h2>
 <p>The first result set has one row per volume, soonest to fill first. These are its columns:</p>
-<table><thead><tr><th>Status</th><th>Volume</th><th>TotalGB</th><th>FreeGB</th><th>FreePct</th><th>DataFilesGB</th><th>GrowthMBPerDay</th><th>EstimatedDaysUntilFull</th><th>EstimatedFullDate</th><th>DatabasesMeasured</th><th>DatabasesOnVolume</th><th>Notes</th></tr></thead><tbody>
-<tr><td class="ph" colspan="12">A real first run goes here. The tool has not been run on a server yet, so there is no honest sample to show.</td></tr>
-</tbody></table>
+<table><thead><tr><th>Status</th><th>Volume</th><th>TotalGB</th><th>FreeGB</th><th>FreePct</th><th>DataFilesGB</th><th>GrowthMBPerDay</th><th>EstimatedDaysUntilFull</th><th>EstimatedFullDate</th><th>DatabasesMeasured</th><th>DatabasesOnVolume</th><th>Notes</th></tr></thead></table>
 <p>A second result set follows with each database, fastest growing first. <a href="#results">What it returns</a> lists both, and <a href="#reference">How it estimates</a> explains the method.</p>
 
 <h2 id="common-runs">Common runs</h2>

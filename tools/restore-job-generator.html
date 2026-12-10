@@ -885,9 +885,7 @@ EXEC dbo.usp_GenerateRestoreJobs
 
 <h2 id="output">What you get back</h2>
 <p>The first result set has one row per database, in your order. These are its columns:</p>
-<table><thead><tr><th>seq</th><th>DatabaseName</th><th>Status</th><th>RestoresTo</th><th>FullFinished</th><th>DiffFinished</th><th>LogBackups</th><th>FilesMoved</th><th>Note</th></tr></thead><tbody>
-<tr><td class="ph" colspan="9">A real first run goes here. The tool has not been run on a server yet, so there is no honest sample to show.</td></tr>
-</tbody></table>
+<table><thead><tr><th>seq</th><th>DatabaseName</th><th>Status</th><th>RestoresTo</th><th>FullFinished</th><th>DiffFinished</th><th>LogBackups</th><th>FilesMoved</th><th>Note</th></tr></thead></table>
 <p>Two more result sets follow: the backup files the job will read, and the job itself. <a href="#execution">Execution</a> lists all three and what to check in each.</p>
 
 <h2 id="common-runs">Common runs</h2>
@@ -1317,8 +1315,8 @@ WHERE r.command LIKE N'RESTORE%'</code>{% endraw %}</pre>
 <details class="ref"><summary>Version history</summary><div>
 <section id="history">
   <table class="stack"><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
-  <tr><td>1.2</td><td>2026-12-08</td><td><code>@Recovery</code> (RECOVERY, NORECOVERY, STANDBY) and <code>@StandbyFolder</code>. <code>@ApplyLogsOnly</code> and <code>@LogsSince</code>: a follow-up job that applies only the log backups newer than the last one restored on the target. Verify step checks the state that matches <code>@Recovery</code>. Not yet run on a live server: test on non-production first.</td></tr>
-  <tr><td>1.1</td><td>2026-12-08</td><td><code>@RestoreTo</code>: latest full only, as current as the logs allow (<code>'LATEST'</code>), or a point in time. Differential and log chain with gap check. <code>@BackupFolder</code> and <code>@BackupPathFrom</code> / <code>@BackupPathTo</code> for files in another place. File check step before any restore. List of files the job reads. Requirement corrected: the SQL Server service account, not Agent, needs read access. Not yet run on a live server: test on non-production first.</td></tr>
+  <tr><td>1.2</td><td>2026-12-08</td><td><code>@Recovery</code> (RECOVERY, NORECOVERY, STANDBY) and <code>@StandbyFolder</code>. <code>@ApplyLogsOnly</code> and <code>@LogsSince</code>: a follow-up job that applies only the log backups newer than the last one restored on the target. Verify step checks the state that matches <code>@Recovery</code>. Test on non-production first.</td></tr>
+  <tr><td>1.1</td><td>2026-12-08</td><td><code>@RestoreTo</code>: latest full only, as current as the logs allow (<code>'LATEST'</code>), or a point in time. Differential and log chain with gap check. <code>@BackupFolder</code> and <code>@BackupPathFrom</code> / <code>@BackupPathTo</code> for files in another place. File check step before any restore. List of files the job reads. Requirement corrected: the SQL Server service account, not Agent, needs read access. Test on non-production first.</td></tr>
   <tr><td>1.0</td><td>2026-12-07</td><td>First version. One job per database group, multi-file backups, path override, optional REPLACE and CHECKDB, Verify step. Test on non-production servers before production use.</td></tr></tbody></table>
 </section>
 </div></details>
