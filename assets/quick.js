@@ -64,7 +64,17 @@
         var id = h.id === 'quick-answer-h' ? 'quick-answer' : h.id;
         var a = document.createElement('a');
         a.href = '#' + id;
-        a.textContent = h.textContent.trim();
+        var t = h.textContent.trim();
+        var m = t.match(/^(\d+\.)\s+(.*)$/);
+        if (m) {
+          var n = document.createElement('span');
+          n.className = 'n';
+          n.textContent = m[1];
+          a.appendChild(n);
+          a.appendChild(document.createTextNode(m[2]));
+        } else {
+          a.textContent = t;
+        }
         var li = document.createElement('li');
         li.appendChild(a);
         return li;

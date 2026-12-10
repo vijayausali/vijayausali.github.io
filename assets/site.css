@@ -34,9 +34,12 @@ th{font-weight:700;background:light-dark(#eef3fb,#18223a);border-bottom:2px soli
 tr:last-child td{border-bottom:0}
 blockquote{margin:18px 0;background:var(--hi);padding:14px 18px;border-radius:10px;border-left:4px solid #f5b400}
 blockquote p{margin:0}
-.wrap{max-width:1040px;margin:0 auto;padding:0 max(5vw,16px)}
-main.wrap{max-width:1040px}
-article{max-width:780px}
+/* Page width: the frame (header, main, footer) is up to 1,300px of content; prose stays a readable line length,
+   while code, tables, boxes and the "On this page" rail use the extra room. */
+:root{--page:1360px;--prose:82ch}
+.wrap{max-width:var(--page);margin:0 auto;padding:0 clamp(16px,4vw,32px)}
+:where(main p:not(:has(img)),main li,main dd,main dt,main blockquote,main h2,main h3,main h4){max-width:var(--prose)}
+.list li,.run li,.recipes li{max-width:none}
 
 /* Header */
 .top{background:linear-gradient(90deg,var(--navy),var(--navy2));color:#fff;box-shadow:0 2px 12px rgba(0,0,0,.18)}
@@ -63,7 +66,7 @@ article{max-width:780px}
 
 /* Hero (home page) */
 .hero{background:radial-gradient(1200px 400px at 80% -10%,rgba(34,211,238,.22),transparent),linear-gradient(135deg,var(--navy) 0%,var(--navy2) 60%,#1c3d78 100%);color:#fff;margin:0 calc(50% - 50vw);padding:56px calc(50vw - 50%) 64px}
-.hero-in{max-width:1040px;margin:0 auto;display:grid;grid-template-columns:1.3fr .7fr;gap:40px;align-items:center}
+.hero-in{margin:0 auto;display:grid;grid-template-columns:1.3fr .7fr;gap:40px;align-items:center}
 .hero h1{margin:0 0 14px;color:#fff;font-size:clamp(32px,5vw,50px)}
 .hero .lead{color:#cbd8f2;font-size:18.5px}
 .hero .eyebrow{display:inline-block;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--cyan);margin-bottom:12px}
@@ -123,7 +126,7 @@ article{max-width:780px}
 
 /* Article header */
 .post-head{margin:0 calc(50% - 50vw) 28px;padding:40px calc(50vw - 50%) 32px;background:linear-gradient(135deg,light-dark(#eaf1ff,#121d36),light-dark(#f6f8fc,#0c1220));border-bottom:1px solid var(--line)}
-.post-head-in{max-width:1040px;margin:0 auto}
+.post-head-in{margin:0 auto}
 .post-head h1{margin:10px 0 12px;max-width:24ch}
 .post-head .lead{color:var(--muted);margin:0}
 .post-head .meta{margin:12px 0 0}
@@ -201,14 +204,16 @@ footer a{color:#dbe6ff}
 .rail[hidden],.toc-m[hidden]{display:none}
 .toc{font-size:14.5px}
 .toc b{display:block;font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
-.toc ol{margin:0;padding-left:20px}.toc li{margin:4px 0;line-height:1.4}
-.toc a{text-decoration:none}.toc a:hover{text-decoration:underline}
+/* Headings already carry their numbers, so the list has no markers; a number gets its own column so long titles wrap under the text */
+.toc ol{margin:0;padding-left:0;list-style:none}.toc li{margin:5px 0;line-height:1.4}
+.toc a{text-decoration:none;display:flex;gap:.35em}.toc a:hover{text-decoration:underline}
+.toc .n{flex:none;min-width:1.7em;font-variant-numeric:tabular-nums;color:var(--muted)}
 .toc-m{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0 0 20px}
 .toc-m summary{font-weight:700;cursor:pointer;min-height:28px}
 .toc-m ol{margin-top:6px}
 .rail{display:none}
 @media(min-width:1000px){
-  .page.has-rail{grid-template-columns:minmax(0,1fr) 220px}
+  .page.has-rail{grid-template-columns:minmax(0,1fr) clamp(220px,18vw,280px)}
   .page.has-rail .rail:not([hidden]){display:block}
   .rail .toc{position:sticky;top:84px;max-height:calc(100vh - 104px);overflow-y:auto}
   .page.has-rail .toc-m{display:none}
