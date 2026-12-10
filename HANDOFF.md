@@ -82,6 +82,7 @@ Neither merges anything. **If a content pull request covering a due plan item is
 - Opening pull requests: `gh pr create` has been blocked in some sessions. `gh api repos/vijayausali/vijayausali.github.io/pulls -f title=... -f head=... -f base=main -f body=...` works.
 - The stylesheet and scripts are cache-busted with `?v={{ site.time | date: '%s' }}`; keep that when touching the layout.
 - Phones: wide tables and diagrams scroll sideways by design. Check any layout change at about 390 px wide.
+- Page width: the frame is up to about 1,300 px of content (`--page` in `assets/site.css`). Prose (paragraphs, list items, headings) is capped at `--prose` (82ch) so lines stay readable; code blocks, tables, the Quick answer box, step boxes and the On this page rail use the full width. The On this page list has no list markers because the headings carry their own numbers; `assets/quick.js` puts a leading number in its own column.
 
 ## Open items
 
