@@ -17,7 +17,7 @@ description: Which statistics are out of date, and which will never refresh on t
 <pre>{% raw %}<code>EXECUTE dbo.sp_StaleStats</code>{% endraw %}</pre></div></li>
   </ol>
 </section>
-<p>Pure T-SQL and read-only. SQL Server 2016 SP2 or later, or Azure SQL Managed Instance. It never updates anything: the <code>FixCommand</code> column is text for you to review and run. To see a statistic you need <code>SELECT</code> on its columns, ownership of the table, or membership of <code>db_owner</code>, <code>db_ddladmin</code> or <code>sysadmin</code> (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-db-stats-properties-transact-sql">sys.dm_db_stats_properties</a>). Statistics you can't see are counted, not hidden.</p>
+<p>Pure T-SQL and read-only. SQL Server 2016 SP2 or later, or Azure SQL Managed Instance. It never updates anything: the <code>FixCommand</code> column is text for you to review and run. To see a statistic you need <code>SELECT</code> on its columns, ownership of the table, or membership of <code>db_owner</code>, <code>db_ddladmin</code> or <code>sysadmin</code> (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-db-stats-properties-transact-sql">sys.dm_db_stats_properties</a>). With <code>VIEW DEFINITION</code> on a database, statistics you can't read are counted in <code>NotVisible</code>. Without it, tables you have no permission on don't show up at all, and <code>Notes</code> says so.</p>
 
 <h2 id="output">What you get back</h2>
 <p>The first result set has one row per statistic that needs attention, most serious first. These are its columns:</p>
@@ -47,7 +47,7 @@ description: Which statistics are out of date, and which will never refresh on t
 <details class="ref" id="results"><summary>What it returns <span>· 2 result sets</span></summary><div>
 <table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
 <tr><td>1. Statistics</td><td>Priority 1 first, then by number of modifications. One row per statistic on a user table or indexed view, with its status, the evidence, a plain reason and the command to fix it. Rows with status <code>OK</code> appear only with <code>@ShowAll = 1</code>.</td></tr>
-<tr><td>2. Databases</td><td>One row per database read: compatibility level, the <code>AUTO_CREATE_STATISTICS</code>, <code>AUTO_UPDATE_STATISTICS</code> and <code>AUTO_UPDATE_STATISTICS_ASYNC</code> settings, how many statistics were checked, the count of each status, how many statistics you could not see, and notes, including any error that stopped a database being read.</td></tr>
+<tr><td>2. Databases</td><td>One row per database read: compatibility level, the <code>AUTO_CREATE_STATISTICS</code>, <code>AUTO_UPDATE_STATISTICS</code> and <code>AUTO_UPDATE_STATISTICS_ASYNC</code> settings, how many statistics were checked, the count of each status, how many statistics you could not see (<code>NotVisible</code>), and notes, including any error that stopped a database being read.</td></tr>
 </tbody></table>
 <table><thead><tr><th>Column (result set 1)</th><th>Meaning</th></tr></thead><tbody>
 <tr><td><code>StatsType</code></td><td><code>INDEX</code> (created with an index), <code>AUTO</code> (created automatically on a column) or <code>USER</code> (created with <code>CREATE STATISTICS</code>). <code>(VIEW)</code> is added for an indexed view.</td></tr>
@@ -212,7 +212,7 @@ description: Which statistics are out of date, and which will never refresh on t
 
 <details class="ref" id="history"><summary>Version history</summary><div>
 <table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
-<tr><td>0.9</td><td>2026-12-11</td><td>First release.</td></tr>
+<tr><td>0.9</td><td>2026-12-11</td><td>First release. Run on SQL Server 2022 against sample databases covering every status.</td></tr>
 </tbody></table>
 </div></details>
 

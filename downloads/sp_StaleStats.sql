@@ -8,8 +8,10 @@
     Author  : Vijay Ausali  ·  https://vijayausali.github.io/tools/sp-stalestats/
     Requires: SQL Server 2016 SP2 or later (also Azure SQL Managed Instance).
               To see a statistics object you need SELECT on its columns, or
-              to own the table, or db_owner, db_ddladmin or sysadmin. Objects
-              you cannot see are counted in result set 2, not hidden.
+              to own the table, or db_owner, db_ddladmin or sysadmin. With
+              VIEW DEFINITION on a database, statistics you cannot read are
+              counted in result set 2 (NotVisible). Without it, tables you
+              have no permission on are not listed at all, and Notes says so.
     Safety  : Read-only. Reads catalog views and sys.dm_db_stats_properties.
               The FixCommand column is text for you to review and run; this
               procedure never runs it.
@@ -120,6 +122,7 @@ BEGIN
         auto_create        bit            NOT NULL,
         auto_update        bit            NOT NULL,
         auto_update_async  bit            NOT NULL,
+        view_definition    bit            NULL,
         error_message      nvarchar(4000) NULL
     );
 
@@ -146,6 +149,9 @@ BEGIN
     BEGIN
         SET @sql = N'USE ' + QUOTENAME(@db) + N';
             SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+            UPDATE #D
+            SET view_definition = CASE WHEN HAS_PERMS_BY_NAME(NULL, N''DATABASE'', N''VIEW DEFINITION'') = 1 THEN 1 ELSE 0 END
+            WHERE database_name = @db;
             INSERT #S (database_name, schema_name, object_name, object_type, stats_name, stats_id,
                        auto_created, user_created, is_index, no_recompute, has_filter, is_incremental,
                        is_memory_optimized, visible, last_updated, rows_at_update, rows_sampled,
@@ -169,7 +175,7 @@ BEGIN
             WHERE o.type IN (''U'', ''V'')
               AND o.is_ms_shipped = 0;';
         BEGIN TRY
-            EXEC sys.sp_executesql @sql;
+            EXEC sys.sp_executesql @sql, N'@db sysname', @db = @db;
         END TRY
         BEGIN CATCH
             UPDATE #D SET error_message = ERROR_MESSAGE() WHERE database_name = @db;
@@ -288,6 +294,8 @@ BEGIN
                 + CASE WHEN d.auto_update = 0 THEN N'AUTO_UPDATE_STATISTICS is OFF. ' ELSE N'' END
                 + CASE WHEN d.auto_create = 0 THEN N'AUTO_CREATE_STATISTICS is OFF. ' ELSE N'' END
                 + CASE WHEN d.compat_level < 130 THEN N'Compatibility level below 130: older 20 percent threshold unless trace flag 2371 is on. ' ELSE N'' END
+                + CASE WHEN d.view_definition = 0
+                       THEN N'You do not have VIEW DEFINITION here, so tables you have no permission on are not listed at all. ' ELSE N'' END
                 + CASE WHEN EXISTS (SELECT 1 FROM #S AS s WHERE s.database_name = d.database_name AND s.visible = 0)
                        THEN N'Some statistics are not visible to you; see NotVisible. ' ELSE N'' END, N'')
     FROM #D AS d
