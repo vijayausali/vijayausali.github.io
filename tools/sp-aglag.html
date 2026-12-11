@@ -1,0 +1,118 @@
+---
+layout: default
+title: sp_AGLag
+seo_title: "sp_AGLag: availability group lag, data loss and redo time"
+permalink: /tools/sp-aglag/
+description: "If the primary failed now, how much would you lose? Shows every availability group database copy with its estimated data loss, redo backlog and how far behind its reads are, worst first, with the reason in plain English. Free, pure T-SQL, read-only."
+---
+<h1>sp_AGLag</h1>
+<p class="lead"><b>If the primary failed right now, how much would you lose, and how long until a secondary could take over?</b> <code>sp_AGLag</code> lists every database copy in every availability group on the server, worst first. For each copy it estimates the data at risk, the redo still to replay and how far behind reads on that copy are, and says in plain English why it is behind and what to check. It never suspends, resumes or fails over anything.</p>
+<blockquote><p><b>Version 0.9.</b> Run it on a non-production instance first and report problems.</p></blockquote>
+<section class="run" id="quick-start" aria-labelledby="run-h">
+  <h2 id="run-h">Run it in three steps</h2>
+  <ol>
+    <li><div><p><b>Download</b> the script.</p><p><a class="btn" href="{{ '/downloads/sp_AGLag.sql' | relative_url }}">Download sp_AGLag.sql</a></p></div></li>
+    <li><div><p><b>Install</b> it once on every replica: run the script in <code>master</code> or your DBA database.</p></div></li>
+    <li><div><p><b>Run</b> it on the primary.</p>
+<pre>{% raw %}<code>EXECUTE dbo.sp_AGLag</code>{% endraw %}</pre></div></li>
+  </ol>
+</section>
+<p>Pure T-SQL and read-only. SQL Server 2016 SP2 or later. It needs <code>VIEW SERVER STATE</code>, or <code>VIEW SERVER PERFORMANCE STATE</code> on SQL Server 2022 and later, plus <code>VIEW ANY DEFINITION</code> for the availability group catalog views (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-hadr-database-replica-states-transact-sql">sys.dm_hadr_database_replica_states</a>, <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-availability-groups-transact-sql">sys.availability_groups</a>). Without them it stops and <code>Notes</code> names what to ask for. On the primary it sees every replica. On a secondary it sees only that secondary's own copies.</p>
+
+<h2 id="runtime">Runtime and blocking</h2>
+<ul>
+  <li><b>How long it runs:</b> it reads the availability group views once each. Database size doesn't matter; time grows with the number of database copies. On a two-server test group it took about 0.1 seconds, including while a secondary was disconnected and while redo was blocked.</li>
+  <li><b>What it can block:</b> it reads no user database and takes no locks that inserts, updates or schema changes wait for.</li>
+  <li><b>What can block it:</b> it reads two catalog views in <code>master</code> (<code>sys.availability_groups</code> and <code>sys.availability_replicas</code>). It waits at most 5 seconds for a lock and then stops with an error. In the test, a schema lock held in an availability database didn't slow it.</li>
+  <li><b>Where the time really goes:</b> a <code>Watch</code> or <code>Problem</code> row is the start, not the fix. Resuming data movement, ending a query that blocks redo or failing over each has its own cost, and the tool runs none of them.</li>
+</ul>
+
+<h2 id="output">What you get back</h2>
+<p>The first result set has one row per database copy: each availability group's primary copy and every secondary copy it can see, problems first. These are its columns:</p>
+<table><thead><tr><th>Status</th><th>AGName</th><th>AGType</th><th>DatabaseName</th><th>Replica</th><th>Role</th><th>IsThisServer</th><th>AvailabilityMode</th><th>FailoverMode</th><th>Connected</th><th>SyncState</th><th>SyncHealth</th><th>Suspended</th><th>EstDataLossSeconds</th><th>EstRedoSeconds</th><th>StaleReadSeconds</th><th>RedoBlockedBy</th><th>LogSendQueueMB</th><th>SendRateMBps</th><th>RedoQueueMB</th><th>RedoRateMBps</th><th>LastCommitTime</th><th>LastHardenedTime</th><th>LastRedoneTime</th><th>LastConnectError</th><th>Advice</th></tr></thead></table>
+<p>A second result set follows with one row: this server's role, how many groups and copies, how many are a <code>Problem</code> or need a <code>Watch</code>, the worst figures and a note. When Always On isn't enabled or there are no availability groups, the first result set is empty and the note says so. <a href="#results">What it returns</a> lists both, and <a href="#reference">How it estimates</a> explains the figures.</p>
+
+<h2 id="common-runs">Common runs</h2>
+<ul class="recipes">
+  <li><b>Every availability group database, on the primary</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_AGLag</code>{% endraw %}</pre></li>
+  <li><b>One availability group</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_AGLag
+@AGName = N'ag_sales'</code>{% endraw %}</pre></li>
+  <li><b>One database</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_AGLag
+@DatabaseName = N'SalesDb'</code>{% endraw %}</pre></li>
+  <li><b>Flag lag sooner than one minute</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_AGLag
+@WarnSeconds = 15</code>{% endraw %}</pre></li>
+  <li><b>On a secondary, to see whether a query blocks redo</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_AGLag</code>{% endraw %}</pre></li>
+</ul>
+
+<h2>Reference</h2>
+<p>Everything below is folded. Open a section, or follow a link into it.</p>
+<details class="ref" id="results"><summary>What it returns <span>· 2 result sets</span></summary><div>
+<table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
+<tr><td>1. Copies</td><td>One row per database copy: <code>Problem</code> rows first, then <code>Watch</code>, then <code>OK</code>; within those by group, database, the primary before its secondaries.</td></tr>
+<tr><td>2. Summary</td><td>One row: <code>ThisServerRole</code>, <code>AvailabilityGroups</code>, <code>DatabaseCopies</code>, <code>Problems</code>, <code>Watch</code>, <code>WorstDataLossSeconds</code>, <code>WorstRedoSeconds</code>, <code>WorstStaleReadSeconds</code> and <code>Notes</code>.</td></tr>
+</tbody></table>
+<table><thead><tr><th>Column</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>Status</code></td><td><code>Problem</code>: the copy is disconnected, suspended, not healthy, or synchronous but not synchronized. <code>Watch</code>: it is connected but behind by <code>@WarnSeconds</code> or more, or its redo is blocked. <code>OK</code> otherwise. The primary copy is always <code>OK</code>; its <code>Advice</code> says whether any secondary is behind.</td></tr>
+<tr><td><code>AGType</code></td><td><code>WSFC</code>, <code>EXTERNAL</code> (for example Pacemaker), <code>Read-scale (no cluster)</code> or <code>Distributed</code>, with <code>basic</code> or <code>contained</code> added where that applies.</td></tr>
+<tr><td><code>Replica</code>, <code>Role</code>, <code>IsThisServer</code></td><td>The server that holds the copy, whether it is the primary or a secondary, and whether it is the server you ran this on.</td></tr>
+<tr><td><code>AvailabilityMode</code>, <code>FailoverMode</code></td><td>Synchronous or asynchronous commit, and automatic or manual failover, as configured for that replica.</td></tr>
+<tr><td><code>Connected</code>, <code>SyncState</code>, <code>SyncHealth</code>, <code>Suspended</code></td><td>What SQL Server reports for the replica and the copy. <code>Suspended</code> is the reason when data movement is suspended, for example <code>SUSPEND_FROM_USER</code>.</td></tr>
+<tr><td><code>EstDataLossSeconds</code></td><td>About how many seconds of committed work would be lost if the primary failed now: 0 when the copy is failover-ready, otherwise the gap between the primary's last commit and the last log this copy has hardened.</td></tr>
+<tr><td><code>EstRedoSeconds</code></td><td>The redo queue divided by the average redo rate: roughly how long this copy needs to catch up before it could take over.</td></tr>
+<tr><td><code>StaleReadSeconds</code></td><td>The gap between the primary's last commit and the last commit this copy has replayed: how much of the latest work a query on this secondary doesn't see.</td></tr>
+<tr><td><code>RedoBlockedBy</code></td><td>Only on a secondary, for its own copies: the session blocking this database's redo, usually a long query.</td></tr>
+<tr><td><code>LogSendQueueMB</code>, <code>SendRateMBps</code></td><td>Log on the primary not yet sent to this copy, and the average send rate.</td></tr>
+<tr><td><code>RedoQueueMB</code>, <code>RedoRateMBps</code></td><td>Log this copy has received but not yet replayed, and the average redo rate.</td></tr>
+<tr><td><code>LastCommitTime</code>, <code>LastHardenedTime</code>, <code>LastRedoneTime</code></td><td>The times the figures above are worked out from.</td></tr>
+<tr><td><code>LastConnectError</code></td><td>The last connection error for the replica, when SQL Server keeps one.</td></tr>
+<tr><td><code>Advice</code></td><td>Why the copy is behind, in plain English, and what to check. For a suspended copy it gives the <code>ALTER DATABASE ... SET HADR RESUME</code> command as text, to run on the secondary after you fix the cause.</td></tr>
+</tbody></table>
+</div></details>
+
+<details class="ref"><summary>Parameters (4) <span>· every one is optional</span></summary><div>
+<table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+<tr><td><code>@AGName</code></td><td>sysname</td><td>NULL</td><td>Only this availability group. An unknown name raises an error.</td></tr>
+<tr><td><code>@DatabaseName</code></td><td>sysname</td><td>NULL</td><td>Only this database. A name that isn't in a visible availability group raises an error.</td></tr>
+<tr><td><code>@WarnSeconds</code></td><td>int</td><td>60</td><td>Mark a connected copy <code>Watch</code> when its estimated data loss, redo time or stale reads reach this many seconds. NULL or less than 1 means 60.</td></tr>
+<tr><td><code>@Help</code></td><td>bit</td><td>0</td><td>1 prints the version, the page link and sample calls, then exits.</td></tr>
+</tbody></table>
+</div></details>
+
+<details class="ref" id="reference"><summary>How it estimates <span>· data loss, redo time, stale reads</span></summary><div>
+<p>The estimates follow Microsoft's <a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/monitor-performance-for-always-on-availability-groups">Monitor performance for Always On availability groups</a>, with one change.</p>
+<p><b>Data loss.</b> Microsoft's simpler estimate is the primary's <code>last_commit_time</code> minus the secondary's. The same page says that once log is hardened on the secondary, data loss is avoided. In testing, the secondary's <code>last_commit_time</code> stopped moving while its redo was blocked, even though every byte of log had arrived and hardened, so the simpler estimate reported 40 seconds of loss when there was none. <code>EstDataLossSeconds</code> therefore uses the secondary's <code>last_hardened_time</code>, and the commit-time gap is shown separately as <code>StaleReadSeconds</code>. When the copy is failover-ready (<code>is_failover_ready</code> in <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-hadr-database-replica-cluster-states-transact-sql">sys.dm_hadr_database_replica_cluster_states</a>), data loss is 0.</p>
+<p><b>Redo time.</b> <code>redo_queue_size / redo_rate</code>, as Microsoft gives it. <code>redo_rate</code> is an average since the instance started, not the rate right now, so a copy whose redo is stuck can still show a few seconds. That is why <code>StaleReadSeconds</code> and <code>RedoBlockedBy</code> are there too.</p>
+<p><b>Redo blocked by a query.</b> On a readable secondary, queries take no shared locks but do take schema stability (<code>Sch-S</code>) locks, which block redo when it applies a schema change from the primary (<a href="https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/active-secondaries-readable-secondary-replicas-always-on-availability-groups">Readable secondary replicas</a>). In the test, one long <code>SELECT</code> and an <code>ALTER TABLE ... ADD</code> on the primary left 304 MB of log waiting to be replayed. Run <code>sp_AGLag</code> on the secondary to see the blocking session; <code>sp_BlockingTree</code> shows the whole chain.</p>
+<p><b>Disconnected or suspended copies.</b> While a secondary is disconnected or suspended, the primary can't truncate its log past that copy, so the primary's log file grows. Fix the cause first; the <code>Advice</code> text says where to look.</p>
+</div></details>
+
+<details class="ref" id="limits"><summary>Limits</summary><div>
+<ul>
+  <li>It is a snapshot of one moment. Lag that comes and goes needs a monitor that runs it on a schedule or reads the same views. For redo blocking, Microsoft documents the <code>sqlserver.lock_redo_blocked</code> Extended Event.</li>
+  <li>The data-loss estimate measures time between commits, so a primary with few commits can show a small number even when a lot of log is queued. <code>LogSendQueueMB</code> shows the size.</li>
+  <li>On a secondary it can't compare with the primary, so <code>EstDataLossSeconds</code> is only shown as 0 for a failover-ready copy and <code>StaleReadSeconds</code> is empty. Run it on the primary for those.</li>
+  <li>Distributed availability groups are listed by their member group names. They haven't been tested.</li>
+  <li>It reports what SQL Server reports for cluster state. It doesn't check the Windows or Pacemaker cluster itself, quorum or the listener.</li>
+</ul>
+</div></details>
+
+<details class="ref"><summary>Related</summary><div>
+<ul>
+  <li><a href="{{ '/guides/always-on-availability-groups/' | relative_url }}">Always On availability groups, the complete guide</a>: how they work, end to end.</li>
+  <li><a href="{{ '/tutorials/2026/12/07/troubleshooting-always-on-availability-groups/' | relative_url }}">Troubleshooting availability groups: 26 problems and fixes</a>: what to do once you know which copy is behind.</li>
+  <li><a href="{{ '/tutorials/2026/12/10/readable-secondaries-and-read-only-routing/' | relative_url }}">Readable secondaries and read-only routing</a>: why reads on a secondary can be behind.</li>
+</ul>
+</div></details>
+
+<details class="ref" id="history"><summary>Version history</summary><div>
+<table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.9</td><td>2026-12-11</td><td>First release. Run on SQL Server 2022 against a two-server read-scale availability group: healthy, suspended, disconnected, asynchronous and redo-blocked copies, and a server that is primary for one group and secondary for another.</td></tr>
+</tbody></table>
+</div></details>
+
+{% include comments.html %}
