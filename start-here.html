@@ -65,7 +65,9 @@ description: A six-stage path from database administrator to data architect, wit
 <h3>Use</h3>
 <ul>
   <li><a href="{{ '/tools/sp-vitals/' | relative_url }}">sp_Vitals</a>: the server's vital signs in one call</li>
+  <li><a href="{{ '/tools/sp-queryregressions/' | relative_url }}">sp_QueryRegressions</a>: which queries got slower after a plan change?</li>
   <li><a href="{{ '/tools/sp-stalestats/' | relative_url }}">sp_StaleStats</a>: which statistics are out of date?</li>
+  <li><a href="{{ '/tools/sp-blockingtree/' | relative_url }}">sp_BlockingTree</a>: who is blocking whom right now?</li>
 </ul>
 
 <blockquote><p><b>Ready for the next stage when:</b> Given a slow query, you can say whether the cause is the plan, the indexes, the statistics, blocking or the hardware, and show the evidence.</p></blockquote>
@@ -90,6 +92,7 @@ description: A six-stage path from database administrator to data architect, wit
 <h3>Use</h3>
 <ul>
   <li><a href="{{ '/tools/sp-jobpulse/' | relative_url }}">sp_JobPulse</a>: which Agent jobs are failing or slowing down?</li>
+  <li><a href="{{ '/tools/sp-identityrunway/' | relative_url }}">sp_IdentityRunway</a>: which identity columns are running out of numbers?</li>
   <li><a href="{{ '/tools/sp-aglag/' | relative_url }}">sp_AGLag</a>: if the primary failed now, how much would you lose?</li>
 </ul>
 

@@ -1,0 +1,114 @@
+---
+layout: default
+title: sp_IdentityRunway
+seo_title: "sp_IdentityRunway: find identity columns running out of values"
+permalink: /tools/sp-identityrunway/
+description: Which identity columns and sequences are running out of numbers? Shows how much of each data type's range is used and how many values are left, in every database. Free, pure T-SQL, read-only.
+---
+<h1>sp_IdentityRunway</h1>
+<p class="lead"><b>Which identity columns and sequences are running out of numbers?</b> <code>sp_IdentityRunway</code> reads every identity column and sequence in every database and shows how much of its data type's range is used and how many values are left, before inserts start failing.</p>
+<blockquote><p><b>Version 0.9.</b> Run it on a non-production instance first and report problems.</p></blockquote>
+<section class="run" id="quick-start" aria-labelledby="run-h">
+  <h2 id="run-h">Run it in three steps</h2>
+  <ol>
+    <li><div><p><b>Download</b> the script.</p><p><a class="btn" href="{{ '/downloads/sp_IdentityRunway.sql' | relative_url }}">Download sp_IdentityRunway.sql</a></p></div></li>
+    <li><div><p><b>Install</b> it once: run the script in <code>master</code> or your DBA database.</p></div></li>
+    <li><div><p><b>Run</b> it.</p>
+<pre>{% raw %}<code>EXECUTE dbo.sp_IdentityRunway</code>{% endraw %}</pre></div></li>
+  </ol>
+</section>
+<p>Pure T-SQL and read-only. SQL Server 2016 SP2 or later, or Azure SQL Managed Instance. It never changes a column, never reseeds and never runs <code>DBCC CHECKIDENT</code>. With <code>VIEW DEFINITION</code> on a database you see every table; without it, tables you have no permission on don't show up at all, and <code>Notes</code> says so.</p>
+
+<h2 id="runtime">Runtime and blocking</h2>
+<ul>
+  <li><b>How long it runs:</b> it reads only metadata (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-identity-columns-transact-sql"><code>sys.identity_columns</code></a>, <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-sequences-transact-sql"><code>sys.sequences</code></a> and <code>sys.partitions</code>), one database at a time. The last value comes from the catalog, not from the table, so table size doesn't matter: time grows with the number of identity columns and sequences. On a small test instance a full run took under a second.</li>
+  <li><b>What it can block:</b> it takes schema stability (<code>Sch-S</code>) locks while it reads. These don't block inserts, updates or deletes, but a change that needs a schema modification (<code>Sch-M</code>) lock, such as <code>ALTER TABLE</code>, waits until it finishes reading that database (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/sql-server-transaction-locking-and-row-versioning-guide">locking guide</a>).</li>
+  <li><b>What can block it:</b> if another session holds a <code>Sch-M</code> lock on a table, it waits at most 5 seconds, skips that database and shows <code>Lock request time out period exceeded</code> in result set 2's <code>Notes</code>.</li>
+  <li><b>The heavy part is the fix:</b> moving a column to a wider type writes every row, and SQL Server refuses the change while a primary key, index or foreign key uses the column, so those have to be dropped and re-created around it. On a large table that is a planned maintenance window, not a quick change.</li>
+</ul>
+
+<h2 id="output">What you get back</h2>
+<p>The first result set has one row per identity column or sequence that needs attention, most serious first. These are its columns:</p>
+<table><thead><tr><th>Priority</th><th>Status</th><th>DatabaseName</th><th>Kind</th><th>SchemaName</th><th>ObjectName</th><th>ColumnName</th><th>DataType</th><th>StartValue</th><th>Increment</th><th>LastValue</th><th>LimitValue</th><th>PctUsed</th><th>ValuesLeft</th><th>CurrentRows</th><th>Advice</th></tr></thead></table>
+<p>A second result set follows with one row per database: how many identity columns and sequences it has, the count of each status and the highest percent used. <a href="#results">What it returns</a> lists both, and <a href="#reference">How it decides</a> explains each status.</p>
+
+<h2 id="common-runs">Common runs</h2>
+<ul class="recipes">
+  <li><b>One database</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_IdentityRunway
+@DatabaseName = N'SalesDb'</code>{% endraw %}</pre></li>
+  <li><b>Warn earlier</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_IdentityRunway
+@WarnPct = 25,
+@CriticalPct = 60</code>{% endraw %}</pre></li>
+  <li><b>Every identity column and sequence</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_IdentityRunway
+@ShowAll = 1</code>{% endraw %}</pre></li>
+</ul>
+
+<h2>Reference</h2>
+<p>Everything below is folded. Open a section, or follow a link into it.</p>
+<details class="ref" id="results"><summary>What it returns <span>· 2 result sets</span></summary><div>
+<table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
+<tr><td>1. Columns and sequences</td><td>One row per identity column or sequence with status <code>EXHAUSTED</code>, <code>CRITICAL</code> or <code>WARNING</code>, or every one with <code>@ShowAll = 1</code>.</td></tr>
+<tr><td>2. Databases</td><td>One row per database read: <code>IdentityColumns</code>, <code>Sequences</code>, the count of each status, <code>HighestPctUsed</code>, and notes, including any error that stopped a database being read and a missing <code>VIEW DEFINITION</code>.</td></tr>
+</tbody></table>
+<table><thead><tr><th>Column</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>Priority</code></td><td>1 for <code>EXHAUSTED</code>, 2 for <code>CRITICAL</code>, 3 for <code>WARNING</code>, 4 for <code>OK</code>.</td></tr>
+<tr><td><code>Kind</code></td><td><code>IDENTITY</code> for a table's identity column, <code>SEQUENCE</code> for a sequence object (<code>ColumnName</code> is NULL).</td></tr>
+<tr><td><code>DataType</code></td><td><code>tinyint</code>, <code>smallint</code>, <code>int</code>, <code>bigint</code>, or <code>decimal(p,0)</code> / <code>numeric(p,0)</code>.</td></tr>
+<tr><td><code>StartValue</code>, <code>Increment</code></td><td>The identity seed and increment, or the sequence's start value and increment.</td></tr>
+<tr><td><code>LastValue</code></td><td>The last value generated (<code>last_value</code>), or the sequence's <code>current_value</code>. NULL means the identity has never generated a value.</td></tr>
+<tr><td><code>LimitValue</code></td><td>The end of the range the increment points at: the data type's maximum for a positive increment, its minimum for a negative one, or the sequence's own <code>MAXVALUE</code>/<code>MINVALUE</code>.</td></tr>
+<tr><td><code>PctUsed</code></td><td>How far the last value has gone towards <code>LimitValue</code>, as a percent. See <a href="#reference">How it decides</a>.</td></tr>
+<tr><td><code>ValuesLeft</code></td><td>How many more values the column or sequence can produce at its increment.</td></tr>
+<tr><td><code>CurrentRows</code></td><td>Approximate rows in the table now, from <code>sys.partitions</code>. Far fewer rows than values used means gaps.</td></tr>
+<tr><td><code>Advice</code></td><td>What happens at the limit and the usual options. It is text only.</td></tr>
+</tbody></table>
+</div></details>
+
+<details class="ref"><summary>Parameters (5) <span>· every one is optional</span></summary><div>
+<table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+<tr><td><code>@DatabaseName</code></td><td>sysname</td><td>NULL</td><td>One database, or every online database you can access except tempdb. An unknown or offline name raises an error.</td></tr>
+<tr><td><code>@WarnPct</code></td><td>decimal(5,2)</td><td>50</td><td>Percent used that counts as <code>WARNING</code>. NULL, 0 or more than 100 means 50.</td></tr>
+<tr><td><code>@CriticalPct</code></td><td>decimal(5,2)</td><td>80</td><td>Percent used that counts as <code>CRITICAL</code>. NULL, 0 or more than 100 means 80; below <code>@WarnPct</code> it is raised to <code>@WarnPct</code>.</td></tr>
+<tr><td><code>@ShowAll</code></td><td>bit</td><td>0</td><td>1 also lists identity columns and sequences with status <code>OK</code>.</td></tr>
+<tr><td><code>@Help</code></td><td>bit</td><td>0</td><td>1 prints the version, the page link and three sample calls, then exits.</td></tr>
+</tbody></table>
+</div></details>
+
+<details class="ref" id="reference"><summary>How it decides <span>· ranges and each status</span></summary><div>
+<p>The range of each type comes from Microsoft's data type pages: <code>tinyint</code> 0 to 255, <code>smallint</code> -32,768 to 32,767, <code>int</code> -2,147,483,648 to 2,147,483,647 and <code>bigint</code> about ±9.2 quintillion (<a href="https://learn.microsoft.com/en-us/sql/t-sql/data-types/int-bigint-smallint-and-tinyint-transact-sql">int, bigint, smallint, and tinyint</a>). A <code>decimal(p,0)</code> or <code>numeric(p,0)</code> column holds up to <i>p</i> digits (<a href="https://learn.microsoft.com/en-us/sql/t-sql/data-types/decimal-and-numeric-transact-sql">decimal and numeric</a>). A sequence stops at its own <code>MAXVALUE</code> or <code>MINVALUE</code>.</p>
+<p><code>PctUsed</code> measures from zero towards the limit the increment points at, so a column seeded at 1 and now at 1.6 billion is about 75 percent used, and so is one seeded at 1.6 billion. When the values are already on the other side of zero, for example a column reseeded to a large negative number and counting up, it measures over the whole range.</p>
+<table><thead><tr><th>Status</th><th>Priority</th><th>Raised when</th></tr></thead><tbody>
+<tr><td><code>EXHAUSTED</code></td><td>1</td><td>No values left, or a sequence marked <code>is_exhausted</code>. An identity insert fails with error 8115 (arithmetic overflow); <code>NEXT VALUE FOR</code> fails with error 11728.</td></tr>
+<tr><td><code>CRITICAL</code></td><td>2</td><td><code>PctUsed</code> is at least <code>@CriticalPct</code>.</td></tr>
+<tr><td><code>WARNING</code></td><td>3</td><td><code>PctUsed</code> is at least <code>@WarnPct</code>.</td></tr>
+<tr><td><code>OK</code></td><td>4</td><td>Below <code>@WarnPct</code>. Shown only with <code>@ShowAll = 1</code>.</td></tr>
+</tbody></table>
+<p>A sequence created with <code>CYCLE</code> never fails: after its limit it starts again at its minimum, so values repeat. <code>Advice</code> says so.</p>
+</div></details>
+
+<details class="ref" id="limits"><summary>Limits</summary><div>
+<ul>
+  <li>It shows how much is used, not when it will run out. A growth rate needs history, such as a daily snapshot of <code>LastValue</code>.</li>
+  <li><code>last_value</code> is the last value generated, including values from rolled-back inserts.</li>
+  <li>A sequence's <code>current_value</code> includes values handed out but not used, for example by <code>sp_sequence_get_range</code> (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-sequences-transact-sql">sys.sequences</a>).</li>
+  <li>Identity columns on views and on temporary tables are not read.</li>
+</ul>
+</div></details>
+
+<details class="ref"><summary>Related</summary><div>
+<ul>
+  <li><a href="{{ '/tools/sp-vitals/' | relative_url }}">sp_Vitals</a>: the server's vital signs in one call.</li>
+  <li><a href="{{ '/tools/sp-spaceforecast/' | relative_url }}">sp_SpaceForecast</a>: when each drive will fill up.</li>
+</ul>
+</div></details>
+
+<details class="ref" id="history"><summary>Version history</summary><div>
+<table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.9</td><td>2026-12-11</td><td>First release. Run on SQL Server 2022 against sample tables and sequences covering every status.</td></tr>
+</tbody></table>
+</div></details>
+
+{% include comments.html %}

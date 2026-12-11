@@ -55,6 +55,9 @@ URLs: posts are `/tutorials/YYYY/MM/DD/slug/`. Some older posts carry an explici
 | `sp_SpaceForecast` | 0.9 | Yes, by Vijay at work |
 | `sp_SupportClock` | 0.9 | Yes, by Vijay at work |
 | `sp_StaleStats` | 0.9 | Partly. Run 2026-12-11 on a SQL Server 2022 Developer container (CU28) with sample databases; not yet on a real server or on 2016/2017/2019 |
+| `sp_IdentityRunway` | 0.9 | Partly. Run 2026-12-11 on a SQL Server 2022 Developer container (CU28) with sample tables and sequences; not yet on a real server or on 2016/2017/2019 |
+| `sp_BlockingTree` | 0.9 | Partly. Run 2026-12-11 on a SQL Server 2022 Developer container (CU28) against test blocking chains; not yet on a real server or on 2016/2017/2019 |
+| `sp_QueryRegressions` | 0.9 | Partly. Run 2026-12-11 on a SQL Server 2022 Developer container (CU28) against test plan regressions; not yet on a real server or on 2016/2017/2019 |
 | `sp_AGLag` | 0.9 | Partly. Run 2026-12-11 on two SQL Server 2022 Developer containers (CU28) in a read-scale availability group (CLUSTER_TYPE NONE): healthy, suspended, disconnected, asynchronous and redo-blocked copies. Not yet on a Windows cluster (WSFC), a distributed group, 2016/2017/2019 or a real server |
 | `sp_DeadWeight` (with `_Setup`, `_Collect`, `_CollectSetup`) | 0.5 | Yes, by Vijay at work |
 | `usp_GenerateRestoreJobs` (Restore Job Generator) | 1.2 | Yes, by Vijay at work (covered by his 2026-12-10 word on "the tools"; confirm if it matters) |
