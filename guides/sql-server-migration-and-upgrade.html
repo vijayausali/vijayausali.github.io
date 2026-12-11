@@ -1,0 +1,189 @@
+---
+layout: default
+title: "SQL Server migration and upgrade: the complete guide"
+seo_title: "SQL Server migration and upgrade guide for DBAs"
+permalink: /guides/sql-server-migration-and-upgrade/
+description: How to choose between an in-place upgrade, a new server and a rolling upgrade, check the path is supported, find everything that lives outside the database, move logins and encrypted databases, raise the compatibility level safely and keep a way back.
+---
+<h1>SQL Server migration and upgrade: the complete guide</h1>
+<p class="lead"><b>Moving a database is easy. Moving everything it depends on, and keeping a way back, is the real work.</b> This guide walks through a SQL Server migration or version upgrade in the order you meet the decisions: which method, whether the path is supported, what lives outside the database, logins, encryption, moving the data, the compatibility level and rollback.</p>
+<p>It is written for a DBA who plans the move, not just runs it. Every fact about versions, behaviour and syntax links to the Microsoft Learn page it comes from, and the full list is in <a href="#sources">Sources</a>. Where the site already has a step-by-step tutorial, this guide links to it instead of repeating it. The examples use generic names: the old server <code>SQLPROD01</code>, the new server <code>SQLPROD02</code>, the backup share <code>\\BackupServer\SQLBackups</code>, the database <code>SalesDb</code> and the application login <code>app_user</code>.</p>
+
+<h2 id="contents">On this page</h2>
+<ul>
+  <li><a href="#methods">Three ways to upgrade</a></li>
+  <li><a href="#supported-paths">Check the path is supported</a></li>
+  <li><a href="#outside-the-database">What lives outside the database</a></li>
+  <li><a href="#logins">Logins and orphaned users</a></li>
+  <li><a href="#encryption">Encrypted databases</a></li>
+  <li><a href="#moving-data">Moving the data</a></li>
+  <li><a href="#after-restore">Settings a restore changes</a></li>
+  <li><a href="#compatibility-level">The compatibility level and Query Store</a></li>
+  <li><a href="#rollback">Rollback: what a way back really means</a></li>
+  <li><a href="#checklist">Checklist</a></li>
+  <li><a href="#sources">Sources</a></li>
+</ul>
+
+<h2 id="methods">Three ways to upgrade</h2>
+<p>Microsoft's <a href="https://learn.microsoft.com/en-us/sql/database-engine/install-windows/choose-a-database-engine-upgrade-method">Choose a Database Engine upgrade method</a> describes three approaches. The choice decides how much downtime you take and how hard it is to go back.</p>
+<table><thead><tr><th>Method</th><th>What happens</th><th>Fits</th><th>The catch</th></tr></thead><tbody>
+<tr><td>In-place upgrade</td><td>Setup replaces the SQL Server binaries on the existing server and upgrades every system and user database.</td><td>Development servers, and production that can tolerate downtime on recent hardware and software.</td><td>The page calls it the easiest, but it needs downtime, takes longer to fall back from, and isn't supported in every scenario. The previous instance is overwritten and no longer exists.</td></tr>
+<tr><td>Migrate to a new installation</td><td>Build a new server, recreate what lives in <code>master</code> and <code>msdb</code>, then move the user databases by backup and restore, or detach and attach on SAN storage.</td><td>New hardware, a new operating system, consolidation, or a source version that can't be upgraded in place.</td><td>More preparation. Clients must be pointed at the new server: by renaming the server, a DNS entry or connection strings.</td></tr>
+<tr><td>Rolling upgrade</td><td>Upgrade the instances of an availability group, failover cluster, mirroring, log shipping or replication setup in a set order.</td><td>Anything that already has a second copy of the data.</td><td>Each technology has its own required order; follow its own Learn page, linked from the methods page.</td></tr>
+</tbody></table>
+<p>The same page says a new installation "reduces risk and downtime as compared to an in-place upgrade", and that if you have no high availability in place you can consider setting up something temporary, such as database mirroring, to cut downtime further. For most production servers the new-installation route is the one to plan for: the old server stays untouched until you decide it is no longer needed.</p>
+
+<h2 id="supported-paths">Check the path is supported</h2>
+<p>An in-place upgrade only works from versions the target supports. For SQL Server 2025, <a href="https://learn.microsoft.com/en-us/sql/database-engine/install-windows/supported-version-and-edition-upgrades-2025">Supported version and edition upgrades</a> lists:</p>
+<ul>
+  <li>SQL Server 2014 SP3 or later</li>
+  <li>SQL Server 2016 SP3 or later</li>
+  <li>SQL Server 2017, 2019 and 2022</li>
+</ul>
+<p>The same page notes that Web edition isn't available from SQL Server 2025, so a Web edition instance upgrades to Standard or Enterprise. Cross-platform upgrades aren't supported, and setup is blocked if the server has a pending restart or the Windows Installer service isn't running. Check the edition you move to supports every feature you use today.</p>
+<p>Backup and restore has one hard rule of its own, stated on the <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-transact-sql">RESTORE</a> page: "No SQL Server backup can be restored to an earlier version of SQL Server than the version on which the backup was created." Backups of <code>master</code>, <code>model</code> and <code>msdb</code> from an earlier version can't be restored on a newer one at all, which is why system objects are recreated rather than restored.</p>
+<p>Before you plan around a version, check how long it is supported: <a href="{{ '/tools/sp-supportclock/' | relative_url }}">sp_SupportClock</a> shows the dates for the running instance, and <a href="{{ '/tutorials/2026/12/09/2027-end-of-support-calendar-for-data-teams/' | relative_url }}">The 2027 end-of-support calendar for data teams</a> covers the wider picture. For the SQL Server 2025 steps in detail, see the <a href="{{ '/tutorials/2026/12/09/sql-server-2025-upgrade-checklist/' | relative_url }}">SQL Server 2025 upgrade checklist</a>.</p>
+<p>Microsoft's <a href="https://learn.microsoft.com/en-us/sql/database-engine/install-windows/plan-and-test-the-database-engine-upgrade-plan">Plan and test the Database Engine upgrade plan</a> adds the checks worth running before the day: review the backward compatibility and discontinued features pages, use the SQL Server migration component in SQL Server Management Studio to find blocking issues, run the System Configuration Checker, and, if you come from SQL Server 2014 with memory-optimized tables, allow extra time and disk space while those tables are converted to the new on-disk format.</p>
+
+<h2 id="outside-the-database">What lives outside the database</h2>
+<p>A user database backup holds the database and nothing else. Microsoft's <a href="https://learn.microsoft.com/en-us/sql/relational-databases/databases/manage-metadata-when-making-a-database-available-on-another-server">Manage metadata when making a database available on another server</a> lists what you may have to recreate on the new server:</p>
+<table><thead><tr><th>Item</th><th>Where it lives</th></tr></thead><tbody>
+<tr><td>Logins, server roles and server-level permissions</td><td><code>master</code></td></tr>
+<tr><td>SQL Server Agent jobs, operators and alerts</td><td><code>msdb</code></td></tr>
+<tr><td>Linked servers and credentials</td><td><code>master</code></td></tr>
+<tr><td>Server configuration settings</td><td><code>sp_configure</code> values on the instance</td></tr>
+<tr><td>Server-level triggers and event notifications</td><td><code>master</code></td></tr>
+<tr><td>User-defined error messages</td><td><code>master</code> (<code>sp_addmessage</code>)</td></tr>
+<tr><td>Startup procedures and extended stored procedures</td><td><code>master</code></td></tr>
+<tr><td>Cross-database queries and their dependencies</td><td>The other databases they reference</td></tr>
+<tr><td>Replication settings, Service Broker routes, full-text engine properties</td><td>The instance</td></tr>
+<tr><td>Integration Services packages stored in <code>msdb</code>, and Reporting Services encryption keys</td><td><code>msdb</code> and the report server (from the <a href="https://learn.microsoft.com/en-us/sql/database-engine/install-windows/choose-a-database-engine-upgrade-method">upgrade methods</a> page)</td></tr>
+</tbody></table>
+<p>A quick count shows how much of this a server has. It is read-only and safe to run on <code>SQLPROD01</code>:</p>
+<pre>{% raw %}<code class="language-sql">SELECT N'Logins' AS item, COUNT(*) AS how_many
+FROM sys.server_principals
+WHERE type IN ('S', 'U', 'G') AND name NOT LIKE N'##%'
+UNION ALL
+SELECT N'Agent jobs', COUNT(*) FROM msdb.dbo.sysjobs
+UNION ALL
+SELECT N'Linked servers', COUNT(*) FROM sys.servers WHERE is_linked = 1
+UNION ALL
+SELECT N'Credentials', COUNT(*) FROM sys.credentials
+UNION ALL
+SELECT N'Server triggers', COUNT(*) FROM sys.server_triggers
+UNION ALL
+SELECT N'Startup procedures', COUNT(*) FROM master.sys.procedures
+WHERE OBJECTPROPERTY(object_id, 'ExecIsStartup') = 1
+UNION ALL
+SELECT N'User-defined messages', COUNT(*) FROM sys.messages WHERE message_id > 50000;</code>{% endraw %}</pre>
+<p>For the full list with names and the scripts to move them, run <a href="{{ '/tools/sp-migrationready/' | relative_url }}">sp_MigrationReady</a> on the old server. The tutorial <a href="{{ '/tutorials/2026/12/07/migrating-logins-and-jobs-between-servers/' | relative_url }}">Migrating logins, jobs and server settings between SQL Servers</a> covers each item step by step, in the order that works. Before you move anything, <a href="{{ '/tools/sp-deadweight/' | relative_url }}">sp_DeadWeight</a> can show which databases, jobs and logins nobody uses, so you don't carry them across.</p>
+
+<h2 id="logins">Logins and orphaned users</h2>
+<p>A database user is linked to its server login by a security identifier (SID) stored in the database. Restore the database on a server where the login is missing, or was created with a different SID, and the user is orphaned: it exists in the database but nobody can sign in as it (<a href="https://learn.microsoft.com/en-us/sql/sql-server/failover-clusters/troubleshoot-orphaned-users-sql-server">Troubleshoot orphaned users</a>). The same page warns that a login created again by name gets a different SID, so the user stays orphaned.</p>
+<p>The clean fix is to create SQL logins on the new server with their original SID (<code>CREATE LOGIN ... WITH PASSWORD = ..., SID = ...</code>) before you restore. If a user is already orphaned, map it to the existing login in the user database:</p>
+<pre>{% raw %}<code class="language-sql">USE SalesDb;
+ALTER USER app_user WITH LOGIN = app_user;</code>{% endraw %}</pre>
+<p>Microsoft marks <code>sp_change_users_login</code> as deprecated and gives <code>ALTER USER ... WITH LOGIN</code> as the replacement. To list orphaned SQL users in a database, the same page gives this query:</p>
+<pre>{% raw %}<code class="language-sql">SELECT dp.name
+FROM sys.database_principals AS dp
+LEFT JOIN sys.server_principals AS sp ON dp.sid = sp.sid
+WHERE sp.sid IS NULL
+  AND dp.authentication_type_desc = 'INSTANCE';</code>{% endraw %}</pre>
+<p><a href="{{ '/tools/sp-whohasaccess/' | relative_url }}">sp_WhoHasAccess</a> reports orphaned users across every database after the move. For the background, see <a href="{{ '/tutorials/2026/12/07/logins-vs-users-and-orphaned-users/' | relative_url }}">Logins vs users in SQL Server, and how to fix orphaned users</a> and the <a href="{{ '/guides/sql-server-logins/' | relative_url }}">SQL Server logins and SQL Agent security guide</a>.</p>
+
+<h2 id="encryption">Encrypted databases</h2>
+<p>Two kinds of key must reach the new server before an encrypted database is any use there. The <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-transact-sql">RESTORE</a> page covers both:</p>
+<ul>
+  <li><b>Transparent Data Encryption:</b> "Without the certificate or asymmetric key, the database cannot be restored." Back up the certificate and its private key from <code>master</code> on the old server, and restore it into <code>master</code> on the new one, before the first database restore. Keep that certificate for as long as you keep any backup it protects.</li>
+  <li><b>Database master key:</b> when a database is first restored or attached on a new instance, the server has no copy of its master key encrypted by the new service master key. Open it with <code>OPEN MASTER KEY</code>, then use <code>ALTER MASTER KEY REGENERATE</code> to let the server decrypt it automatically from then on. The same page says a database upgraded from an earlier version should have its master key regenerated to use the newer AES algorithm.</li>
+</ul>
+<p>The tutorial <a href="{{ '/tutorials/2026/12/07/transparent-data-encryption-step-by-step/' | relative_url }}">Transparent Data Encryption step by step</a> includes backing up and restoring the certificate.</p>
+
+<h2 id="moving-data">Moving the data</h2>
+<p>For a new-installation migration the data usually moves by backup and restore. A restore of a database from an earlier version upgrades it automatically, and is typically available straight away (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-transact-sql">RESTORE</a>). Each SQL Server version uses a different default file path, so plan to restore <code>WITH MOVE</code> to the new server's data and log folders.</p>
+<p>Downtime depends on how much has to be copied at the moment of cutover. The usual pattern keeps that small:</p>
+<ol>
+  <li>Restore the last full backup, and differential if you have one, on <code>SQLPROD02</code> <code>WITH NORECOVERY</code> days ahead.</li>
+  <li>Keep restoring log backups <code>WITH NORECOVERY</code> as they are taken on <code>SQLPROD01</code>.</li>
+  <li>At cutover, stop the application, take a final log backup on the old server, restore it on the new one and recover the database.</li>
+</ol>
+<p>The <a href="{{ '/tools/restore-job-generator/' | relative_url }}">Restore Job Generator</a> builds this as one SQL Agent job from msdb backup history; <a href="{{ '/tutorials/2026/12/08/migrate-databases-with-the-restore-job-generator/' | relative_url }}">Migrate SQL Server databases with near-zero downtime</a> walks through it. For many databases at once, see <a href="{{ '/tutorials/2026/12/07/migrate-many-databases-to-a-new-server/' | relative_url }}">Migrate dozens of SQL Server databases to a new server</a>, and for file paths, <a href="{{ '/tutorials/2026/12/07/restore-to-a-different-server-and-paths/' | relative_url }}">Restoring a database to a different server and file paths</a>. <a href="{{ '/tutorials/2026/12/07/log-shipping-setup/' | relative_url }}">Log shipping</a> automates the same idea if you already run it.</p>
+<p>Check the backups you plan to use before the day with <a href="{{ '/tools/sp-restoreready/' | relative_url }}">sp_RestoreReady</a> and <a href="{{ '/tutorials/2026/12/07/verify-backups-checksum-verifyonly/' | relative_url }}">RESTORE VERIFYONLY</a>. Moving to Azure instead? See <a href="{{ '/tutorials/2026/12/07/migrating-sql-server-to-azure-sql-managed-instance/' | relative_url }}">Migrating SQL Server to Azure SQL Managed Instance</a>.</p>
+
+<h2 id="after-restore">Settings a restore changes</h2>
+<p>A few database settings don't survive the move as they were. From <a href="https://learn.microsoft.com/en-us/sql/relational-databases/databases/manage-metadata-when-making-a-database-available-on-another-server">Manage metadata</a> and <a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/trustworthy-database-property">TRUSTWORTHY database property</a>:</p>
+<ul>
+  <li><b>Owner:</b> the login that ran the restore becomes the database owner. Set the owner you want with <code>ALTER AUTHORIZATION</code>.</li>
+  <li><b>TRUSTWORTHY:</b> set to <code>OFF</code> when a database is attached or restored, even if it was <code>ON</code> before. Code that depended on it, such as some assemblies and cross-database modules, stops working until you decide whether to turn it back on.</li>
+</ul>
+<p>Compare both sides with this query, run on <code>SQLPROD01</code> before the move and on <code>SQLPROD02</code> after it:</p>
+<pre>{% raw %}<code class="language-sql">SELECT name,
+       compatibility_level,
+       SUSER_SNAME(owner_sid) AS owner_login,
+       is_trustworthy_on,
+       is_encrypted,
+       recovery_model_desc
+FROM sys.databases
+WHERE database_id > 4
+ORDER BY name;</code>{% endraw %}</pre>
+
+<h2 id="compatibility-level">The compatibility level and Query Store</h2>
+<p>A database keeps its compatibility level when it is restored, attached or upgraded in place, as long as the new version supports that level (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-database-transact-sql-compatibility-level">ALTER DATABASE compatibility level</a>). Most query optimizer changes are tied to the level, so plans don't change at the moment of the upgrade, only when you raise it. That separation is what makes a calm upgrade possible.</p>
+<table><thead><tr><th>Version</th><th>Default level</th><th>Levels it supports</th></tr></thead><tbody>
+<tr><td>SQL Server 2025</td><td>170</td><td>170, 160, 150, 140, 130, 120, 110, 100</td></tr>
+<tr><td>SQL Server 2022</td><td>160</td><td>160, 150, 140, 130, 120, 110, 100</td></tr>
+<tr><td>SQL Server 2019</td><td>150</td><td>150, 140, 130, 120, 110, 100</td></tr>
+<tr><td>SQL Server 2017</td><td>140</td><td>140, 130, 120, 110, 100</td></tr>
+<tr><td>SQL Server 2016</td><td>130</td><td>130, 120, 110, 100</td></tr>
+</tbody></table>
+<p>Microsoft's recommended workflow, from <a href="https://learn.microsoft.com/en-us/sql/relational-databases/performance/query-store-usage-scenarios">Query Store usage scenarios</a>:</p>
+<ol>
+  <li>Upgrade without changing the compatibility level.</li>
+  <li>Turn on Query Store.</li>
+  <li>Let it capture a baseline at the old level, for as long as a normal business cycle.</li>
+  <li>Raise the compatibility level.</li>
+  <li>Use Query Store to find plan regressions and force the earlier plan where needed. From SQL Server 2017, automatic plan correction can do this step for you.</li>
+</ol>
+<pre>{% raw %}<code class="language-sql">-- Step 2, right after the move
+ALTER DATABASE SalesDb SET QUERY_STORE = ON;
+
+-- Step 4, after the baseline, on SQL Server 2025
+ALTER DATABASE SalesDb SET COMPATIBILITY_LEVEL = 170;</code>{% endraw %}</pre>
+<p>Raising the level can be undone with the same statement. The <a href="https://learn.microsoft.com/en-us/sql/database-engine/install-windows/change-the-database-compatibility-mode-and-use-the-query-store">compatibility level and Query Store</a> page says SQL Server Management Studio 18 and later can guide you through these steps with the Query Tuning Assistant. To find the queries to watch, see <a href="{{ '/tutorials/2026/12/07/find-slowest-queries-with-query-store/' | relative_url }}">Find your slowest queries with Query Store</a>.</p>
+<p>It is the site's view, not Microsoft's guidance, that a look at statistics is worth five minutes after a large move: <a href="{{ '/tools/sp-stalestats/' | relative_url }}">sp_StaleStats</a> shows which ones are out of date or set never to refresh, so a slow first morning isn't blamed on the new version.</p>
+
+<h2 id="rollback">Rollback: what a way back really means</h2>
+<p>Microsoft's <a href="https://learn.microsoft.com/en-us/sql/database-engine/install-windows/change-the-database-compatibility-mode-and-use-the-query-store">compatibility level page</a> is plain about it: "upgrade is a one-way operation (it isn't possible to downgrade the file format)." Once a database has been recovered on the newer version, that copy can't go back, and its backups can't be restored on the older version. Microsoft's <a href="https://learn.microsoft.com/en-us/sql/database-engine/install-windows/plan-and-test-the-database-engine-upgrade-plan">upgrade plan</a> page lists a rollback plan and acceptance criteria as part of every upgrade project.</p>
+<p>In practice a way back is one of these:</p>
+<ul>
+  <li><b>The old server, untouched.</b> With a new-installation migration, <code>SQLPROD01</code> still has the data as of cutover. Going back means pointing clients at it again and accepting the loss of changes made on the new server, unless you have a way to copy them back.</li>
+  <li><b>Backups taken on the old version just before cutover.</b> The only way back after an in-place upgrade, because the old instance no longer exists. Plan for the time to reinstall the old version and restore.</li>
+  <li><b>The compatibility level.</b> This rolls back optimizer behaviour, not the version. Often all you need on the first bad morning.</li>
+</ul>
+<p>Decide in advance how long the old server is kept, which test proves the move worked, and who can call the rollback. Write it down before the day, not during it; <a href="{{ '/tutorials/2026/12/07/writing-an-architecture-decision-record/' | relative_url }}">an architecture decision record</a> is a good place.</p>
+
+<h2 id="checklist">Checklist</h2>
+<table><thead><tr><th>Before</th><th>On the day</th><th>After</th></tr></thead><tbody>
+<tr><td>Method chosen; upgrade path and edition checked against Learn</td><td>Application stopped; final log backup taken and restored</td><td>Orphaned users fixed; database owners set</td></tr>
+<tr><td>Everything outside the database listed (sp_MigrationReady) and recreated</td><td>Databases recovered; owner and TRUSTWORTHY checked</td><td>Query Store on; baseline captured before raising the compatibility level</td></tr>
+<tr><td>SQL logins created with their original SIDs</td><td>Clients pointed at the new server</td><td>Jobs, linked servers and alerts tested on the new server</td></tr>
+<tr><td>TDE certificates restored on the new server</td><td>Acceptance tests passed before the rollback window closes</td><td>Statistics checked; backups and DBCC jobs running</td></tr>
+<tr><td>Backups verified; databases seeded WITH NORECOVERY</td><td></td><td>Old server kept until the agreed date</td></tr>
+</tbody></table>
+
+<h2 id="sources">Sources</h2>
+<p>Microsoft Learn pages, read on December 11, 2026:</p>
+<ul>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/install-windows/choose-a-database-engine-upgrade-method">Choose a Database Engine upgrade method</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/install-windows/supported-version-and-edition-upgrades-2025">Supported version and edition upgrades (SQL Server 2025)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/install-windows/plan-and-test-the-database-engine-upgrade-plan">Plan and test the Database Engine upgrade plan</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/databases/manage-metadata-when-making-a-database-available-on-another-server">Manage metadata when making a database available on another server</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/sql-server/failover-clusters/troubleshoot-orphaned-users-sql-server">Troubleshoot orphaned users</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-transact-sql">RESTORE statements (Transact-SQL)</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/security/trustworthy-database-property">TRUSTWORTHY database property</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-database-transact-sql-compatibility-level">ALTER DATABASE compatibility level</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/database-engine/install-windows/change-the-database-compatibility-mode-and-use-the-query-store">Change the database compatibility level and use the Query Store</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/sql/relational-databases/performance/query-store-usage-scenarios">Query Store usage scenarios</a></li>
+</ul>
+
+{% include comments.html %}
