@@ -2,7 +2,7 @@
 
 Read this before doing any work on the site. It gives the current state, the rules, and what is open. `POSTING.md` has the writing rules and `PLAN.md` has the content queue; this file does not repeat them.
 
-Last updated: 2026-12-11, in the tools-guides pull request (sp_StaleStats and the migration and upgrade guide).
+Last updated: 2026-12-11, in the sp_QueryRegressions pull request.
 
 ## What this is
 
@@ -55,6 +55,7 @@ URLs: posts are `/tutorials/YYYY/MM/DD/slug/`. Some older posts carry an explici
 | `sp_SpaceForecast` | 0.9 | Yes, by Vijay at work |
 | `sp_SupportClock` | 0.9 | Yes, by Vijay at work |
 | `sp_StaleStats` | 0.9 | Partly. Run 2026-12-11 on a SQL Server 2022 Developer container (CU28) with sample databases; not yet on a real server or on 2016/2017/2019 |
+| `sp_QueryRegressions` | 0.9 | Partly. Run 2026-12-11 on a SQL Server 2022 Developer container (CU28) against test plan regressions; not yet on a real server or on 2016/2017/2019 |
 | `sp_DeadWeight` (with `_Setup`, `_Collect`, `_CollectSetup`) | 0.5 | Yes, by Vijay at work |
 | `usp_GenerateRestoreJobs` (Restore Job Generator) | 1.2 | Yes, by Vijay at work (covered by his 2026-12-10 word on "the tools"; confirm if it matters) |
 

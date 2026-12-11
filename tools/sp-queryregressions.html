@@ -1,0 +1,118 @@
+---
+layout: default
+title: sp_QueryRegressions
+seo_title: "sp_QueryRegressions: find queries that got slower after a plan change"
+permalink: /tools/sp-queryregressions/
+description: Which queries got slower because their plan changed? Reads Query Store in every database, compares the last day with the week before, and writes the sp_query_store_force_plan command for the old plan as text. Never runs it. Free, pure T-SQL, read-only.
+---
+<h1>sp_QueryRegressions</h1>
+<p class="lead"><b>Which queries got slower because their plan changed?</b> <code>sp_QueryRegressions</code> reads Query Store in every database where it is on and compares recent runs with the days before. For each query that moved to a slower plan, it shows the old and new plan and how much slower it is. It also writes the <code>sp_query_store_force_plan</code> command for the old plan as text, so you can decide. It never runs it.</p>
+<blockquote><p><b>Version 0.9.</b> Run it on a non-production instance first and report problems.</p></blockquote>
+<section class="run" id="quick-start" aria-labelledby="run-h">
+  <h2 id="run-h">Run it in three steps</h2>
+  <ol>
+    <li><div><p><b>Download</b> the script.</p><p><a class="btn" href="{{ '/downloads/sp_QueryRegressions.sql' | relative_url }}">Download sp_QueryRegressions.sql</a></p></div></li>
+    <li><div><p><b>Install</b> it once: run the script in <code>master</code> or your DBA database.</p></div></li>
+    <li><div><p><b>Run</b> it.</p>
+<pre>{% raw %}<code>EXECUTE dbo.sp_QueryRegressions</code>{% endraw %}</pre></div></li>
+  </ol>
+</section>
+<p>Pure T-SQL and read-only. SQL Server 2016 SP2 or later, or Azure SQL Managed Instance, with Query Store on in the databases you want checked. It needs <code>VIEW DATABASE STATE</code> in each database, or <code>VIEW DATABASE PERFORMANCE STATE</code> on SQL Server 2022 and later. Without it, that database's <code>Notes</code> says so. Running a force command it suggests needs <code>ALTER</code> on the database (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-query-store-force-plan-transact-sql">sp_query_store_force_plan</a>).</p>
+
+<h2 id="runtime">Runtime and blocking</h2>
+<ul>
+  <li><b>How long it runs:</b> it reads Query Store's own views (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-query-store-runtime-stats-transact-sql"><code>sys.query_store_runtime_stats</code></a> and the plan, query and interval views), one database at a time, and never touches your tables. Time grows with how much Query Store holds for the period it compares, not with database size. On a small test instance a run over every database took about 0.3 seconds. <code>QueryStoreSizeMB</code> in result set 2 shows how much each database's Query Store holds.</li>
+  <li><b>What it can block:</b> it reads with <code>READ UNCOMMITTED</code> and takes no locks on your tables. For the queries it reports, it also looks up the procedure or function name in <code>sys.objects</code>.</li>
+  <li><b>What can block it:</b> in the test, a schema modification lock held on the table and another held on the procedure didn't hold it up. If a lock ever does, it waits at most 5 seconds, skips that database and shows the error in result set 2's <code>Notes</code>.</li>
+  <li><b>The heavy part is the fix, and it is light:</b> forcing a plan makes the query compile again on its next run. Forcing isn't guaranteed to produce exactly that plan. If it fails, <code>sys.query_store_plan</code> counts the failures (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-query-store-plan-transact-sql">sys.query_store_plan</a>).</li>
+</ul>
+
+<h2 id="output">What you get back</h2>
+<p>The first result set has one row per query that moved to a slower plan, the one costing the most extra time first. These are its columns:</p>
+<table><thead><tr><th>Rank</th><th>DatabaseName</th><th>QueryId</th><th>ObjectName</th><th>QueryText</th><th>Metric</th><th>BaselinePlanId</th><th>BaselineAvgMs</th><th>BaselineExecutions</th><th>RecentPlanId</th><th>RecentAvgMs</th><th>RecentExecutions</th><th>TimesSlower</th><th>ExtraSecondsRecent</th><th>RecentAbortedOrFailed</th><th>ForcedPlanId</th><th>ForceCommand</th><th>Advice</th></tr></thead></table>
+<p>A second result set follows with one row per database: Query Store's state and size, how many queries ran enough to compare, how many regressed, and notes. <a href="#results">What it returns</a> lists both, and <a href="#reference">How it decides</a> explains the comparison.</p>
+
+<h2 id="common-runs">Common runs</h2>
+<ul class="recipes">
+  <li><b>One database</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_QueryRegressions
+@DatabaseName = N'SalesDb'</code>{% endraw %}</pre></li>
+  <li><b>The last 4 hours, by CPU time</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_QueryRegressions
+@RecentHours = 4,
+@Metric = 'cpu'</code>{% endraw %}</pre></li>
+  <li><b>Smaller slowdowns too</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_QueryRegressions
+@MinRatio = 1.5,
+@MinExecutions = 5</code>{% endraw %}</pre></li>
+</ul>
+
+<h2>Reference</h2>
+<p>Everything below is folded. Open a section, or follow a link into it.</p>
+<details class="ref" id="results"><summary>What it returns <span>· 2 result sets</span></summary><div>
+<table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
+<tr><td>1. Regressions</td><td>One row per query that moved to a slower plan, up to <code>@Top</code> rows, the most extra time first.</td></tr>
+<tr><td>2. Databases</td><td>One row per database: <code>QueryStoreState</code>, <code>QueryStoreSizeMB</code>, <code>QueryStoreMaxMB</code>, <code>QueriesCompared</code>, <code>Regressions</code> and <code>Notes</code>. Notes covers Query Store being off, read-only or full, a missing permission, and any error that stopped a database being read.</td></tr>
+</tbody></table>
+<table><thead><tr><th>Column</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>QueryId</code>, <code>ObjectName</code>, <code>QueryText</code></td><td>Query Store's id for the query, the procedure or function it belongs to (NULL for ad hoc SQL), and its text (first 4,000 characters).</td></tr>
+<tr><td><code>Metric</code></td><td><code>duration</code> or <code>cpu</code>, from <code>@Metric</code>. The two average columns are in this metric.</td></tr>
+<tr><td><code>BaselinePlanId</code>, <code>BaselineAvgMs</code>, <code>BaselineExecutions</code></td><td>The fastest plan in the baseline window, its average in milliseconds, and how many times the query ran in that window.</td></tr>
+<tr><td><code>RecentPlanId</code>, <code>RecentAvgMs</code>, <code>RecentExecutions</code></td><td>The plan used most in the recent window, the query's recent average in milliseconds, and how many times it ran.</td></tr>
+<tr><td><code>TimesSlower</code></td><td>Recent average divided by the baseline plan's average.</td></tr>
+<tr><td><code>ExtraSecondsRecent</code></td><td>How much more time the query took in the recent window than it would have at the old plan's speed. Rows are ranked by this.</td></tr>
+<tr><td><code>RecentAbortedOrFailed</code></td><td>Recent runs that were aborted or ended in an error, often a client time-out. These count in the averages.</td></tr>
+<tr><td><code>ForcedPlanId</code></td><td>The plan forced for this query now, if any.</td></tr>
+<tr><td><code>ForceCommand</code></td><td>The command that forces the old plan, as text. It is never run. When a different plan is forced, it unforces that plan first. Empty when the old plan is already forced or no longer in Query Store.</td></tr>
+<tr><td><code>Advice</code></td><td>What changed and what forcing would do. It is text only.</td></tr>
+</tbody></table>
+</div></details>
+
+<details class="ref"><summary>Parameters (8) <span>· every one is optional</span></summary><div>
+<table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+<tr><td><code>@DatabaseName</code></td><td>sysname</td><td>NULL</td><td>One database, or every online database you can access except tempdb. An unknown or offline name raises an error.</td></tr>
+<tr><td><code>@RecentHours</code></td><td>decimal(9,2)</td><td>24</td><td>The recent window, in hours back from now.</td></tr>
+<tr><td><code>@BaselineDays</code></td><td>decimal(9,2)</td><td>7</td><td>The baseline window, in days before the recent window.</td></tr>
+<tr><td><code>@Metric</code></td><td>varchar(10)</td><td>'duration'</td><td><code>'duration'</code> (elapsed time) or <code>'cpu'</code> (CPU time).</td></tr>
+<tr><td><code>@MinRatio</code></td><td>decimal(9,2)</td><td>2</td><td>How many times slower counts as a regression. Below 1 means 2.</td></tr>
+<tr><td><code>@MinExecutions</code></td><td>int</td><td>10</td><td>Runs needed in each window before a query is compared.</td></tr>
+<tr><td><code>@Top</code></td><td>int</td><td>50</td><td>Most rows in result set 1.</td></tr>
+<tr><td><code>@Help</code></td><td>bit</td><td>0</td><td>1 prints the version, the page link and sample calls, then exits.</td></tr>
+</tbody></table>
+</div></details>
+
+<details class="ref" id="reference"><summary>How it decides <span>· windows, plans and the ranking</span></summary><div>
+<p>Query Store keeps runtime statistics per plan per time interval (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-query-store-runtime-stats-transact-sql">sys.query_store_runtime_stats</a>). It splits them into two windows: the last <code>@RecentHours</code>, and the <code>@BaselineDays</code> before that. Averages are weighted by the number of runs in each interval.</p>
+<p>A query counts as a regression when all of these hold:</p>
+<ul>
+  <li>It ran at least <code>@MinExecutions</code> times in each window.</li>
+  <li>The plan it used most in the recent window isn't the fastest plan from the baseline.</li>
+  <li>Its recent average is at least <code>@MinRatio</code> times the baseline plan's average, and at least 1 ms more.</li>
+</ul>
+<p>Rows are ranked by extra time: how much slower each run is, times the number of recent runs. A query that went from 2 ms to 40 ms and runs 100,000 times a day ranks above one that went from 1 second to 3 seconds and runs twice.</p>
+<p>Forcing the old plan is the fix Microsoft describes for a plan choice regression (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/automatic-tuning/automatic-tuning">Automatic tuning</a>). Compare both plans before you force one: a plan that was fast for the parameter values seen last week can be slow for others. From SQL Server 2017, automatic plan correction (<code>FORCE_LAST_GOOD_PLAN</code>) can do this for you.</p>
+</div></details>
+
+<details class="ref" id="limits"><summary>Limits</summary><div>
+<ul>
+  <li>It finds queries that got slower after a plan change. A query that is slower on the same plan, for example from data growth or blocking, isn't listed.</li>
+  <li>It only sees what Query Store recorded. When Query Store is read-only, for example because it reached its maximum size, recent runs are missing and <code>Notes</code> says so (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-database-query-store-options-transact-sql">sys.database_query_store_options</a>).</li>
+  <li>On SQL Server 2022 with parameter sensitive plan optimization, each query variant is a separate query in Query Store and is compared on its own (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/performance/parameter-sensitive-plan-optimization">Parameter sensitive plan optimization</a>). <code>ObjectName</code> still names the procedure.</li>
+  <li>Query Store records time in intervals (60 minutes by default), so the window edges fall on interval boundaries.</li>
+</ul>
+</div></details>
+
+<details class="ref"><summary>Related</summary><div>
+<ul>
+  <li><a href="{{ '/tools/sp-stalestats/' | relative_url }}">sp_StaleStats</a>: out-of-date statistics, a common reason a plan changes.</li>
+  <li><a href="{{ '/tools/sp-vitals/' | relative_url }}">sp_Vitals</a>: the server's vital signs in one call.</li>
+</ul>
+</div></details>
+
+<details class="ref" id="history"><summary>Version history</summary><div>
+<table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.9</td><td>2026-12-11</td><td>First release. Run on SQL Server 2022 against test plan regressions, a forced plan and a forced slow plan.</td></tr>
+</tbody></table>
+</div></details>
+
+{% include comments.html %}
