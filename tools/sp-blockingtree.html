@@ -1,0 +1,106 @@
+---
+layout: default
+title: sp_BlockingTree
+seo_title: "sp_BlockingTree: see who is blocking whom in SQL Server"
+permalink: /tools/sp-blockingtree/
+description: Who is blocking whom right now? Shows every blocking chain as a tree with the head blocker first, how long each session has waited, what it runs and how old its transaction is. Writes the KILL command as text and never runs it. Free, pure T-SQL, read-only.
+---
+<h1>sp_BlockingTree</h1>
+<p class="lead"><b>Who is blocking whom right now?</b> <code>sp_BlockingTree</code> shows every blocking chain on the instance as a tree: the head blocker first, then each session waiting behind it, with how long it has waited, what it is running and how old its open transaction is. For each head blocker it writes the <code>KILL</code> command as text so you can decide. It never runs it.</p>
+<blockquote><p><b>Version 0.9.</b> Run it on a non-production instance first and report problems.</p></blockquote>
+<section class="run" id="quick-start" aria-labelledby="run-h">
+  <h2 id="run-h">Run it in three steps</h2>
+  <ol>
+    <li><div><p><b>Download</b> the script.</p><p><a class="btn" href="{{ '/downloads/sp_BlockingTree.sql' | relative_url }}">Download sp_BlockingTree.sql</a></p></div></li>
+    <li><div><p><b>Install</b> it once: run the script in <code>master</code> or your DBA database.</p></div></li>
+    <li><div><p><b>Run</b> it while the blocking is happening.</p>
+<pre>{% raw %}<code>EXECUTE dbo.sp_BlockingTree</code>{% endraw %}</pre></div></li>
+  </ol>
+</section>
+<p>Pure T-SQL and read-only. SQL Server 2016 SP2 or later, or Azure SQL Managed Instance. It needs <code>VIEW SERVER STATE</code>, or <code>VIEW SERVER PERFORMANCE STATE</code> on SQL Server 2022 and later. Without it you only see your own session, so it stops and <code>Notes</code> says which permission to ask for. Running a <code>KILL</code> it suggests needs <code>ALTER ANY CONNECTION</code> (<a href="https://learn.microsoft.com/en-us/sql/t-sql/language-elements/kill-transact-sql">KILL</a>).</p>
+
+<h2 id="runtime">Runtime and blocking</h2>
+<ul>
+  <li><b>How long it runs:</b> it reads server-level views of sessions, requests, waits and transactions (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-requests-transact-sql"><code>sys.dm_exec_requests</code></a>, <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-os-waiting-tasks-transact-sql"><code>sys.dm_os_waiting_tasks</code></a> and others), once each. Database and table size don't matter; time grows with the number of sessions. On a small test instance with 13 blocked sessions it took about 0.2 seconds.</li>
+  <li><b>What it can block:</b> it reads no table and no database catalog, so it holds no locks that inserts, updates or schema changes wait for.</li>
+  <li><b>What can block it:</b> for the same reason it doesn't wait behind the locks it reports. In the test, with one session holding a schema modification (<code>Sch-M</code>) lock on a table and others queued behind it, it still returned in about 0.2 seconds.</li>
+  <li><b>The heavy part is the KILL:</b> <code>KILL</code> rolls back the session's open transaction, and a long transaction can take a long time to undo. <code>KILL 57 WITH STATUSONLY</code> shows how far the rollback has got (<a href="https://learn.microsoft.com/en-us/sql/t-sql/language-elements/kill-transact-sql">KILL</a>).</li>
+</ul>
+
+<h2 id="output">What you get back</h2>
+<p>The first result set has one row per session in a blocking chain, each chain's head blocker first and the sessions behind it indented under it. These are its columns:</p>
+<table><thead><tr><th>ChainNo</th><th>Level</th><th>Tree</th><th>SessionId</th><th>BlockedBy</th><th>BlockingCount</th><th>WaitSeconds</th><th>WaitType</th><th>WaitResource</th><th>DatabaseName</th><th>Status</th><th>Command</th><th>OpenTransactions</th><th>TranAgeSeconds</th><th>LoginName</th><th>HostName</th><th>ProgramName</th><th>SqlText</th><th>KillCommand</th><th>Advice</th></tr></thead></table>
+<p>A second result set follows with one row: how many head blockers and blocked sessions there are, the longest wait, the oldest open transaction and a note. When nothing is blocked, the first result set is empty and the note says <code>No blocking right now.</code> <a href="#results">What it returns</a> lists both, and <a href="#reference">How it decides</a> explains the tree.</p>
+
+<h2 id="common-runs">Common runs</h2>
+<ul class="recipes">
+  <li><b>Every chain, now</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_BlockingTree</code>{% endraw %}</pre></li>
+  <li><b>Only chains where someone has waited 30 seconds or more</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_BlockingTree
+@MinWaitSeconds = 30</code>{% endraw %}</pre></li>
+  <li><b>Usage</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_BlockingTree
+@Help = 1</code>{% endraw %}</pre></li>
+</ul>
+
+<h2>Reference</h2>
+<p>Everything below is folded. Open a section, or follow a link into it.</p>
+<details class="ref" id="results"><summary>What it returns <span>· 2 result sets</span></summary><div>
+<table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
+<tr><td>1. Chains</td><td>One row per session in a blocking chain, ordered by chain (the chain with the most blocked sessions first), then down the tree.</td></tr>
+<tr><td>2. Summary</td><td>One row: <code>HeadBlockers</code>, <code>BlockedSessions</code>, <code>LongestWaitSeconds</code>, <code>OldestTranSeconds</code> and <code>Notes</code>.</td></tr>
+</tbody></table>
+<table><thead><tr><th>Column</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>ChainNo</code>, <code>Level</code></td><td>The chain number and the depth in it: 0 for the head blocker, 1 for a session waiting on it, 2 for one waiting on that, and so on.</td></tr>
+<tr><td><code>Tree</code></td><td>The session id, indented by level, so the chain reads top to bottom.</td></tr>
+<tr><td><code>BlockedBy</code></td><td>The session this one waits on. NULL for a head blocker.</td></tr>
+<tr><td><code>BlockingCount</code></td><td>How many sessions wait behind this one, directly or further down.</td></tr>
+<tr><td><code>WaitSeconds</code>, <code>WaitType</code>, <code>WaitResource</code></td><td>How long it has waited, on what kind of lock (for example <code>LCK_M_X</code>), and the locked resource as SQL Server describes it.</td></tr>
+<tr><td><code>Status</code>, <code>Command</code></td><td>The request's status and command. A head blocker with status <code>sleeping</code> and no command is idle: it holds its locks but runs nothing.</td></tr>
+<tr><td><code>OpenTransactions</code>, <code>TranAgeSeconds</code></td><td>Open transactions on the session and how long ago its oldest one began.</td></tr>
+<tr><td><code>LoginName</code>, <code>HostName</code>, <code>ProgramName</code></td><td>Who and what is connected, so you can find the owner before you act.</td></tr>
+<tr><td><code>SqlText</code></td><td>The statement running now, or for an idle session the last batch it ran, marked <code>Last batch (not running now)</code>.</td></tr>
+<tr><td><code>KillCommand</code></td><td>For a head blocker, the <code>KILL</code> command as text. It is never run. Empty for system sessions and for your own session, which <code>KILL</code> can't end.</td></tr>
+<tr><td><code>Advice</code></td><td>For a head blocker: whether it is running or idle with an open transaction, and what a <code>KILL</code> would do.</td></tr>
+</tbody></table>
+</div></details>
+
+<details class="ref"><summary>Parameters (2) <span>· every one is optional</span></summary><div>
+<table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+<tr><td><code>@MinWaitSeconds</code></td><td>int</td><td>0</td><td>Only chains where at least one session has waited this many seconds. 0 shows every chain. NULL or a negative number means 0.</td></tr>
+<tr><td><code>@Help</code></td><td>bit</td><td>0</td><td>1 prints the version, the page link and sample calls, then exits.</td></tr>
+</tbody></table>
+</div></details>
+
+<details class="ref" id="reference"><summary>How it decides <span>· blocked sessions, head blockers, idle sessions</span></summary><div>
+<p>A session is blocked when <code>sys.dm_exec_requests</code> shows a <code>blocking_session_id</code> other than 0 and itself. A parallel query can show 0 there while one of its threads waits on a lock, so when the request names no blocker, it looks at that session's tasks in <code>sys.dm_os_waiting_tasks</code> and takes the longest wait that names another session.</p>
+<p>A head blocker blocks others and waits on no one. Microsoft documents two special values that are shown as heads too: <code>-2</code>, a lock owned by an orphaned distributed transaction, which <code>KILL '&lt;UOW&gt;'</code> can end, and <code>-3</code>, a lock owned by a deferred recovery transaction (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-requests-transact-sql">sys.dm_exec_requests</a>, <a href="https://learn.microsoft.com/en-us/sql/t-sql/language-elements/kill-transact-sql">KILL</a>). Latch waits whose owner is unknown (<code>-4</code> and <code>-5</code>) are left out.</p>
+<p>Lock requests queue in order, so a session can show as blocked by another waiting session rather than by the lock holder. The tree shows what SQL Server reports.</p>
+<p>The most common head blocker is an idle session with an open transaction: an application began a transaction, changed rows, and never committed or rolled back. <code>Advice</code> says so and asks you to find its owner first.</p>
+<p>Sessions that wait but can't be traced to a head blocker are listed last, with <code>Advice</code> saying to run it again. Either they wait on each other in a loop, or the chain changed while it was being read.</p>
+</div></details>
+
+<details class="ref" id="limits"><summary>Limits</summary><div>
+<ul>
+  <li>It is a snapshot of one moment. Blocking that comes and goes between runs needs a monitor, such as the blocked process report.</li>
+  <li>It doesn't name the locked table: <code>WaitResource</code> gives the database, object or index ids as SQL Server writes them. Reading the table name would mean waiting on the same locks it reports.</li>
+  <li>When a session waits on more than one other session, only the longest wait is shown.</li>
+</ul>
+</div></details>
+
+<details class="ref"><summary>Related</summary><div>
+<ul>
+  <li><a href="{{ '/tutorials/2026/12/07/blocking-and-deadlocks/' | relative_url }}">Blocking and deadlocks in SQL Server</a>: what blocking is and the fixes that work.</li>
+  <li><a href="{{ '/tutorials/2026/12/07/wait-statistics-explained/' | relative_url }}">SQL Server wait statistics explained</a>: what the wait types mean.</li>
+  <li><a href="{{ '/tools/sp-vitals/' | relative_url }}">sp_Vitals</a>: the server's vital signs in one call.</li>
+</ul>
+</div></details>
+
+<details class="ref" id="history"><summary>Version history</summary><div>
+<table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.9</td><td>2026-12-11</td><td>First release. Run on SQL Server 2022 against test blocking chains: idle and running head blockers, a schema lock, and a blocked parallel query.</td></tr>
+</tbody></table>
+</div></details>
+
+{% include comments.html %}
