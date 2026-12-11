@@ -1,0 +1,219 @@
+---
+layout: default
+title: sp_StaleStats
+seo_title: "sp_StaleStats: find out-of-date SQL Server statistics"
+permalink: /tools/sp-stalestats/
+description: Which statistics are out of date, and which will never refresh on their own? Checks every database against SQL Server's own update threshold and writes the UPDATE STATISTICS command. Free, pure T-SQL, read-only.
+---
+<h1>sp_StaleStats</h1>
+<p class="lead"><b>Which statistics are out of date, and which will never refresh on their own?</b> <code>sp_StaleStats</code> reads every statistic in every database, compares its changes with the threshold SQL Server itself uses for automatic updates, and gives you the <code>UPDATE STATISTICS</code> command for each one that needs it.</p>
+<blockquote><p><b>Version 0.9.</b> Run it on a non-production instance first and report problems.</p></blockquote>
+<section class="run" id="quick-start" aria-labelledby="run-h">
+  <h2 id="run-h">Run it in three steps</h2>
+  <ol>
+    <li><div><p><b>Download</b> the script.</p><p><a class="btn" href="{{ '/downloads/sp_StaleStats.sql' | relative_url }}">Download sp_StaleStats.sql</a></p></div></li>
+    <li><div><p><b>Install</b> it once: run the script in <code>master</code> or your DBA database.</p></div></li>
+    <li><div><p><b>Run</b> it.</p>
+<pre>{% raw %}<code>EXECUTE dbo.sp_StaleStats</code>{% endraw %}</pre></div></li>
+  </ol>
+</section>
+<p>Pure T-SQL and read-only. SQL Server 2016 SP2 or later, or Azure SQL Managed Instance. It never updates anything: the <code>FixCommand</code> column is text for you to review and run. To see a statistic you need <code>SELECT</code> on its columns, ownership of the table, or membership of <code>db_owner</code>, <code>db_ddladmin</code> or <code>sysadmin</code> (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-db-stats-properties-transact-sql">sys.dm_db_stats_properties</a>). Statistics you can't see are counted, not hidden.</p>
+
+<h2 id="output">What you get back</h2>
+<p>The first result set has one row per statistic that needs attention, most serious first. These are its columns:</p>
+<table><thead><tr><th>Priority</th><th>Status</th><th>DatabaseName</th><th>SchemaName</th><th>ObjectName</th><th>StatsName</th><th>StatsType</th><th>LastUpdated</th><th>DaysOld</th><th>RowsAtUpdate</th><th>CurrentRows</th><th>Modifications</th><th>ModifiedPct</th><th>Threshold</th><th>SamplePct</th><th>PersistedSamplePct</th><th>Reason</th><th>FixCommand</th></tr></thead></table>
+<p>A second result set follows with one row per database: its statistics settings and the count of each status. <a href="#results">What it returns</a> lists both, and <a href="#reference">How it decides</a> explains each status.</p>
+
+<h2 id="common-runs">Common runs</h2>
+<ul class="recipes">
+  <li><b>One database</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_StaleStats
+@DatabaseName = N'SalesDb'</code>{% endraw %}</pre></li>
+  <li><b>Fix commands that scan every row</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_StaleStats
+@FixWith = 'FULLSCAN'</code>{% endraw %}</pre></li>
+  <li><b>Include small tables too</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_StaleStats
+@MinRows = 0</code>{% endraw %}</pre></li>
+  <li><b>Every statistic, including the ones that look fine</b>
+<pre>{% raw %}<code>EXECUTE dbo.sp_StaleStats
+@DatabaseName = N'SalesDb',
+@ShowAll = 1</code>{% endraw %}</pre></li>
+</ul>
+<p>All eight are under <a href="#examples">Examples</a>.</p>
+
+<h2>Reference</h2>
+<p>Everything below is folded. Open a section, or follow a link into it.</p>
+<details class="ref" id="results"><summary>What it returns <span>· 2 result sets</span></summary><div>
+<table><thead><tr><th>Result set</th><th>Contents</th></tr></thead><tbody>
+<tr><td>1. Statistics</td><td>Priority 1 first, then by number of modifications. One row per statistic on a user table or indexed view, with its status, the evidence, a plain reason and the command to fix it. Rows with status <code>OK</code> appear only with <code>@ShowAll = 1</code>.</td></tr>
+<tr><td>2. Databases</td><td>One row per database read: compatibility level, the <code>AUTO_CREATE_STATISTICS</code>, <code>AUTO_UPDATE_STATISTICS</code> and <code>AUTO_UPDATE_STATISTICS_ASYNC</code> settings, how many statistics were checked, the count of each status, how many statistics you could not see, and notes, including any error that stopped a database being read.</td></tr>
+</tbody></table>
+<table><thead><tr><th>Column (result set 1)</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>StatsType</code></td><td><code>INDEX</code> (created with an index), <code>AUTO</code> (created automatically on a column) or <code>USER</code> (created with <code>CREATE STATISTICS</code>). <code>(VIEW)</code> is added for an indexed view.</td></tr>
+<tr><td><code>RowsAtUpdate</code></td><td>Rows in the table when the statistic was last updated (<code>rows</code> in <code>sys.dm_db_stats_properties</code>). Lower than the table for a filtered statistic.</td></tr>
+<tr><td><code>CurrentRows</code></td><td>Approximate rows in the table now, from <code>sys.partitions</code>.</td></tr>
+<tr><td><code>Modifications</code></td><td>Changes to the statistic's leading column since its last update (<code>modification_counter</code>).</td></tr>
+<tr><td><code>Threshold</code></td><td>How many modifications make SQL Server treat the statistic as out of date. See <a href="#reference">How it decides</a>.</td></tr>
+<tr><td><code>SamplePct</code></td><td>Rows sampled at the last update as a percent of the rows then.</td></tr>
+<tr><td><code>PersistedSamplePct</code></td><td>The sample percent kept with <code>PERSIST_SAMPLE_PERCENT</code>, if one is set.</td></tr>
+<tr><td><code>FixCommand</code></td><td><code>USE [db]; UPDATE STATISTICS [schema].[table] ([statistic]);</code>, with <code>WITH FULLSCAN</code> or <code>WITH RESAMPLE</code> when <code>@FixWith</code> asks for it. Needs <code>ALTER</code> permission on the table to run.</td></tr>
+</tbody></table>
+</div></details>
+
+<style>.prm h3{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:18px;margin-top:40px;padding-top:10px;border-top:1px solid var(--line)}.prm p{margin:6px 0}.prm .map{color:var(--muted);font-size:15px}.prm .def{font-size:15px}.prm .def b{color:var(--ink)}.ptable td:first-child{white-space:nowrap}</style>
+<details class="ref"><summary>Parameters (7) <span>· every one is optional</span></summary><div>
+<section id="parameters" class="prm">
+  <p>Every parameter is optional. A call names only what it changes. A value the procedure cannot use falls back to the default instead of raising an error, except an unknown <code>@DatabaseName</code>, which raises one.</p>
+  <table class="stack ptable"><thead><tr><th>Parameter</th><th>Data type</th><th>Default</th><th>What it controls</th></tr></thead><tbody>
+  <tr><td><a href="#DatabaseName">@DatabaseName</a></td><td>sysname</td><td>NULL</td><td>One database, or every accessible online database</td></tr>
+  <tr><td><a href="#MinRows">@MinRows</a></td><td>bigint</td><td>1000</td><td>Skip tables and indexed views with fewer rows</td></tr>
+  <tr><td><a href="#ChangedPct">@ChangedPct</a></td><td>decimal(5,2)</td><td>10</td><td>Percent of rows changed that counts as <code>CHANGED</code></td></tr>
+  <tr><td><a href="#OldDays">@OldDays</a></td><td>int</td><td>30</td><td>Days since the last update that counts as <code>OLD</code></td></tr>
+  <tr><td><a href="#FixWith">@FixWith</a></td><td>varchar(10)</td><td>NULL</td><td>Sampling option added to <code>FixCommand</code></td></tr>
+  <tr><td><a href="#ShowAll">@ShowAll</a></td><td>bit</td><td>0</td><td>Also list statistics with status <code>OK</code></td></tr>
+  <tr><td><a href="#Help">@Help</a></td><td>bit</td><td>0</td><td>Print usage and exit</td></tr></tbody></table>
+
+  <h3 id="DatabaseName">DatabaseName</h3>
+  <p>Which database to read.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL</td><td>Every online database you can access, except tempdb. System databases are included; they rarely have user tables of any size.</td></tr>
+  <tr><td>A name, for example <code>N'SalesDb'</code></td><td>That database only. Write the name without square brackets. If it does not exist, is not online or you cannot access it, the procedure raises an error.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">A database that cannot be read, for example a secondary replica that does not allow reads, appears in result set 2 with the error in <code>Notes</code>.</p>
+
+  <h3 id="MinRows">MinRows</h3>
+  <p>Tables smaller than this are skipped. Out-of-date statistics on a tiny table rarely change a plan.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL or a negative number</td><td>Treated as 1000.</td></tr>
+  <tr><td>0</td><td>Every table and indexed view, however small.</td></tr>
+  <tr><td>A positive number, for example <code>100000</code></td><td>Only tables with at least that many rows now.</td></tr></tbody></table>
+  <p class="def">The default is <b>1000</b>.</p>
+  <p class="map">Compared with <code>CurrentRows</code>, the approximate row count in <code>sys.partitions</code> for the heap or clustered index.</p>
+
+  <h3 id="ChangedPct">ChangedPct</h3>
+  <p>The share of rows that must have changed for a statistic below the threshold to be marked <code>CHANGED</code>.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL, 0, a negative number or more than 100</td><td>Treated as 10.</td></tr>
+  <tr><td>A number from 0.01 to 100, for example <code>5</code></td><td>Modifications at or above that percent of <code>RowsAtUpdate</code> mark the statistic <code>CHANGED</code>.</td></tr></tbody></table>
+  <p class="def">The default is <b>10</b>.</p>
+  <p class="map">This is the tool's own rule, not SQL Server's. It exists because on a large table, or a database below compatibility level 130, many rows can change before the automatic threshold is reached.</p>
+
+  <h3 id="OldDays">OldDays</h3>
+  <p>How long since the last update before a changed statistic is marked <code>OLD</code>.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL, 0 or a negative number</td><td>Treated as 30.</td></tr>
+  <tr><td>1 or more, for example <code>7</code></td><td>A statistic with at least one modification, last updated more than that many days ago, is <code>OLD</code>.</td></tr></tbody></table>
+  <p class="def">The default is <b>30</b>.</p>
+  <p class="map">Age alone is not a problem: a statistic on a table that has not changed is as good as the day it was built, so it stays <code>OK</code>.</p>
+
+  <h3 id="FixWith">FixWith</h3>
+  <p>The sampling option written into <code>FixCommand</code>.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>NULL or any other value</td><td>No option. <code>UPDATE STATISTICS</code> uses the persisted sample percent if one is set, or SQL Server's default sample.</td></tr>
+  <tr><td><code>'FULLSCAN'</code></td><td>Adds <code>WITH FULLSCAN</code>: every row is read. Most accurate, and the slowest on a large table.</td></tr>
+  <tr><td><code>'RESAMPLE'</code></td><td>Adds <code>WITH RESAMPLE</code>: the most recent sample rate is used again. Microsoft notes this can mean a full scan, because statistics for indexes use a full-table scan for their sample rate.</td></tr></tbody></table>
+  <p class="def">The default is <b>NULL</b>.</p>
+  <p class="map">The options come from <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/update-statistics-transact-sql">UPDATE STATISTICS</a>. The procedure never runs the command.</p>
+
+  <h3 id="ShowAll">ShowAll</h3>
+  <p>Whether statistics with status <code>OK</code> are listed.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>0 or NULL</td><td>Only statistics that need attention.</td></tr>
+  <tr><td>1</td><td>Every statistic on tables above <code>@MinRows</code>, with Priority 4 and no <code>FixCommand</code> for the ones that are fine.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+
+  <h3 id="Help">Help</h3>
+  <p>Print a short usage note instead of running.</p>
+  <table class="stack"><thead><tr><th>Value</th><th>Description</th></tr></thead><tbody>
+  <tr><td>0</td><td>Run and return the two result sets.</td></tr>
+  <tr><td>1</td><td>Print the version, the page link and three sample calls to the Messages tab, then exit.</td></tr></tbody></table>
+  <p class="def">The default is <b>0</b>.</p>
+</section>
+</div></details>
+
+<details class="ref" id="reference"><summary>How it decides <span>· the threshold and each status</span></summary><div>
+<p>SQL Server counts the changes to a statistic's leading column and compares the count with a threshold based on the table's rows when the statistic was last updated. With <code>AUTO_UPDATE_STATISTICS</code> on, a query that uses a statistic past the threshold updates it first, or starts a background update when <code>AUTO_UPDATE_STATISTICS_ASYNC</code> is on. The threshold, from Microsoft's <a href="https://learn.microsoft.com/en-us/sql/relational-databases/statistics/statistics">Statistics</a> page, for a permanent table with <i>n</i> rows:</p>
+<table><thead><tr><th>Rows (<i>n</i>)</th><th>Compatibility level 130 or higher</th><th>Below 130</th></tr></thead><tbody>
+<tr><td>500 or fewer</td><td>500</td><td>500</td></tr>
+<tr><td>More than 500</td><td><code>MIN(500 + 0.20 * n, SQRT(1000 * n))</code></td><td><code>500 + 0.20 * n</code></td></tr>
+</tbody></table>
+<p>For 2 million rows that is 44,721 changes at level 130 or higher, and 400,500 below it. Below 130, trace flag 2371 switches on the lower threshold; <code>sp_StaleStats</code> does not check trace flags, so it shows the higher one.</p>
+<table><thead><tr><th>Status</th><th>Priority</th><th>Raised when</th></tr></thead><tbody>
+<tr id="s-never"><td><code>NEVER REFRESHES</code></td><td>1</td><td>The statistic has changed since its last update, and automatic update will not touch it: it was created or last updated <code>WITH NORECOMPUTE</code>, or <code>AUTO_UPDATE_STATISTICS</code> is off for the database. Microsoft's page says plans keep using out-of-date statistics in that case. Running <code>UPDATE STATISTICS</code> without <code>NORECOMPUTE</code> turns automatic updates back on for that statistic.</td></tr>
+<tr id="s-nodata"><td><code>NO DATA</code></td><td>2</td><td>The table has rows but the statistic has no histogram (<code>last_updated</code> is NULL). This happens on a table that was empty when the statistic was built, or a filtered statistic whose filter matched no rows.</td></tr>
+<tr id="s-threshold"><td><code>PAST THRESHOLD</code></td><td>2</td><td>Modifications have reached the threshold above. With automatic updates on, the next query that uses the statistic waits for an update, or starts one in the background with the async option. Updating it in a quiet hour keeps that cost off a user query.</td></tr>
+<tr id="s-changed"><td><code>CHANGED</code></td><td>3</td><td>Modifications are at least <code>@ChangedPct</code> percent of the rows, but below the threshold. Microsoft notes that statistics on ascending keys, such as dates and IDENTITY columns, may need updating more often than SQL Server does it, because new rows fall outside the histogram.</td></tr>
+<tr id="s-old"><td><code>OLD</code></td><td>3</td><td>At least one modification, and the last update was more than <code>@OldDays</code> days ago.</td></tr>
+<tr id="s-ok"><td><code>OK</code></td><td>4</td><td>None of the above. Shown only with <code>@ShowAll = 1</code>.</td></tr>
+</tbody></table>
+<p>Index rebuilds update the index's statistics as a side effect; reorganizing an index does not (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/statistics/statistics">Statistics</a>). So a server with a nightly reorganize job can still show many <code>PAST THRESHOLD</code> rows.</p>
+</div></details>
+
+<details class="ref"><summary>Examples (8)</summary><div>
+<section id="examples">
+  <p>Run these on the server you want to check, for example SQLPROD01.</p>
+
+  <h3>A. Every database</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_StaleStats</code>{% endraw %}</pre>
+
+  <h3>B. One database</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_StaleStats
+@DatabaseName = N'SalesDb'</code>{% endraw %}</pre>
+
+  <h3>C. Fix commands that scan every row</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_StaleStats
+@FixWith = 'FULLSCAN'</code>{% endraw %}</pre>
+  <p>Read the list before you run it. A full scan of a large table takes time and I/O; run it outside busy hours.</p>
+
+  <h3>D. Fix commands that reuse the last sample rate</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_StaleStats
+@FixWith = 'RESAMPLE'</code>{% endraw %}</pre>
+
+  <h3>E. Include small tables too</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_StaleStats
+@MinRows = 0</code>{% endraw %}</pre>
+
+  <h3>F. Only large tables, with a stricter change rule</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_StaleStats
+@MinRows = 1000000,
+@ChangedPct = 5</code>{% endraw %}</pre>
+  <p>Useful on a reporting database where a 5 percent change in a large fact table is enough to move estimates.</p>
+
+  <h3>G. Every statistic, including the ones that look fine</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_StaleStats
+@DatabaseName = N'SalesDb',
+@ShowAll = 1</code>{% endraw %}</pre>
+
+  <h3>H. Show the usage note</h3>
+<pre>{% raw %}<code>EXECUTE dbo.sp_StaleStats
+@Help = 1</code>{% endraw %}</pre>
+</section>
+</div></details>
+
+<details class="ref" id="limits"><summary>Limits</summary><div>
+<ul>
+  <li>Trace flag 2371 is not checked. Below compatibility level 130, if it is on, the real threshold is lower than the one shown.</li>
+  <li>The modification counter tracks the leading column only. Changes to the other columns of a multi-column statistic don't count, as in SQL Server itself.</li>
+  <li>On a memory-optimized table the counter covers the whole table since the last update or the last database restart (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-db-stats-properties-transact-sql">sys.dm_db_stats_properties</a>).</li>
+  <li>Incremental statistics are checked as a whole, not per partition. The <code>Reason</code> column says when a statistic is incremental.</li>
+  <li>Statistics on temporary tables are not read.</li>
+</ul>
+</div></details>
+
+<details class="ref"><summary>Related</summary><div>
+<ul>
+  <li><a href="{{ '/tutorials/2026/12/07/updating-statistics/' | relative_url }}">Updating statistics: when automatic is not enough</a></li>
+  <li><a href="{{ '/guides/sql-server-performance-troubleshooting/' | relative_url }}">SQL Server performance troubleshooting, the complete guide</a></li>
+  <li><a href="{{ '/tutorials/2026/12/07/parameter-sniffing-and-fixes/' | relative_url }}">Parameter sniffing: how to spot it and the fixes that work</a></li>
+  <li><a href="{{ '/tools/sp-vitals/' | relative_url }}">sp_Vitals</a> flags databases with automatic statistics turned off (check 713).</li>
+</ul>
+</div></details>
+
+<details class="ref" id="history"><summary>Version history</summary><div>
+<table><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+<tr><td>0.9</td><td>2026-12-11</td><td>First release.</td></tr>
+</tbody></table>
+</div></details>
+
+{% include comments.html %}

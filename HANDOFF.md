@@ -2,7 +2,7 @@
 
 Read this before doing any work on the site. It gives the current state, the rules, and what is open. `POSTING.md` has the writing rules and `PLAN.md` has the content queue; this file does not repeat them.
 
-Last updated: 2026-12-10, in the SEO pull request (after #66).
+Last updated: 2026-12-11, in the tools-guides pull request (sp_StaleStats and the migration and upgrade guide).
 
 ## What this is
 
@@ -28,7 +28,7 @@ Last updated: 2026-12-10, in the SEO pull request (after #66).
 | Path | What it holds |
 | --- | --- |
 | `_posts/` | Tutorials, quick fixes, news, PSOS daily editions, weekly issues and big-question explainers. Every post has a `quick:` block in its front matter |
-| `guides/` | Longer hub pages: availability groups, backup and restore, logins, performance troubleshooting |
+| `guides/` | Longer hub pages: availability groups, backup and restore, logins, performance troubleshooting, migration and upgrade |
 | `tools/` | One page per tool, plus `tools/index.html` |
 | `downloads/` | The `.sql` files the tool pages link to |
 | `start-here.html` | Six-stage learning path. Every new tutorial is added to a stage in the same pull request |
@@ -54,6 +54,7 @@ URLs: posts are `/tutorials/YYYY/MM/DD/slug/`. Some older posts carry an explici
 | `sp_MigrationReady` | 0.9 | Yes, by Vijay at work |
 | `sp_SpaceForecast` | 0.9 | Yes, by Vijay at work |
 | `sp_SupportClock` | 0.9 | Yes, by Vijay at work |
+| `sp_StaleStats` | 0.9 | No. Added 2026-12-11; not yet run on a server |
 | `sp_DeadWeight` (with `_Setup`, `_Collect`, `_CollectSetup`) | 0.5 | Yes, by Vijay at work |
 | `usp_GenerateRestoreJobs` (Restore Job Generator) | 1.2 | Yes, by Vijay at work (covered by his 2026-12-10 word on "the tools"; confirm if it matters) |
 
@@ -67,7 +68,9 @@ URLs: posts are `/tutorials/YYYY/MM/DD/slug/`. Some older posts carry an explici
 | --- | --- | --- |
 | DBA to Architect daily post | Every day, 7:40 PM | Writes up to two due items from `PLAN.md` and opens a pull request |
 | What Changed? weekly issue | Sundays, 4:43 PM | Researches and opens the Monday issue as a pull request |
-| PSOS daily edition | Daily, time to be set | Not set up yet. Planned to write that day's edition to the `POSTING.md` format and open a pull request |
+| PSOS daily edition | Daily, 6:41 PM | Writes that day's edition to the `POSTING.md` format and opens a pull request; skips a day that already has one |
+| DBA to Architect daily news | Daily, 5:47 PM | Writes that day's "Tech today" news post and opens a pull request; skips a day that already has one |
+| DBA to Architect tool and guide | Every two days (day of month */2), 4:17 PM | One pull request with a new T-SQL tool (version 0.9) and a new guide, on a `tools-guides/` branch; skips if its last pull request is still open |
 
 Neither merges anything. **If a content pull request covering a due plan item is still open at 7:40 PM, the nightly run writes the same item again.** Merge or close before then, or tick the item.
 
