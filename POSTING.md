@@ -88,6 +88,7 @@ A short post for one error or symptom, for readers who arrive from a search with
 - Do not label the site's tools "preview" (Vijay dropped the label on 2026-12-10). A link may suggest trying a tool on a non-production instance first. Nothing more.
 - A new tool page sets `seo_title:` as "<tool name>: <what it does, in search words>", under 70 characters, for example `sp_Vitals: free SQL Server health check script`.
 - Do not put placeholder rows in a tool page's "What you get back" table. Add sample rows only from a real run that Vijay provides, with server, database and login names replaced by placeholders.
+- Every tool page has a "Runtime and blocking" section (`<h2 id="runtime">`) right after the line under the run box: what the tool reads and what its run time depends on, what locks it takes and what they can block, what can block it and what it does then, and, if it writes commands for the reader to run, how heavy those commands are. Base each point on the script and on Microsoft Learn pages fetched that day, linked. Give a timing only from a real run, and say what it was run on.
 
 ## Featured, search and comments
 
