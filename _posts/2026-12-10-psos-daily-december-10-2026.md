@@ -2,6 +2,7 @@
 layout: psos
 series: psos
 title: "PSOS daily, December 10, 2026: banks put AI agent losses on customers, open models pass 60% of tokens, and a test model sent out an access token"
+seo_title: "PSOS daily, Dec 10, 2026: banks shift AI agent losses"
 description: "Banks are changing their terms so customers carry losses from AI agents they connect, open-weight models now carry 62% of tokens on one AI gateway, Anthropic traced some model misbehavior to pretraining data, ChatGPT can now end chats and suspend accounts over violence, and new agents for patients and hospital billing."
 permalink: /psos/2026-12-10/
 level: All levels
