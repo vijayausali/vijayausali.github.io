@@ -39,7 +39,7 @@ Research each item fresh on the day: these notes are starting points, not verifi
 - [ ] 2026-12-12 · Cloud · Aurora PostgreSQL vs Azure Database for PostgreSQL Flexible Server for a migration
 - [ ] 2026-12-13 · Security · Ledger tables in SQL Server: tamper evidence explained, with T-SQL
 - [ ] 2026-12-14 · Databases · MongoDB backup and restore for a SQL Server DBA (mongodump, snapshots, point in time)
-- [ ] 2026-12-15 · Architecture · Multi-region database design: active-passive vs active-active, and what each costs
+- [x] 2026-12-15 · Architecture · Multi-region database design: active-passive vs active-active, and what each costs
 - [ ] 2026-12-16 · Infrastructure: Network · TLS certificates for SQL Server and PostgreSQL connections: issuing, installing and rotating
 - [ ] 2026-12-17 · Infrastructure: OS · Patching Windows under a failover cluster and availability groups with Cluster-Aware Updating
 - [ ] 2026-12-18 · Infrastructure: Firewall · Ports the Windows failover cluster itself needs, beyond SQL Server
@@ -78,7 +78,7 @@ Research each item fresh on the day: these notes are starting points, not verifi
 - [ ] 2026-12-12 · SQL Server: Everyday DBA · Database snapshots for safe changes and quick rollback
 - [ ] 2026-12-13 · SQL Server: Troubleshooting · Extended Events for everyday troubleshooting
 - [ ] 2026-12-14 · SQL Server: High availability · Contained availability groups: logins and jobs that fail over too
-- [ ] 2026-12-15 · SQL Server: Maintenance · Accelerated Database Recovery: faster rollback and recovery
+- [x] 2026-12-15 · SQL Server: Maintenance · Accelerated Database Recovery: faster rollback and recovery
 
 ## Batch of December 8 (written together on request)
 
