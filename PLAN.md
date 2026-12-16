@@ -38,7 +38,7 @@ Research each item fresh on the day: these notes are starting points, not verifi
 - [x] 2026-12-11 · AI · Text-to-SQL assistants on production data: guardrails a DBA should insist on
 - [ ] 2026-12-12 · Cloud · Aurora PostgreSQL vs Azure Database for PostgreSQL Flexible Server for a migration
 - [ ] 2026-12-13 · Security · Ledger tables in SQL Server: tamper evidence explained, with T-SQL
-- [ ] 2026-12-14 · Databases · MongoDB backup and restore for a SQL Server DBA (mongodump, snapshots, point in time)
+- [x] 2026-12-14 · Databases · MongoDB backup and restore for a SQL Server DBA (mongodump, snapshots, point in time)
 - [ ] 2026-12-15 · Architecture · Multi-region database design: active-passive vs active-active, and what each costs
 - [ ] 2026-12-16 · Infrastructure: Network · TLS certificates for SQL Server and PostgreSQL connections: issuing, installing and rotating
 - [ ] 2026-12-17 · Infrastructure: OS · Patching Windows under a failover cluster and availability groups with Cluster-Aware Updating
@@ -77,7 +77,7 @@ Research each item fresh on the day: these notes are starting points, not verifi
 - [x] 2026-12-11 · SQL Server: Performance · Resource Governor for noisy workloads
 - [ ] 2026-12-12 · SQL Server: Everyday DBA · Database snapshots for safe changes and quick rollback
 - [ ] 2026-12-13 · SQL Server: Troubleshooting · Extended Events for everyday troubleshooting
-- [ ] 2026-12-14 · SQL Server: High availability · Contained availability groups: logins and jobs that fail over too
+- [x] 2026-12-14 · SQL Server: High availability · Contained availability groups: logins and jobs that fail over too
 - [ ] 2026-12-15 · SQL Server: Maintenance · Accelerated Database Recovery: faster rollback and recovery
 
 ## Batch of December 8 (written together on request)
