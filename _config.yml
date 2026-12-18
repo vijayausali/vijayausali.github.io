@@ -13,6 +13,7 @@ exclude:
   - POSTING.md
   - PLAN.md
   - HANDOFF.md
+  - tests
   - README.md
 plugins:
   - jekyll-sitemap
