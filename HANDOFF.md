@@ -60,7 +60,7 @@ URLs: posts are `/tutorials/YYYY/MM/DD/slug/`. Some older posts carry an explici
 | `sp_QueryRegressions` | 0.9 | Partly. Run 2026-12-11 on a SQL Server 2022 Developer container (CU28) against test plan regressions; not yet on a real server or on 2016/2017/2019 |
 | `sp_AGLag` | 0.9 | Partly. Run 2026-12-11 on two SQL Server 2022 Developer containers (CU28) in a read-scale availability group (CLUSTER_TYPE NONE): healthy, suspended, disconnected, asynchronous and redo-blocked copies. Not yet on a Windows cluster (WSFC), a distributed group, 2016/2017/2019 or a real server |
 | `sp_DeadWeight` (with `_Setup`, `_Collect`, `_CollectSetup`) | 0.5 | Yes, by Vijay at work |
-| `usp_GenerateRestoreJobs` (Restore Job Generator) | 1.2.1 | No. Version 1.2 failed to install on 2026-12-18 (a column named `bulk`); 1.2.1 fixes that and is waiting for Vijay to confirm it installs and runs |
+| `usp_GenerateRestoreJobs` (Restore Job Generator) | 1.2.2 | No. Versions 1.2 and 1.2.1 failed to install on 2026-12-18 (a column named `bulk`, then STRING_AGG separators that were expressions); 1.2.2 fixes both and is waiting for Vijay to confirm it installs and runs |
 
 **Vijay said on 2026-12-10 that he has run the tools at work.** On his ask, every "not run on a server yet" and "not yet tested on a live server" notice was removed from tool pages, posts, About and Start here. Do not add such notices back. No automated test exists yet (item 2), and the site shows no sample output from a real run. On the same day he asked for the Preview labels to come off too (tool pages, tools list, home page, Start here, About, posts, script headers); the version numbers stay as they are. Do not add Preview labels back.
 
