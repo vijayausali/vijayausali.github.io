@@ -1,0 +1,37 @@
+name: SQL tests
+
+on:
+  pull_request:
+    paths:
+      - 'downloads/**'
+      - 'tests/**'
+      - '.github/workflows/sql-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restore-job-generator:
+    name: Restore Job Generator on SQL Server ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['2019-latest', '2022-latest', '2025-latest']
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start SQL Server
+        run: |
+          # A throwaway password for a container that lives for this job only.
+          echo "SA_PW=T$(openssl rand -hex 12)aA1!" >> "$GITHUB_ENV"
+          source <(grep SA_PW "$GITHUB_ENV" | sed 's/^/export /')
+          docker run -d --name sql \
+            -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$SA_PW" \
+            -e MSSQL_AGENT_ENABLED=true -e MSSQL_PID=Developer \
+            mcr.microsoft.com/mssql/server:${{ matrix.image }}
+
+      - name: Run tests
+        run: bash tests/restore-job-generator.sh

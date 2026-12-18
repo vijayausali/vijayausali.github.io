@@ -19,7 +19,7 @@ description: usp_GenerateRestoreJobs builds one SQL Server Agent restore job for
   <h1>Restore Job Generator</h1>
   <p class="lead" style="margin-top:-4px"><b>Restore many databases with one call.</b></p>
   <p class="lead"><code>dbo.usp_GenerateRestoreJobs</code> is a T-SQL stored procedure. You give it a job name and a list of databases. It reads the source server's backup history and builds one SQL Server Agent job on the target that restores them all, then checks that every restore worked. Restore the latest full backup, bring databases as current as the log backups allow, or stop at an exact date and time.</p>
-  <blockquote><p><b>Version 1.2.2 (18 December 2026).</b> Versions 1.2 and 1.2.1 could not be installed: they failed with "Incorrect syntax near the keyword 'bulk'" and then "Separator parameter for STRING_AGG must be a string literal or variable". Both are fixed here. The procedure has not yet been confirmed working on a live server, so try it on a non-production instance first and report problems.</p></blockquote>
+  <blockquote><p><b>Version 1.2.3 (18 December 2026).</b> Versions 1.2 to 1.2.2 could not be installed. Three errors found on the first real install are fixed here: a column named with the reserved word <code>bulk</code>, <code>STRING_AGG</code> separators written as expressions, and an aggregate that mixed inner and outer columns. The procedure has not yet been confirmed working on a live server, so try it on a non-production instance first and report problems.</p></blockquote>
   <p>It is pure T-SQL: no PowerShell, no extra modules. It replaces hand-written <code>RESTORE</code> statements, backup file lists and <code>MOVE</code> clauses for every database.</p>
   <ol class="flow" aria-label="How a call works">
     <li><b>Read the list</b>Your databases, in run order</li>
@@ -59,7 +59,7 @@ description: usp_GenerateRestoreJobs builds one SQL Server Agent restore job for
   <p>Supported: SQL Server 2017 and later, on both servers.</p>
   <details><summary>Show the full script</summary><pre id="src">{% raw %}<code>/*
     ===========================================================================
-    usp_GenerateRestoreJobs                                     Version 1.2.2
+    usp_GenerateRestoreJobs                                     Version 1.2.3
     ===========================================================================
     Purpose : Build a SQL Server Agent restore job on a target server from the
               source server's backup history, for a list of databases.
@@ -116,6 +116,8 @@ description: usp_GenerateRestoreJobs builds one SQL Server Agent restore job for
                        the procedure could not be created (Msg 156)
       1.2.2 2026-12-18 Fix: STRING_AGG was given an expression as its separator,
                        which SQL Server rejects (Msg 8733)
+      1.2.3 2026-12-18 Fix: an aggregate in the follow-up log job mixed its own
+                       columns with a column of the outer query (Msg 8124)
 
     Install on the SOURCE server (any DBA utility database, e.g. master).
     One call = one SQL Agent restore job on the TARGET.
@@ -665,14 +667,15 @@ END CATCH;'
                        N'    (' + CAST(c.step - 2 AS nvarchar(10)) + N', ' +
                        CONVERT(nvarchar(30), c.first_lsn) + N', ' + CONVERT(nvarchar(30), c.last_lsn) + N', N''' +
                        REPLACE(
-                           N'RESTORE LOG ' + QUOTENAME(p.db) + N' FROM ' + dev.list + N' WITH ' +
+                           N'RESTORE LOG ' + QUOTENAME(p2.db) + N' FROM ' + dev.list + N' WITH ' +
                            CASE WHEN c.step = lst.step AND @Recovery = 'STANDBY'
-                                THEN N'STANDBY = N''' + REPLACE(@StandbyFolder + N'\' + p.db + N'_undo.ldf', N'''', N'''''') + N''''
+                                THEN N'STANDBY = N''' + REPLACE(@StandbyFolder + N'\' + p2.db + N'_undo.ldf', N'''', N'''''') + N''''
                                 ELSE N'NORECOVERY' END +
                            CASE WHEN @Mode = 'STOPAT' THEN N', STOPAT = ''' + @stopTxt + N'''' ELSE N'' END +
                            N', STATS = 10;', N'''', N'''''') + N''')'
                    AS nvarchar(max)), @sepLine) WITHIN GROUP (ORDER BY c.step) AS vals
             FROM @chain AS c
+            JOIN @plan  AS p2 ON p2.seq = c.seq   -- the name comes from inside the subquery: an aggregate may not mix inner columns with an outer reference
             CROSS APPLY (SELECT MAX(c2.step) AS step FROM @chain AS c2 WHERE c2.seq = c.seq) AS lst
             CROSS APPLY (
                 SELECT STRING_AGG(CAST(
@@ -769,7 +772,7 @@ ELSE
 
     DECLARE @script nvarchar(max) =
         N'-- Job ' + @JobName + N' generated on ' + @@SERVERNAME + N' at ' +
-        CONVERT(nvarchar(19), SYSDATETIME(), 120) + N' by usp_GenerateRestoreJobs 1.2.2' + @crlf +
+        CONVERT(nvarchar(19), SYSDATETIME(), 120) + N' by usp_GenerateRestoreJobs 1.2.3' + @crlf +
         N'IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = N''' + @j + N''')' + @crlf +
         N'    EXEC msdb.dbo.sp_delete_job @job_name = N''' + @j + N''';' + @crlf +
         N'EXEC msdb.dbo.sp_add_job @job_name = N''' + @j + N''', @enabled = 1, ' +
@@ -1324,6 +1327,7 @@ WHERE r.command LIKE N'RESTORE%'</code>{% endraw %}</pre>
 <details class="ref"><summary>Version history</summary><div>
 <section id="history">
   <table class="stack"><thead><tr><th>Version</th><th>Date</th><th>Changes</th></tr></thead><tbody>
+  <tr><td>1.2.3</td><td>2026-12-18</td><td>Fix: the follow-up log job built its list with an aggregate that used both its own columns and a column from the outer query ("Multiple columns are specified in an aggregated expression containing an outer reference").</td></tr>
   <tr><td>1.2.2</td><td>2026-12-18</td><td>Fix: three <code>STRING_AGG</code> calls used an expression as the separator, which SQL Server rejects ("Separator parameter for STRING_AGG must be a string literal or variable"). The separators are now variables.</td></tr>
   <tr><td>1.2.1</td><td>2026-12-18</td><td>Fix: a table column was named <code>bulk</code>, a reserved word, so the procedure could not be created ("Incorrect syntax near the keyword 'bulk'"). Found on the first real install.</td></tr>
   <tr><td>1.2</td><td>2026-12-08</td><td><code>@Recovery</code> (RECOVERY, NORECOVERY, STANDBY) and <code>@StandbyFolder</code>. <code>@ApplyLogsOnly</code> and <code>@LogsSince</code>: a follow-up job that applies only the log backups newer than the last one restored on the target. Verify step checks the state that matches <code>@Recovery</code>. Test on non-production first.</td></tr>
