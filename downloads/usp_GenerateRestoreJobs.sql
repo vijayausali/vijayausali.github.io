@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    usp_GenerateRestoreJobs                                     Version 1.2.1
+    usp_GenerateRestoreJobs                                     Version 1.2.2
     ===========================================================================
     Purpose : Build a SQL Server Agent restore job on a target server from the
               source server's backup history, for a list of databases.
@@ -55,6 +55,8 @@
                        @ApplyLogsOnly and @LogsSince for a follow-up log job
       1.2.1 2026-12-18 Fix: a table column was named bulk, a reserved word, so
                        the procedure could not be created (Msg 156)
+      1.2.2 2026-12-18 Fix: STRING_AGG was given an expression as its separator,
+                       which SQL Server rejects (Msg 8733)
 
     Install on the SOURCE server (any DBA utility database, e.g. master).
     One call = one SQL Agent restore job on the TARGET.
@@ -115,6 +117,9 @@ BEGIN
     SET NOCOUNT ON;
 
     DECLARE @crlf nchar(2) = NCHAR(13) + NCHAR(10);
+    -- STRING_AGG only accepts a literal or a variable as its separator, not an expression
+    DECLARE @sepLine   nvarchar(10) = N',' + @crlf,
+            @sepIndent nvarchar(20) = N',' + @crlf + N'        ';
 
     /* ---------- 0. Checks ---------- */
     IF @CreateJob = 1 AND @TargetLinkedServer IS NULL
@@ -607,7 +612,7 @@ END CATCH;'
                                 ELSE N'NORECOVERY' END +
                            CASE WHEN @Mode = 'STOPAT' THEN N', STOPAT = ''' + @stopTxt + N'''' ELSE N'' END +
                            N', STATS = 10;', N'''', N'''''') + N''')'
-                   AS nvarchar(max)), N',' + @crlf) WITHIN GROUP (ORDER BY c.step) AS vals
+                   AS nvarchar(max)), @sepLine) WITHIN GROUP (ORDER BY c.step) AS vals
             FROM @chain AS c
             CROSS APPLY (SELECT MAX(c2.step) AS step FROM @chain AS c2 WHERE c2.seq = c.seq) AS lst
             CROSS APPLY (
@@ -634,7 +639,7 @@ END CATCH;'
 
     /* ---------- 5. Check-files step and Verify step ---------- */
     DECLARE @fileVals nvarchar(max) = (
-        SELECT STRING_AGG(CAST(N'(N''' + REPLACE(x.path, N'''', N'''''') + N''')' AS nvarchar(max)), N',' + @crlf + N'        ')
+        SELECT STRING_AGG(CAST(N'(N''' + REPLACE(x.path, N'''', N'''''') + N''')' AS nvarchar(max)), @sepIndent)
         FROM (SELECT DISTINCT f.path FROM @files AS f
               JOIN @plan AS p ON p.seq = f.seq
               WHERE p.status IS NULL AND ISNULL(f.device_type, 2) <> 9) AS x);
@@ -668,7 +673,7 @@ ELSE
         SELECT STRING_AGG(CAST(
                    N'(N''' + REPLACE(p.db, N'''', N'''''') + N''', ''' +
                    CONVERT(nvarchar(30), p.last_finish, 126) + N''')'
-               AS nvarchar(max)), N',' + @crlf + N'        ')
+               AS nvarchar(max)), @sepIndent)
                WITHIN GROUP (ORDER BY p.seq)
         FROM @plan AS p
         WHERE p.status IS NULL);
@@ -705,7 +710,7 @@ ELSE
 
     DECLARE @script nvarchar(max) =
         N'-- Job ' + @JobName + N' generated on ' + @@SERVERNAME + N' at ' +
-        CONVERT(nvarchar(19), SYSDATETIME(), 120) + N' by usp_GenerateRestoreJobs 1.2.1' + @crlf +
+        CONVERT(nvarchar(19), SYSDATETIME(), 120) + N' by usp_GenerateRestoreJobs 1.2.2' + @crlf +
         N'IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = N''' + @j + N''')' + @crlf +
         N'    EXEC msdb.dbo.sp_delete_job @job_name = N''' + @j + N''';' + @crlf +
         N'EXEC msdb.dbo.sp_add_job @job_name = N''' + @j + N''', @enabled = 1, ' +
