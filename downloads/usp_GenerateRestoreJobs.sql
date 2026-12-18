@@ -1,6 +1,6 @@
 /*
     ===========================================================================
-    usp_GenerateRestoreJobs                                       Version 1.2
+    usp_GenerateRestoreJobs                                     Version 1.2.1
     ===========================================================================
     Purpose : Build a SQL Server Agent restore job on a target server from the
               source server's backup history, for a list of databases.
@@ -53,6 +53,8 @@
                        check, file check step, list of files to copy
       1.2  2026-12-08  @Recovery (RECOVERY, NORECOVERY, STANDBY), @StandbyFolder,
                        @ApplyLogsOnly and @LogsSince for a follow-up log job
+      1.2.1 2026-12-18 Fix: a table column was named bulk, a reserved word, so
+                       the procedure could not be created (Msg 156)
 
     Install on the SOURCE server (any DBA utility database, e.g. master).
     One call = one SQL Agent restore job on the TARGET.
@@ -258,7 +260,7 @@ BEGIN
     -- chain: every backup to restore, in order (1 = full, 2 = differential, 3.. = logs)
     DECLARE @chain TABLE (
         seq int NOT NULL, step int NOT NULL, backup_set_id int NOT NULL, media_set_id int NOT NULL,
-        btype char(1) NOT NULL, finish datetime NULL, bulk bit NOT NULL,
+        btype char(1) NOT NULL, finish datetime NULL, is_bulk bit NOT NULL,
         first_lsn numeric(25,0) NULL, last_lsn numeric(25,0) NULL,
         PRIMARY KEY (seq, step));
 
@@ -282,7 +284,7 @@ BEGIN
                       ELSE N'SKIPPED: no full backup from this server finished before ' + CONVERT(nvarchar(19), @StopAt, 120) END
     WHERE full_id IS NULL;
 
-    INSERT @chain (seq, step, backup_set_id, media_set_id, btype, finish, bulk)
+    INSERT @chain (seq, step, backup_set_id, media_set_id, btype, finish, is_bulk)
     SELECT p.seq, 1, bs.backup_set_id, bs.media_set_id, 'D', bs.backup_finish_date, ISNULL(bs.has_bulk_logged_data, 0)
     FROM @plan AS p
     JOIN msdb.dbo.backupset AS bs ON bs.backup_set_id = p.full_id;
@@ -305,7 +307,7 @@ BEGIN
         ) AS d
         WHERE p.full_id IS NOT NULL;
 
-        INSERT @chain (seq, step, backup_set_id, media_set_id, btype, finish, bulk)
+        INSERT @chain (seq, step, backup_set_id, media_set_id, btype, finish, is_bulk)
         SELECT p.seq, 2, bs.backup_set_id, bs.media_set_id, 'I', bs.backup_finish_date, ISNULL(bs.has_bulk_logged_data, 0)
         FROM @plan AS p
         JOIN msdb.dbo.backupset AS bs ON bs.backup_set_id = p.diff_id;
@@ -340,7 +342,7 @@ BEGIN
 
             WHILE @nextId IS NOT NULL
             BEGIN
-                INSERT @chain (seq, step, backup_set_id, media_set_id, btype, finish, bulk)
+                INSERT @chain (seq, step, backup_set_id, media_set_id, btype, finish, is_bulk)
                 VALUES (@seq, @step, @nextId, @nextMedia, 'L', @nextFinish, @nextBulk);
                 SET @step += 1;
                 SET @baseLast = @nextLast;
@@ -380,7 +382,7 @@ BEGIN
                 note = CASE
                     WHEN @Mode = 'LATEST' AND NOT EXISTS (SELECT 1 FROM @chain WHERE seq = @seq AND btype = 'L')
                         THEN N'No log backups after the last full/differential (SIMPLE recovery?): restored to that backup'
-                    WHEN @Mode = 'STOPAT' AND EXISTS (SELECT 1 FROM @chain WHERE seq = @seq AND btype = 'L' AND bulk = 1
+                    WHEN @Mode = 'STOPAT' AND EXISTS (SELECT 1 FROM @chain WHERE seq = @seq AND btype = 'L' AND is_bulk = 1
                                                        AND step = (SELECT MAX(step) FROM @chain WHERE seq = @seq))
                         THEN N'WARNING: the last log contains bulk-logged changes, so SQL Server cannot stop inside it; it will restore to the end of that log or fail'
                     ELSE NULL END
@@ -413,7 +415,7 @@ BEGIN
                 UPDATE @plan SET status = N'SKIPPED: no full backup from this server to start from; give @LogsSince' WHERE seq = @seq;
             ELSE
             BEGIN
-                INSERT @chain (seq, step, backup_set_id, media_set_id, btype, finish, bulk, first_lsn, last_lsn)
+                INSERT @chain (seq, step, backup_set_id, media_set_id, btype, finish, is_bulk, first_lsn, last_lsn)
                 SELECT @seq, 2 + ROW_NUMBER() OVER (ORDER BY bs.first_lsn, bs.backup_finish_date, bs.backup_set_id),
                        bs.backup_set_id, bs.media_set_id, 'L', bs.backup_finish_date, ISNULL(bs.has_bulk_logged_data, 0),
                        bs.first_lsn, bs.last_lsn
@@ -703,7 +705,7 @@ ELSE
 
     DECLARE @script nvarchar(max) =
         N'-- Job ' + @JobName + N' generated on ' + @@SERVERNAME + N' at ' +
-        CONVERT(nvarchar(19), SYSDATETIME(), 120) + N' by usp_GenerateRestoreJobs 1.2' + @crlf +
+        CONVERT(nvarchar(19), SYSDATETIME(), 120) + N' by usp_GenerateRestoreJobs 1.2.1' + @crlf +
         N'IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = N''' + @j + N''')' + @crlf +
         N'    EXEC msdb.dbo.sp_delete_job @job_name = N''' + @j + N''';' + @crlf +
         N'EXEC msdb.dbo.sp_add_job @job_name = N''' + @j + N''', @enabled = 1, ' +
