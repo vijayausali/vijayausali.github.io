@@ -17,9 +17,9 @@ description: usp_GenerateRestoreJobs builds one SQL Server Agent restore job for
 </style>
 <section class="hero" id="overview">
   <h1>Restore Job Generator</h1>
-<blockquote><p><b>Version 1.2.1 (18 December 2026).</b> Version 1.2 could not be installed: it failed with "Incorrect syntax near the keyword 'bulk'". That is fixed here. The fix has not yet been confirmed on a live server, so try it on a non-production instance first and report problems.</p></blockquote>
   <p class="lead" style="margin-top:-4px"><b>Restore many databases with one call.</b></p>
   <p class="lead"><code>dbo.usp_GenerateRestoreJobs</code> is a T-SQL stored procedure. You give it a job name and a list of databases. It reads the source server's backup history and builds one SQL Server Agent job on the target that restores them all, then checks that every restore worked. Restore the latest full backup, bring databases as current as the log backups allow, or stop at an exact date and time.</p>
+  <blockquote><p><b>Version 1.2.1 (18 December 2026).</b> Version 1.2 could not be installed: it failed with "Incorrect syntax near the keyword 'bulk'". That is fixed here. The fix has not yet been confirmed on a live server, so try it on a non-production instance first and report problems.</p></blockquote>
   <p>It is pure T-SQL: no PowerShell, no extra modules. It replaces hand-written <code>RESTORE</code> statements, backup file lists and <code>MOVE</code> clauses for every database.</p>
   <ol class="flow" aria-label="How a call works">
     <li><b>Read the list</b>Your databases, in run order</li>
