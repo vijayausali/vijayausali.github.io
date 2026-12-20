@@ -43,7 +43,7 @@ Research each item fresh on the day: these notes are starting points, not verifi
 - [ ] 2026-12-16 · Infrastructure: Network · TLS certificates for SQL Server and PostgreSQL connections: issuing, installing and rotating
 - [ ] 2026-12-17 · Infrastructure: OS · Patching Windows under a failover cluster and availability groups with Cluster-Aware Updating
 - [ ] 2026-12-18 · Infrastructure: Firewall · Ports the Windows failover cluster itself needs, beyond SQL Server
-- [ ] 2026-12-19 · Infrastructure: Storage · Linux LVM and file system layout for PostgreSQL data, WAL and backups
+- [x] 2026-12-19 · Infrastructure: Storage · Linux LVM and file system layout for PostgreSQL data, WAL and backups
 - [ ] 2026-12-20 · Infrastructure: OS · SQL Server on Linux: the mssql-conf settings that matter
 - [ ] 2026-12-21 · Infrastructure: Network · Round trips and latency between application and database: measuring them and why chatty apps suffer
 - [ ] 2026-12-22 · Infrastructure: Storage · Azure SQL Managed Instance and Azure SQL Database storage limits: IOPS, log rate and tempdb by service tier
