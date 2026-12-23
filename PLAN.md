@@ -46,7 +46,7 @@ Research each item fresh on the day: these notes are starting points, not verifi
 - [ ] 2026-12-19 · Infrastructure: Storage · Linux LVM and file system layout for PostgreSQL data, WAL and backups
 - [ ] 2026-12-20 · Infrastructure: OS · SQL Server on Linux: the mssql-conf settings that matter
 - [ ] 2026-12-21 · Infrastructure: Network · Round trips and latency between application and database: measuring them and why chatty apps suffer
-- [ ] 2026-12-22 · Infrastructure: Storage · Azure SQL Managed Instance and Azure SQL Database storage limits: IOPS, log rate and tempdb by service tier
+- [x] 2026-12-22 · Infrastructure: Storage · Azure SQL Managed Instance and Azure SQL Database storage limits: IOPS, log rate and tempdb by service tier
 
 ## SQL Server tutorials (evergreen series, one a day)
 
